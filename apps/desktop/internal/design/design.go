@@ -643,3 +643,35 @@ func DanmakuShadow() ui.Color { return ui.RGBA(0, 0, 0, 0.75) }
 // DanmakuPinnedVeil is the wash behind a comment pinned to the top or the
 // bottom of its band, which may land over a bright face or a white wall.
 func DanmakuPinnedVeil() ui.Color { return ui.RGBA(0, 0, 0, 0.42) }
+
+// PlayerPanelRule is the hairline between sections inside the player panel: a
+// group's versions, the jump rail, the foot that counts what was watched. It
+// is fainter than the panel's own edge, so it parts the list without framing
+// it, and it keeps the panel's ink in either theme.
+func PlayerPanelRule(t *ui.Theme) ui.Color {
+	if t.Dark {
+		return ui.RGBA(255, 255, 255, 0.05)
+	}
+	return ui.RGBA(0, 0, 0, 0.06)
+}
+
+// PlayerPanelQuiet is the ink of an episode already watched, of a number the
+// source has no video for, and of the labels that name a group. Watched and
+// missing both step back to it: neither is a state the viewer acts on, so
+// neither may take the accent the episode being played holds.
+func PlayerPanelQuiet(t *ui.Theme) ui.Color {
+	if t.Dark {
+		return ui.RGBA(255, 255, 255, 0.45)
+	}
+	return ui.RGBA(0, 0, 0, 0.42)
+}
+
+// PlayerPanelSeat is the tint behind a cell or a row the pointer rests on, and
+// behind a jump target that is not the current one: the wash the panel uses for
+// anything selectable that is not selected.
+func PlayerPanelSeat(t *ui.Theme) ui.Color {
+	if t.Dark {
+		return ui.RGBA(255, 255, 255, 0.06)
+	}
+	return ui.RGBA(0, 0, 0, 0.05)
+}
