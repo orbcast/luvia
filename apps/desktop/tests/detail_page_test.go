@@ -2,6 +2,7 @@ package tests
 
 import (
 	"context"
+	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -175,7 +176,13 @@ func TestDetailRendersPlaysAndSwitchesTabs(t *testing.T) {
 		t.Fatalf("play opened episode %d, want 0", played)
 	}
 
-	// An episode chip plays that episode.
+	// An episode row plays that episode. A band now takes a line of its own, so
+	// a title of ten videos runs past the window and the row has to be scrolled
+	// to before it can be pressed.
+	for i := 0; i < 12; i++ {
+		tt.Scroll(200, 400, 0, 120)
+		tt.Frame()
+	}
 	if err := tt.Click("Episode 2"); err != nil {
 		t.Fatalf("episode: %v", err)
 	}
@@ -210,5 +217,145 @@ func TestDetailRendersPlaysAndSwitchesTabs(t *testing.T) {
 	}
 	if !backed {
 		t.Fatal("back did not call OnBack")
+	}
+}
+
+// varietyEpisodes is what a variety source hands over: names that carry the
+// issue in the title rather than in a number field, and a few videos that carry
+// no issue at all.
+func varietyEpisodes() []source.Episode {
+	ref := source.Ref{Source: "fake", ID: "d1"}
+	titles := []string{
+		"2026-09-05 杀青特辑",
+		"2026-10-01 下先导",
+		"2026-10-12 第1期 上 泼水猎词正片",
+		"2026-10-18 第2期 下 泼水猎词纯享",
+		"20261024",
+		"2026-11-02 第4期 加更",
+	}
+	list := make([]source.Episode, len(titles))
+	for i, title := range titles {
+		list[i] = source.Episode{Media: ref, ID: "ep-" + itoa(i+1), Title: title}
+	}
+	return list
+}
+
+// openDetail builds the title page over the canned source and returns it with
+// its tester.
+func openDetail(t *testing.T, src *titleSource, ref source.Ref) *ui.Tester {
+	t.Helper()
+	store, err := library.Open("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := make(chan func(), 8)
+	page := detail.New(detail.Deps{
+		Source: src, Library: store, Run: func(fn func()) { run <- fn },
+		OnPlay: func(source.Detail, []source.Episode, int) {},
+		OnBack: func() {},
+	})
+	page.Open(ref)
+	apply(t, run)
+	return newDetailTester(t, page)
+}
+
+// TestDetailReadsTheIssueFromTheName covers a grid over a source that keeps the
+// issue in the title: the cell says the issue its own name carries, and what the
+// video is about, instead of reading both as episode zero.
+func TestDetailReadsTheIssueFromTheName(t *testing.T) {
+	src, ref := sampleTitle()
+	src.episodes = varietyEpisodes()
+	src.detail.EpisodeCount = len(src.episodes)
+	tt := openDetail(t, src, ref)
+
+	for _, want := range []string{"Issue 1", "Issue 2", "泼水猎词"} {
+		if !tt.HasText(want) {
+			t.Fatalf("the grid is missing %q: %v", want, tt.Texts())
+		}
+	}
+	if tt.HasText("EP 00") {
+		t.Fatalf("a cell still counts an unnumbered video as episode zero: %v", tt.Texts())
+	}
+}
+
+// TestDetailSaysWhatAnUnnumberedVideoIs covers the videos a source files under
+// no issue: the cell says what it is, so it is not mistaken for an episode that
+// was numbered zero.
+func TestDetailSaysWhatAnUnnumberedVideoIs(t *testing.T) {
+	src, ref := sampleTitle()
+	src.episodes = varietyEpisodes()
+	src.detail.EpisodeCount = len(src.episodes)
+	tt := openDetail(t, src, ref)
+
+	if !tt.HasText("Specials") {
+		t.Fatalf("the unnumbered videos have no name: %v", tt.Texts())
+	}
+	if !tt.HasText("杀青特辑") {
+		t.Fatalf("the unnumbered video lost what it is about: %v", tt.Texts())
+	}
+}
+
+// TestDetailKeepsTheNameOutOfTheHead covers a cell that says the same thing
+// twice: the issue and the date already head it, so the row under it carries
+// only what is left of the name rather than the whole name again.
+func TestDetailKeepsTheNameOutOfTheHead(t *testing.T) {
+	src, ref := sampleTitle()
+	src.episodes = []source.Episode{
+		{Media: ref, ID: "ep-1", Title: "2026-10-12 第1期 上 泼水猎词正片"},
+		{Media: ref, ID: "ep-2", Title: "2026-10-13 第2期 上 别的节目正片"},
+	}
+	src.detail.EpisodeCount = 2
+	tt := openDetail(t, src, ref)
+
+	if n := strings.Count(strings.Join(tt.Texts(), " "), "2026-10-12"); n != 1 {
+		t.Fatalf("the day is printed %d times, want once beside the versions of that day: %v", n, tt.Texts())
+	}
+	if tt.HasText("第1期") {
+		t.Fatalf("the row repeats the issue its own band already says: %v", tt.Texts())
+	}
+	if !tt.HasText("泼水猎词") {
+		t.Fatalf("the cell dropped what the video is about: %v", tt.Texts())
+	}
+	if !tt.HasText("Issue 1") {
+		t.Fatalf("the cell is not headed by its issue: %v", tt.Texts())
+	}
+}
+
+// TestDetailNamesTheVersionOfAnIssue covers the second line of a cell: an issue
+// carries many videos, and the line under the issue says which one this is
+// rather than printing the issue again.
+func TestDetailNamesTheVersionOfAnIssue(t *testing.T) {
+	src, ref := sampleTitle()
+	src.episodes = []source.Episode{
+		{Media: ref, ID: "ep-1", Title: "2026-11-02 第4期 加更"},
+		{Media: ref, ID: "ep-2", Title: "2026-11-03 第5期 加更"},
+	}
+	src.detail.EpisodeCount = 2
+	tt := openDetail(t, src, ref)
+
+	if !tt.HasText("Extras") {
+		t.Fatalf("the cell does not say which cut it is: %v", tt.Texts())
+	}
+	if n := strings.Count(strings.Join(tt.Texts(), " "), "2026-11-02"); n != 1 {
+		t.Fatalf("the date is printed %d times, want once beside the versions of that day: %v", n, tt.Texts())
+	}
+	if tt.HasText("第4期") {
+		t.Fatalf("the row repeats the issue its own band already says: %v", tt.Texts())
+	}
+}
+
+// TestDetailLeavesADateWithoutPunctuationOut covers a source that writes the day
+// as a run of digits: it is a date, so the cell does not print it as a subject.
+func TestDetailLeavesADateWithoutPunctuationOut(t *testing.T) {
+	src, ref := sampleTitle()
+	src.episodes = []source.Episode{
+		{Media: ref, ID: "ep-1", Title: "20261024"},
+		{Media: ref, ID: "ep-2", Title: "20261025"},
+	}
+	src.detail.EpisodeCount = 2
+	tt := openDetail(t, src, ref)
+
+	if tt.HasText("20261024") {
+		t.Fatalf("the grid prints a bare date as a subject: %v", tt.Texts())
 	}
 }

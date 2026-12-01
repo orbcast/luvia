@@ -1,7 +1,8 @@
 package detail
 
 import (
-	"fmt"
+	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -10,6 +11,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"luvia/apps/desktop/internal/design"
+	"luvia/apps/desktop/internal/episodes"
 	"luvia/apps/desktop/internal/icons"
 	"luvia/apps/desktop/internal/source"
 	"luvia/apps/desktop/locales"
@@ -363,7 +365,7 @@ func (p *Page) watchSection(c *ui.Context, t *ui.Theme, m locales.Messages, widt
 			ui.Text(c, m.EmptyTab()).FontSize(13).TextColor(t.TextMuted)
 			return
 		}
-		p.episodeGrid(c, t, m, width)
+		p.episodeGrid(c, t, m)
 	})
 }
 
@@ -381,45 +383,229 @@ func (p *Page) sourceRow(c *ui.Context, t *ui.Theme, m locales.Messages) {
 	})
 }
 
-func (p *Page) episodeGrid(c *ui.Context, t *ui.Theme, m locales.Messages, width float32) {
-	gap := float32(10)
-	available := width
-	columns := int((available + gap) / (minEpisodeWide + gap))
-	if columns < 2 {
-		columns = 2
+// episodeDay is one day of the title's videos: the issue the day belongs to,
+// the day itself, and the versions the source published on it.
+type episodeDay struct {
+	Issue int
+	Date  time.Time
+	Items []episodes.Item
+}
+
+// episodeDays files the videos by the day the source gave them, newest first,
+// keeping the source's own order between videos of one day.
+func episodeDays(items []episodes.Item) []episodeDay {
+	byDay := map[string]*episodeDay{}
+	order := make([]string, 0, len(items))
+	for _, item := range items {
+		key := item.AirDate.Format("2006-01-02") + ":" + strconv.Itoa(item.EP)
+		if item.AirDate.IsZero() {
+			key = "undated:" + strconv.Itoa(item.EP)
+		}
+		if byDay[key] == nil {
+			byDay[key] = &episodeDay{Issue: item.EP, Date: item.AirDate}
+			order = append(order, key)
+		}
+		byDay[key].Items = append(byDay[key].Items, item)
 	}
-	if columns > 8 {
-		columns = 8
+	days := make([]episodeDay, 0, len(order))
+	for _, key := range order {
+		days = append(days, *byDay[key])
 	}
-	chipW := (available - gap*float32(columns-1)) / float32(columns)
-	if chipW < 68 {
-		chipW = 68
-	}
-	ui.Row(c).FillWidth().Wrap().Gap(gap).Children(func() {
-		for i, episode := range p.episodes {
-			p.episodeChip(c, t, m, episode, i, chipW)
+	sort.SliceStable(days, func(a, b int) bool {
+		if days[a].Date.Equal(days[b].Date) {
+			return days[a].Issue > days[b].Issue
+		}
+		if days[a].Date.IsZero() {
+			return false
+		}
+		if days[b].Date.IsZero() {
+			return true
+		}
+		return days[a].Date.After(days[b].Date)
+	})
+	return days
+}
+
+// episodeGrid is one day per band: the issue and the day on a line of their
+// own, the versions of that day under it. A source that hangs six cuts off one
+// issue would otherwise bury the issue under six boxes that all read the same,
+// and a long subject would be cut off inside a box too narrow to hold it.
+func (p *Page) episodeGrid(c *ui.Context, t *ui.Theme, m locales.Messages) {
+	days := episodeDays(episodes.Parse(p.episodes))
+	ui.Column(c).FillWidth().Gap(18).Children(func() {
+		for _, day := range days {
+			p.episodeDay(c, t, m, day)
 		}
 	})
 }
 
-func (p *Page) episodeChip(c *ui.Context, t *ui.Theme, m locales.Messages, episode source.Episode, index int, w float32) {
-	bg, border, ink := design.EpisodeChip(t, index == p.selected)
-	label := episode.Title
-	if label == "" {
-		label = m.EpisodeNumber(strconv.Itoa(episode.Number))
-	}
-	button := ui.ButtonBase(c).Key("episode:"+episode.ID).Width(w).Height(58).Radius(10).
-		Background(bg).Border(1, border).Label(label)
-	button.Children(func() {
-		ui.Column(c).Fill().AlignItems(ui.Center).Justify(ui.Center).Gap(3).Children(func() {
-			num := "EP " + fmt.Sprintf("%02d", episode.Number)
-			ui.Text(c, num).FontSize(13).Bold().TextColor(ink)
-			ui.Text(c, label).FontSize(11).TextColor(ink).MaxLines(1)
+// episodeDay is one band of the grid: a line naming the day over the versions
+// that day published, each of them a full row that can hold a whole subject.
+func (p *Page) episodeDay(c *ui.Context, t *ui.Theme, m locales.Messages, day episodeDay) {
+	s := design.DetailSurfaces(t)
+	ui.Column(c).FillWidth().Gap(2).Children(func() {
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Padding(0, 2, 2, 2).Children(func() {
+			if day.Issue > 0 {
+				ui.Text(c, m.PanelIssueLabel(strconv.Itoa(day.Issue))).FontSize(12).Bold().
+					TextColor(t.Text).NoWrap()
+			} else {
+				ui.Text(c, m.PanelSpecials()).FontSize(12).Bold().TextColor(t.Text).NoWrap()
+			}
+			if !day.Date.IsZero() {
+				ui.Text(c, day.Date.Format("2006-01-02")).FontSize(11.5).
+					TextColor(t.TextMuted).NoWrap()
+			}
+			ui.Box(c).Grow(1).Height(1).Background(s.CardBorder)
+			if len(day.Items) > 1 {
+				ui.Text(c, m.PanelIssueVideos(strconv.Itoa(len(day.Items)))).FontSize(11).
+					TextColor(design.PlayerPanelQuiet(t)).NoWrap()
+			}
 		})
+		for _, item := range day.Items {
+			p.episodeRow(c, t, m, item)
+		}
+	})
+}
+
+// episodeRow is one video: its version on the left where the eye can compare
+// them down the band, its subject taking the rest of the line and giving up a
+// word only when the line runs out.
+func (p *Page) episodeRow(c *ui.Context, t *ui.Theme, m locales.Messages, item episodes.Item) {
+	selected := item.Index == p.selected
+	bg, _, ink := design.EpisodeChip(t, selected)
+	kind := videoKindLabel(m, item.Kind)
+	subject := subjectOf(m, item)
+	if subject == "" {
+		// The version is the whole of what this row says: naming both would
+		// print the same word twice.
+		kind, subject = "", kind
+	}
+	label := joinWords([]string{kind, subject})
+	button := ui.ButtonBase(c).Key("episode:" + item.Episode.ID).FillWidth().Height(34).Radius(8).
+		PaddingX(10).AlignItems(ui.Center).Gap(10).Background(ui.Transparent).
+		Label(label)
+	if selected {
+		button.Border(1, design.PlayerPanelSeat(t))
+	}
+	if button.Hovered() {
+		button.Background(bg)
+	}
+	button.Children(func() {
+		ui.Box(c).Width(2).Height(14).Radius(1).Background(ui.Transparent)
+		// The version holds a fixed slot so the subjects start on one line: a
+		// column of words read down tells the cuts apart at a glance.
+		ui.Row(c).Width(52).Justify(ui.End).Children(func() {
+			if kind != "" {
+				ui.Text(c, kind).FontSize(11).TextColor(design.PlayerPanelQuiet(t)).NoWrap()
+			}
+		})
+		ui.Text(c, subject).FontSize(12.5).TextColor(ink).MaxLines(1)
 	})
 	if button.Clicked() {
-		p.Play(index)
+		p.Play(item.Index)
 	}
+}
+
+// subjectOf is what a video is about, with the markers its row already says
+// taken off: the day, the issue and the version word.
+func subjectOf(m locales.Messages, item episodes.Item) string {
+	raw := strings.TrimSpace(item.Raw)
+	name := strings.TrimSpace(item.Topic)
+	if name == "" {
+		name = raw
+	}
+	name = bareDatePrefix.ReplaceAllString(name, "")
+	name = issuePrefix.ReplaceAllString(name, "")
+	for _, word := range versionWords(m, item.Kind) {
+		name = strings.TrimSpace(strings.TrimPrefix(name, word))
+	}
+	name = strings.TrimSpace(strings.Trim(name, cutMarks))
+	// The version is already the row's own word: a name left with nothing else
+	// says nothing on its line, and the row reads as the version alone.
+	if name == "" || name == versionWordsText(m, item.Kind) {
+		return ""
+	}
+	if name != raw {
+		return name
+	}
+	// The name says nothing beyond its own markers: a day written as digits is
+	// no subject at all, and anything else is the subject itself.
+	if bareDateOnly.MatchString(raw) {
+		return ""
+	}
+	return raw
+}
+
+// cutMarks is the spacing and punctuation left between a name's markers and its
+// subject.
+const cutMarks = " -\u00b7\u3001\uff0c"
+
+// bareDatePrefix is a day written with no punctuation in front of a name: a
+// date, not the start of a subject.
+var bareDatePrefix = regexp.MustCompile(`^\s*\d{4}[-./]?\d{1,2}[-./]?\d{1,2}\s*`)
+
+// versionWords is what a source writes for one version, so the word can be
+// taken off a name the cell already says on its own line.
+func versionWords(m locales.Messages, kind episodes.Kind) []string {
+	switch kind {
+	case episodes.KindPure:
+		return []string{m.PanelKindPure()}
+	case episodes.KindExtra:
+		return []string{m.PanelKindExtra()}
+	case episodes.KindTrailer:
+		return []string{m.PanelKindTrailer()}
+	case episodes.KindBehind:
+		return []string{m.PanelKindBehind()}
+	}
+	return nil
+}
+
+// versionWordsText is the one word a version is called.
+func versionWordsText(m locales.Messages, kind episodes.Kind) string {
+	if words := versionWords(m, kind); len(words) > 0 {
+		return words[0]
+	}
+	return ""
+}
+
+// bareDateOnly is a name that is a day and nothing else: a source that writes
+// the day as a run of digits and says nothing about the video.
+var bareDateOnly = regexp.MustCompile(`^\d{6,8}$`)
+
+// issuePrefix is an issue number in front of a name, with or without the marker
+// word and whatever punctuation separates it from the subject.
+var issuePrefix = regexp.MustCompile(
+	`^\s*(?:\x{7b2c}\s*)?\d+\s*[\x{671f}\x{96c6}\x{8bdd}][\s\x{00b7}\x{3001},:-]*`)
+
+// videoKindLabel names the version a video is, empty for the plain cut: the
+// second line of a cell only appears when it says something the first does not.
+func videoKindLabel(m locales.Messages, kind episodes.Kind) string {
+	switch kind {
+	case episodes.KindPure:
+		return m.PanelKindPure()
+	case episodes.KindExtra:
+		return m.PanelKindExtra()
+	case episodes.KindTrailer:
+		return m.PanelKindTrailer()
+	case episodes.KindBehind:
+		return m.PanelKindBehind()
+	}
+	return ""
+}
+
+// joinWords puts the pieces of a cell's second line back together.
+func joinWords(parts []string) string {
+	out := ""
+	for _, part := range parts {
+		if part == "" {
+			continue
+		}
+		if out != "" {
+			out += " "
+		}
+		out += part
+	}
+	return out
 }
 
 // tabContent is the body under the tab rail; the overview tab shows the full
@@ -534,8 +720,8 @@ func (p *Page) card(c *ui.Context, t *ui.Theme) ui.Element {
 func (p *Page) collectionCard(c *ui.Context, t *ui.Theme, m locales.Messages) {
 	p.card(c, t).Children(func() {
 		ui.Text(c, m.Collection()).FontSize(14).Bold().TextColor(t.Text)
-		if p.detail.EpisodeCount > 0 {
-			p.fieldRow(c, t, m.FieldEpisodes(), strconv.Itoa(p.detail.EpisodeCount))
+		if n := p.videoCount(); n > 0 {
+			p.fieldRow(c, t, m.FieldEpisodes(), strconv.Itoa(n))
 		}
 		if p.deps.Library != nil {
 			if progress, ok := p.deps.Library.ProgressOf(p.ref); ok && progress.Episode.Number > 0 {
@@ -620,6 +806,17 @@ func (p *Page) errorView(c *ui.Context, t *ui.Theme, m locales.Messages) {
 			p.Retry()
 		}
 	})
+}
+
+// videoCount is how many videos the title page can actually offer: the parsed
+// list when it is loaded, and the source's own count before that. A variety
+// source numbers its issues in the titles, so its count field is empty and the
+// loaded list is the only honest number to print.
+func (p *Page) videoCount() int {
+	if len(p.episodes) > 0 {
+		return len(p.episodes)
+	}
+	return p.detail.EpisodeCount
 }
 
 // kindLabel names a media kind with the words of its category tab.
