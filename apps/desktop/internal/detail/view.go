@@ -426,44 +426,84 @@ func episodeDays(items []episodes.Item) []episodeDay {
 	return days
 }
 
-// episodeGrid is one day per band: the issue and the day on a line of their
-// own, the versions of that day under it. A source that hangs six cuts off one
-// issue would otherwise bury the issue under six boxes that all read the same,
-// and a long subject would be cut off inside a box too narrow to hold it.
+// episodeGrid is one issue per band: the issue on a line of its own, and under
+// it the days it ran, each with the versions published that day. A variety
+// source spreads one issue over several days, so a band per day would print the
+// same issue four times down the page; the issue is the subject here, and the
+// day is what tells its videos apart.
 func (p *Page) episodeGrid(c *ui.Context, t *ui.Theme, m locales.Messages) {
-	days := episodeDays(episodes.Parse(p.episodes))
-	ui.Column(c).FillWidth().Gap(18).Children(func() {
-		for _, day := range days {
-			p.episodeDay(c, t, m, day)
+	issues := groupByIssue(episodeDays(episodes.Parse(p.episodes)))
+	ui.Column(c).FillWidth().Gap(22).Children(func() {
+		for _, issue := range issues {
+			p.issueBand(c, t, m, issue)
 		}
 	})
 }
 
-// episodeDay is one band of the grid: a line naming the day over the versions
-// that day published, each of them a full row that can hold a whole subject.
-func (p *Page) episodeDay(c *ui.Context, t *ui.Theme, m locales.Messages, day episodeDay) {
+// issueGroup is one issue and the days it published on, newest day first.
+type issueGroup struct {
+	Issue int
+	Days  []episodeDay
+}
+
+// groupByIssue folds the days under the issue they belong to, keeping the
+// order the days already came in.
+func groupByIssue(days []episodeDay) []issueGroup {
+	index := map[int]int{}
+	groups := make([]issueGroup, 0, len(days))
+	for _, day := range days {
+		at, ok := index[day.Issue]
+		if !ok {
+			at = len(groups)
+			index[day.Issue] = at
+			groups = append(groups, issueGroup{Issue: day.Issue})
+		}
+		groups[at].Days = append(groups[at].Days, day)
+	}
+	return groups
+}
+
+// issueBand is one issue: its number, then a line per day under it.
+func (p *Page) issueBand(c *ui.Context, t *ui.Theme, m locales.Messages, issue issueGroup) {
 	s := design.DetailSurfaces(t)
-	ui.Column(c).FillWidth().Gap(2).Children(func() {
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Padding(0, 2, 2, 2).Children(func() {
-			if day.Issue > 0 {
-				ui.Text(c, m.PanelIssueLabel(strconv.Itoa(day.Issue))).FontSize(12).Bold().
-					TextColor(t.Text).NoWrap()
-			} else {
-				ui.Text(c, m.PanelSpecials()).FontSize(12).Bold().TextColor(t.Text).NoWrap()
+	count := 0
+	for _, day := range issue.Days {
+		count += len(day.Items)
+	}
+	ui.Column(c).FillWidth().Gap(6).Children(func() {
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
+			name := m.PanelSpecials()
+			if issue.Issue > 0 {
+				name = m.PanelIssueLabel(strconv.Itoa(issue.Issue))
 			}
+			ui.Text(c, name).FontSize(14).Bold().TextColor(t.Text).NoWrap()
+			ui.Text(c, m.PanelIssueVideos(strconv.Itoa(count))).FontSize(11).
+				TextColor(design.PlayerPanelQuiet(t)).NoWrap()
+			ui.Box(c).Grow(1).Height(1).Background(s.CardBorder)
+		})
+		for _, day := range issue.Days {
+			p.dayBand(c, t, m, day)
+		}
+	})
+}
+
+// dayBand is one day inside an issue: the day at the left, its versions at the
+// right, both scrolled through together.
+func (p *Page) dayBand(c *ui.Context, t *ui.Theme, m locales.Messages, day episodeDay) {
+	ui.Row(c).FillWidth().AlignItems(ui.Start).Gap(14).Children(func() {
+		ui.Column(c).Width(74).Gap(3).Padding(0, 2, 2, 2).Children(func() {
 			if !day.Date.IsZero() {
-				ui.Text(c, day.Date.Format("2006-01-02")).FontSize(11.5).
+				ui.Text(c, day.Date.Format("2006-01-02")).FontSize(11).
 					TextColor(t.TextMuted).NoWrap()
 			}
-			ui.Box(c).Grow(1).Height(1).Background(s.CardBorder)
-			if len(day.Items) > 1 {
-				ui.Text(c, m.PanelIssueVideos(strconv.Itoa(len(day.Items)))).FontSize(11).
-					TextColor(design.PlayerPanelQuiet(t)).NoWrap()
+			ui.Text(c, strconv.Itoa(len(day.Items))).FontSize(10).
+				TextColor(design.PlayerPanelQuiet(t)).NoWrap()
+		})
+		ui.Column(c).Grow(1).Gap(1).Children(func() {
+			for _, item := range day.Items {
+				p.episodeRow(c, t, m, item)
 			}
 		})
-		for _, item := range day.Items {
-			p.episodeRow(c, t, m, item)
-		}
 	})
 }
 

@@ -359,3 +359,28 @@ func TestDetailLeavesADateWithoutPunctuationOut(t *testing.T) {
 		t.Fatalf("the grid prints a bare date as a subject: %v", tt.Texts())
 	}
 }
+
+// TestDetailGroupsTheDaysOfOneIssue covers a variety source that spreads one
+// issue over several days: the issue is named once, and the days under it are
+// what tell its videos apart.
+func TestDetailGroupsTheDaysOfOneIssue(t *testing.T) {
+	src, ref := sampleTitle()
+	src.episodes = []source.Episode{
+		{Media: ref, ID: "e1", Title: "2026-11-28 第8期 上 泼水猎词正片"},
+		{Media: ref, ID: "e2", Title: "2026-11-29 第8期 下 泼水猎词正片"},
+		{Media: ref, ID: "e3", Title: "2026-11-30 第8期 加更 接力英语番外"},
+		{Media: ref, ID: "e4", Title: "2026-12-01 第8期 加更 秀导传声筒"},
+	}
+	src.detail.EpisodeCount = len(src.episodes)
+	tt := openDetail(t, src, ref)
+
+	names := strings.Join(tt.Texts(), " ")
+	if n := strings.Count(names, "Issue 8"); n != 1 {
+		t.Fatalf("the issue is named %d times for four days of one issue: %v", n, tt.Texts())
+	}
+	for _, day := range []string{"2026-11-28", "2026-12-01"} {
+		if !strings.Contains(names, day) {
+			t.Fatalf("the day %q is missing under its issue: %v", day, tt.Texts())
+		}
+	}
+}
