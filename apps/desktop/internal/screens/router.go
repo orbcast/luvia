@@ -47,8 +47,13 @@ type Deps struct {
 	Intro            func()
 	OpenVideo        func(string) (*ui.VideoPlayer, error)
 	// PlayerSettingsPath is the file the player keeps its own preferences
-	// (the comment layer's setup) in, so they outlive a session.
+	// (the comment layer's setup, and how each title's episodes are read) in,
+	// so they outlive a session.
 	PlayerSettingsPath string
+	// PlayerWatchPath is the file the player keeps the videos a viewer has
+	// been through in. It is its own file: a mark is earned by watching, while
+	// a preference is chosen, and neither should be able to lose the other.
+	PlayerWatchPath string
 }
 
 // Router owns the title and player screens and switches between them and the
@@ -74,6 +79,7 @@ func New(deps Deps) *Router {
 		OnBack: r.backFromPlayer, OpenVideo: deps.OpenVideo,
 		SetFullScreen: deps.SetFullScreen,
 		SettingsPath:  deps.PlayerSettingsPath,
+		WatchPath:     deps.PlayerWatchPath,
 	})
 	return r
 }

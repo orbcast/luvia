@@ -117,6 +117,7 @@ func newPageSet(deps pageDeps) *pageSet {
 		// The player's own preferences sit beside the theme and the source
 		// list, in the user data directory.
 		PlayerSettingsPath: filepath.Join(deps.userData, "player.json"),
+		PlayerWatchPath:    filepath.Join(deps.userData, "watch.json"),
 		Intro:              func() { deps.intro.Start(nil) },
 		Base:               func(c *ui.Context) ui.Element { return set.navView(c, deps.shell.Selected()) },
 	})

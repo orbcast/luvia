@@ -17,10 +17,12 @@ import (
 
 	"luvia/apps/desktop/internal/danmaku"
 	"luvia/apps/desktop/internal/design"
+	"luvia/apps/desktop/internal/episodes"
 	"luvia/apps/desktop/internal/library"
 	"luvia/apps/desktop/internal/media"
 	"luvia/apps/desktop/internal/source"
 	"luvia/apps/desktop/internal/videocache"
+	"luvia/apps/desktop/internal/watchlog"
 )
 
 const requestTimeout = 30 * time.Second
@@ -92,6 +94,10 @@ type Deps struct {
 	// is written there, and the player opens with what was written. An empty
 	// path keeps them for the session only.
 	SettingsPath string
+	// WatchPath is where the videos a viewer has been through are kept, keyed by
+	// what a video is rather than where it sits, so the marks survive a line
+	// switch. An empty path keeps them for the session only.
+	WatchPath string
 }
 
 // Page is the player state. Everything here is touched on the main thread.
@@ -175,12 +181,35 @@ type Page struct {
 	panelHidden  bool
 	cinema       bool
 	expanded     bool
-	scrub        float64 // 0..1 while the viewer drags the track
-	scrubbing    bool
-	scrubHandle  ui.Handle
-	scrubW       float32
-	redrawMu     sync.Mutex
-	redraw       func()
+	// items is the episode list as the titles read it, and reading is what that
+	// list turned out to be: a run of numbers, a set of issues, or a list of
+	// topics. Both are made once per open and per line, so no frame parses the
+	// titles again.
+	items   []episodes.Item
+	reading episodes.Reading
+	// panelChoice is how the viewer last asked each title to be read, keyed by
+	// the title's reference, and panelDirty says the file needs writing.
+	panelChoice map[string]PanelChoice
+	panelDirty  bool
+	// panelSearch, panelKind, panelSegment, scrollTo and open are the panel's
+	// own place: what was typed into the filter, which kind it keeps, which
+	// block of a long run is shown, which issue was asked for, and which issues
+	// the viewer unfolded.
+	panelSearch  string
+	panelKind    int
+	panelSegment int
+	scrollTo     int
+	open         map[int]bool
+	// watch is the log of videos seen, and watched is this title's part of it as
+	// of the last read, so a frame asks a map instead of the file.
+	watch       *watchlog.Log
+	watched     map[string]watchlog.Entry
+	scrub       float64 // 0..1 while the viewer drags the track
+	scrubbing   bool
+	scrubHandle ui.Handle
+	scrubW      float32
+	redrawMu    sync.Mutex
+	redraw      func()
 	// chromeHidden is the stage's chrome state: true while the bars are away.
 	// chromeAt is when they last had activity, and chromePlayed is the playhead
 	// they last saw move, so a stream still opening never counts its wait as
@@ -225,6 +254,12 @@ func New(deps Deps) *Page {
 	// and on the defaults otherwise, so a player nobody has set up yet draws
 	// comments instead of nothing.
 	p.danmakuSettings, _ = LoadDanmakuSettings(deps.SettingsPath)
+	// The way each title was last read is kept beside those settings, in the
+	// same file, so a viewer who chose a list keeps it on the next open.
+	if _, panels, ok := loadPlayerFile(deps.SettingsPath); ok {
+		p.panelChoice = panels
+	}
+	p.watch = watchlog.Open(deps.WatchPath)
 	if deps.Images != nil {
 		deps.Images.SetChanged(func() { p.invalidate() })
 	}
@@ -232,15 +267,19 @@ func New(deps Deps) *Page {
 }
 
 // Open resets the player to the chosen episode and resolves it.
-func (p *Page) Open(detail source.Detail, episodes []source.Episode, index int) {
+func (p *Page) Open(detail source.Detail, list []source.Episode, index int) {
 	p.cancelOpen()
 	p.releasePlayer()
-	p.detail, p.episodes, p.index = detail, episodes, index
+	p.detail, p.episodes, p.index = detail, list, index
 	p.lineID, p.playback = "", source.Playback{}
 	p.passed, p.lastFailure = nil, nil
 	p.loading, p.err, p.notice, p.started = false, nil, noticeNone, false
 	p.playing, p.muted, p.showSubtitle, p.danmaku, p.panelHidden, p.cinema = true, true, false, false, true, false
 	p.expanded, p.scrub, p.scrubbing = false, 0, false
+	p.items = episodes.Parse(p.episodes)
+	p.reading = episodes.Read(p.items)
+	p.panelSearch, p.panelKind, p.panelSegment, p.scrollTo, p.open = "", 0, 0, 0, nil
+	p.watched = p.watch.Seen(p.detail.Ref)
 	p.Start()
 }
 
@@ -1044,6 +1083,9 @@ func (p *Page) SelectEpisode(i int) {
 	if i < 0 || i >= len(p.episodes) || i == p.index {
 		return
 	}
+	// What the viewer watched of the episode they leave is written before the
+	// player that could tell it is taken down.
+	p.noteProgress()
 	p.index = i
 	p.playback = source.Playback{}
 	p.comments, p.commentWhy = nil, commentLoading
@@ -1214,21 +1256,58 @@ func (p *Page) editDanmakuSettings(change func(*Settings)) {
 	p.invalidate()
 }
 
-// flushDanmakuSettings writes the settings when they have changed since the
-// last write. It runs at the end of a frame, after the controls have had their
-// say, so one frame of dragging is one write at most and a settled drag is one
-// write in all.
-func (p *Page) flushDanmakuSettings() {
-	if !p.danmakuDirty {
+// flushSettings writes the player's own file when anything in it has changed:
+// the comment layer's settings, and how the viewer reads each title's episodes.
+// Both live in one file, so one write covers both and neither can overwrite the
+// other. It runs at the end of a frame, after the controls have had their say,
+// so one frame of dragging is one write at most and a settled drag is one write
+// in all.
+func (p *Page) flushSettings() {
+	if !p.danmakuDirty && !p.panelDirty {
 		return
 	}
-	p.danmakuDirty = false
+	p.danmakuDirty, p.panelDirty = false, false
 	if p.deps.SettingsPath == "" {
 		return
 	}
-	if err := SaveDanmakuSettings(p.deps.SettingsPath, p.danmakuSettings); err != nil {
-		log.Printf("danmaku_settings_save_failed: %v", err)
+	if err := savePlayerFile(p.deps.SettingsPath, p.danmakuSettings, p.panelChoice); err != nil {
+		log.Printf("player_settings_save_failed: %v", err)
 	}
+}
+
+// watchThrough is how much of a video has to run before it counts as watched.
+// Opening an episode says nothing about whether it was seen, so a video is
+// marked only once the playhead is near its end.
+const watchThrough = 0.9
+
+// noteProgress tells the watch log what the playback said about the episode on
+// screen. It runs on a frame and writes only when the episode on screen has
+// just been watched through, so a playing picture is not a file write per
+// frame.
+func (p *Page) noteProgress() {
+	if p.watch == nil {
+		return
+	}
+	item, ok := p.itemAt(p.index)
+	if !ok {
+		return
+	}
+	if before, seen := p.watched[item.Key()]; seen && before.Finished {
+		return
+	}
+	duration := p.duration()
+	watched := p.player != nil && p.player.Ended()
+	if !watched && duration > 0 {
+		watched = p.position() >= time.Duration(float64(duration)*watchThrough)
+	}
+	if !watched {
+		return
+	}
+	if err := p.watch.Record(p.detail.Ref, item.Key(), duration, true, time.Now()); err != nil {
+		log.Printf("watch_record_failed: %v", err)
+		return
+	}
+	p.watched = p.watch.Seen(p.detail.Ref)
 }
 
 // SeekBy moves the playhead by delta, clamped inside the clip.

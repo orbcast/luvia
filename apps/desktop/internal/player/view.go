@@ -15,7 +15,25 @@ import (
 	"luvia/apps/desktop/locales"
 )
 
-const panelWidth float32 = 360
+const (
+	// panelWidth is how wide the panel stands beside the picture on a window
+	// with room for it. Six numbers across, their row lengths and the summary
+	// under them all fit at this width without a sideways scroll.
+	panelWidth float32 = 420
+	// panelWidthNarrow is the panel on a window with less room: the matrix
+	// keeps its six columns, and the rows give up their dates instead.
+	panelWidthNarrow float32 = 360
+)
+
+// panelWidthFor picks the width the panel takes beside a stage of the given
+// window width. The stage always keeps more room than the panel, so the picture
+// never turns into the smaller half of the screen.
+func panelWidthFor(width float32) float32 {
+	if width < design.NarrowWidth+panelWidth {
+		return panelWidthNarrow
+	}
+	return panelWidth
+}
 
 // The stage's top line: the episode marker at the top-left and the floating
 // control cluster at the top-right.
@@ -84,15 +102,18 @@ func (p *Page) View(c *ui.Context) ui.Element {
 		case p.panelHidden:
 			p.stage(c, t, m, width, height)
 		default:
+			panelW := panelWidthFor(width)
 			ui.Row(c).Fill().Children(func() {
-				ui.Box(c).Grow(1).FillHeight().Children(func() { p.stage(c, t, m, width-panelWidth, height) })
-				p.panel(c, t, m, height)
+				ui.Box(c).Grow(1).FillHeight().Children(func() { p.stage(c, t, m, width-panelW, height) })
+				p.panel(c, t, m, panelW, height)
 			})
 		}
 	})
-	// The settings the frame's controls just changed are written once the
-	// frame is built, so a drag reaches the file once it settles.
-	p.flushDanmakuSettings()
+	// What the playback said about the episode on screen is kept, and the
+	// settings the frame's controls just changed are written once the frame is
+	// built, so a drag reaches the file once it settles.
+	p.noteProgress()
+	p.flushSettings()
 	return root
 }
 
@@ -1033,18 +1054,18 @@ func (p *Page) iconButton(c *ui.Context, key, icon, tip string, fn func()) {
 	}
 }
 
-func (p *Page) panel(c *ui.Context, t *ui.Theme, m locales.Messages, height float32) {
+func (p *Page) panel(c *ui.Context, t *ui.Theme, m locales.Messages, width, height float32) {
 	bg, edge := design.PlayerPanel(t)
 	// The panel meets the stage along one line, and in the light theme that
 	// line is a black page against a pale one. A soft inner shade along the
 	// seam, plus the panel's own edge, turns the cut into a border: the stage
 	// stays the stage, the list stays readable, and the eye reads a division
 	// rather than a mistake.
-	box := ui.Box(c).Width(panelWidth).Height(height).Background(bg).
+	box := ui.Box(c).Width(width).Height(height).Background(bg).
 		Border(1, edge)
 	box.Children(func() {
 		scroll := ui.Scroll(c).Fill()
-		scroll.Children(func() { p.panelBody(c, t, m, panelWidth) })
+		scroll.Children(func() { p.panelBody(c, t, m, width) })
 	})
 }
 
@@ -1076,7 +1097,7 @@ func (p *Page) panelBody(c *ui.Context, t *ui.Theme, m locales.Messages, width f
 		// The episode list is the only panel the player keeps: the comments are
 		// read on the picture, so they need no tab of their own beside it.
 		ui.Text(c, m.EpisodesTitle()).FontSize(12).TextColor(t.TextMuted)
-		p.panelEpisodes(c, t, m, width)
+		p.episodePanel(c, t, m, width)
 	})
 }
 
@@ -1199,41 +1220,6 @@ func (p *Page) commentWhyText(m locales.Messages) string {
 	default:
 		return m.DanmakuLoading()
 	}
-}
-
-// Episode chips are two to a row: the titles a source gives its episodes carry
-// the date and what happened in it, which one line of a three-across row cut
-// down to nothing but the date.
-func (p *Page) panelEpisodes(c *ui.Context, t *ui.Theme, m locales.Messages, width float32) {
-	if len(p.episodes) == 0 {
-		ui.Text(c, m.EmptyTab()).FontSize(13).TextColor(t.TextMuted)
-		return
-	}
-	gap := float32(8)
-	body := width - 40
-	columns := float32(2)
-	chipW := (body-gap*(columns-1))/columns - 1.5
-	ui.Row(c).FillWidth().Wrap().Gap(gap).Children(func() {
-		for i, episode := range p.episodes {
-			index := i
-			title := episode.Title
-			if title == "" {
-				title = m.EpisodeNumber(strconv.Itoa(episode.Number))
-			}
-			selected := index == p.index
-			button := ui.ButtonBase(c).Key("panel-ep:"+episode.ID).Width(chipW).Height(56).Radius(9).
-				Padding(0, 10).AlignItems(ui.Center).Background(t.Surface).Label(title).Tooltip(title)
-			if selected {
-				button.Background(t.SurfaceHover).Border(1, t.Text)
-			}
-			button.Children(func() {
-				ui.Text(c, title).FontSize(12.5).TextColor(t.Text).LineHeight(1.35).MaxLines(2)
-			})
-			if button.Clicked() {
-				p.SelectEpisode(index)
-			}
-		}
-	})
 }
 
 func (p *Page) noticeText(m locales.Messages) string {
