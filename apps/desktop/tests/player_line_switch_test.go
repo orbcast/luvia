@@ -68,10 +68,8 @@ func TestLineSwitchShowsTheLineTheSourceAnswered(t *testing.T) {
 	src := &rebindingSource{lineSource: newLineSource(t)}
 	_, run, tt := newLineTester(t, src)
 
-	if err := tt.Click("review"); err != nil {
-		t.Fatalf("open the line dropdown: %v", err)
-	}
-	tt.Frame()
+	// The lines are on screen as chips, so the pick is one press on the chip
+	// rather than opening a dropdown first.
 	if err := tt.Click("next"); err != nil {
 		t.Fatalf("pick the second line: %v", err)
 	}
@@ -80,11 +78,14 @@ func TestLineSwitchShowsTheLineTheSourceAnswered(t *testing.T) {
 	drain(t, run)
 	tt.Frame()
 
-	if tt.HasText("next") {
-		t.Fatalf("the selector names a line the picture did not come from: %v", tt.Texts())
+	// The chip in force follows the line the source answered on, not the one
+	// that was asked for: the dot sits beside the line that is playing.
+	chip, ok := tt.Find("review")
+	if !ok {
+		t.Fatalf("the line that played left the row: %v", tt.Texts())
 	}
-	if !tt.HasText("review") {
-		t.Fatalf("the selector does not name the line that played: %v", tt.Texts())
+	if chip.Y < 60 || chip.Y > 110 {
+		t.Fatalf("the current line chip is at y=%.0f, want it on the line row", chip.Y)
 	}
 }
 
@@ -98,10 +99,6 @@ func TestPickingAnotherLineResolvesTheEpisodeOnIt(t *testing.T) {
 	// The first resolve came from opening the page; the pick comes after.
 	before := len(src.opened())
 
-	if err := tt.Click("review"); err != nil {
-		t.Fatalf("open the line dropdown: %v", err)
-	}
-	tt.Frame()
 	if err := tt.Click("next"); err != nil {
 		t.Fatalf("pick the second line: %v", err)
 	}

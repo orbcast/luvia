@@ -59,7 +59,7 @@ func TestRouterOpensDetailAndPlayer(t *testing.T) {
 	if !tt.HasText("Show panel") {
 		t.Fatalf("router did not show the player: %v", tt.Texts())
 	}
-	if tt.HasText("NOW PLAYING") {
+	if tt.HasText("Episode view") {
 		t.Fatal("the player must open with its side panel away")
 	}
 	if !lastHidden() {

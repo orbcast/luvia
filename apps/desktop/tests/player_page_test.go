@@ -40,7 +40,7 @@ func TestPlayerRendersSwitchesEpisodeAndCloses(t *testing.T) {
 	tt.Frame()
 
 	// A player opens on the picture alone; the panel waits to be asked for.
-	if tt.HasText("NOW PLAYING") {
+	if tt.HasText("Episode view") {
 		t.Fatal("the side panel must stay hidden when the player opens")
 	}
 	for _, text := range []string{"Mute", "Danmaku", "Show panel"} {
@@ -79,7 +79,7 @@ func TestPlayerRendersSwitchesEpisodeAndCloses(t *testing.T) {
 		t.Fatalf("reveal panel: %v", err)
 	}
 	tt.Frame()
-	for _, text := range []string{"NOW PLAYING", "Cyberpunk Edgerunners 2", "Episodes", "Line 1"} {
+	for _, text := range []string{"Cyberpunk Edgerunners 2", "Episodes", "Line 1"} {
 		if !tt.HasText(text) {
 			t.Fatalf("missing %q in %v", text, tt.Texts())
 		}
@@ -101,7 +101,7 @@ func TestPlayerRendersSwitchesEpisodeAndCloses(t *testing.T) {
 		t.Fatalf("collapse panel: %v", err)
 	}
 	tt.Frame()
-	if tt.HasText("NOW PLAYING") {
+	if tt.HasText("Episode view") {
 		t.Fatal("panel should be hidden after collapsing")
 	}
 	if !tt.HasText("Show panel") {

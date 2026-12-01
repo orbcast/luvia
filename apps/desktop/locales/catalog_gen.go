@@ -2584,6 +2584,76 @@ func (msgs Messages) PanelFound(count string, kind string) string {
 	return Catalog.Format(msgs.locale, "panelFound", map[string]any{"count": count, "kind": kind})
 }
 
+// PanelIssueCount says "{count} issues"
+// in the language the app shows.
+//
+// How many issues the collected videos belong to.
+func PanelIssueCount(count string) string { return In(i18n.Locale()).PanelIssueCount(count) }
+
+// PanelIssueCount says "{count} issues"
+// in the language of msgs.
+//
+// How many issues the collected videos belong to.
+func (msgs Messages) PanelIssueCount(count string) string {
+	return Catalog.Format(msgs.locale, "panelIssueCount", map[string]any{"count": count})
+}
+
+// PanelVideoCount says "{count} videos"
+// in the language the app shows.
+//
+// How many videos the title offers on this line.
+func PanelVideoCount(count string) string { return In(i18n.Locale()).PanelVideoCount(count) }
+
+// PanelVideoCount says "{count} videos"
+// in the language of msgs.
+//
+// How many videos the title offers on this line.
+func (msgs Messages) PanelVideoCount(count string) string {
+	return Catalog.Format(msgs.locale, "panelVideoCount", map[string]any{"count": count})
+}
+
+// PanelIssueLabel says "Issue {number}"
+// in the language the app shows.
+//
+// Head over a grouped list, naming the issue being watched.
+func PanelIssueLabel(number string) string { return In(i18n.Locale()).PanelIssueLabel(number) }
+
+// PanelIssueLabel says "Issue {number}"
+// in the language of msgs.
+//
+// Head over a grouped list, naming the issue being watched.
+func (msgs Messages) PanelIssueLabel(number string) string {
+	return Catalog.Format(msgs.locale, "panelIssueLabel", map[string]any{"number": number})
+}
+
+// PanelShowLess says "Show less"
+// in the language the app shows.
+//
+// Folds an episode the viewer opened back to its first few versions.
+func PanelShowLess() string { return In(i18n.Locale()).PanelShowLess() }
+
+// PanelShowLess says "Show less"
+// in the language of msgs.
+//
+// Folds an episode the viewer opened back to its first few versions.
+func (msgs Messages) PanelShowLess() string {
+	return Catalog.Format(msgs.locale, "panelShowLess", nil)
+}
+
+// PanelStatePlaying says "Playing"
+// in the language the app shows.
+//
+// Legend word for the episode on screen.
+func PanelStatePlaying() string { return In(i18n.Locale()).PanelStatePlaying() }
+
+// PanelStatePlaying says "Playing"
+// in the language of msgs.
+//
+// Legend word for the episode on screen.
+func (msgs Messages) PanelStatePlaying() string {
+	return Catalog.Format(msgs.locale, "panelStatePlaying", nil)
+}
+
 // PanelKindMain says "Main"
 // in the language the app shows.
 //

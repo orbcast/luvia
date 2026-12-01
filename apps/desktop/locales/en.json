@@ -557,6 +557,26 @@
   "@panelFound": {
     "description": "How many videos of the filtered kind there are."
   },
+  "panelIssueCount": "{count} issues",
+  "@panelIssueCount": {
+    "description": "How many issues the collected videos belong to."
+  },
+  "panelVideoCount": "{count} videos",
+  "@panelVideoCount": {
+    "description": "How many videos the title offers on this line."
+  },
+  "panelIssueLabel": "Issue {number}",
+  "@panelIssueLabel": {
+    "description": "Head over a grouped list, naming the issue being watched."
+  },
+  "panelShowLess": "Show less",
+  "@panelShowLess": {
+    "description": "Folds an episode the viewer opened back to its first few versions."
+  },
+  "panelStatePlaying": "Playing",
+  "@panelStatePlaying": {
+    "description": "Legend word for the episode on screen."
+  },
   "panelKindMain": "Main",
   "@panelKindMain": {
     "description": "The episode itself, without the extras around it."

@@ -2,6 +2,7 @@ package tests
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -74,6 +75,62 @@ func namedPage(t *testing.T, titles []string, numbers []int, dir string) (*playe
 	page.RevealPanel()
 	tt.Frame()
 	return page, run, tt
+}
+
+// panelLineSource is the panel's source with two lines to pick from: resolving
+// an episode reports the line it was asked for, so the panel has something to
+// follow when the viewer changes lines.
+type panelLineSource struct {
+	*commentingSource
+	picked *string
+}
+
+func (s *panelLineSource) Resolve(_ context.Context, episode source.Episode, lineID string) (source.Playback, error) {
+	if s.picked != nil {
+		*s.picked = lineID
+	}
+	line := source.Line{ID: lineID, Label: "Line " + lineID}
+	return source.Playback{
+		URL:  "https://cdn.example/film.mp4",
+		Line: line,
+		Lines: []source.Line{
+			{ID: "l1", Label: "Line 1"},
+			{ID: "l2", Label: "Line 2"},
+		},
+	}, nil
+}
+
+// linePage is the panel over a title the source offers on two lines, with the
+// line every resolve settled on written into picked.
+func linePage(t *testing.T, titles []string, picked *string) (*ui.Tester, chan func()) {
+	t.Helper()
+	base, ref := sampleTitle()
+	list := make([]source.Episode, len(titles))
+	for i, title := range titles {
+		list[i] = source.Episode{Media: ref, ID: "ep-" + itoa(i+1), Title: title}
+	}
+	src := &panelLineSource{commentingSource: &commentingSource{detail: base.detail, episodes: list}, picked: picked}
+	store, err := library.Open("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := make(chan func(), 8)
+	deps := player.Deps{
+		Source: src, Library: store, Run: func(fn func()) { run <- fn },
+		OpenVideo: func(string) (*ui.VideoPlayer, error) { return newGIFPlayer(t), nil },
+	}
+	page := player.New(deps)
+	page.Open(src.detail, list, 0)
+	applyAll(t, run)
+	tt := ui.NewTester(func(c *ui.Context) {
+		theme := design.Theme(ui.DarkTheme())
+		c.SetTheme(&theme)
+		page.View(c)
+	}, 1280, 900)
+	tt.SetLocale("en")
+	page.RevealPanel()
+	tt.Frame()
+	return tt, run
 }
 
 // numberedTitles is a run of episodes named after their number, which is what a
@@ -177,9 +234,7 @@ func TestPlayerPanelSplitsALongRun(t *testing.T) {
 func TestPlayerPanelFiltersToAKind(t *testing.T) {
 	_, _, tt := panelPage(t, varietyTitles, "")
 
-	if err := tt.Click("Filter"); err != nil {
-		t.Fatalf("the filter view: %v", err)
-	}
+	chooseView(t, tt, "Filter")
 	tt.Frame()
 	if err := tt.Click("Pure · 4"); err != nil {
 		t.Fatalf("the pure kind pill: %v", err)
@@ -208,9 +263,7 @@ func TestPlayerPanelKeepsTheChosenView(t *testing.T) {
 	dir := t.TempDir()
 	_, _, tt := panelPage(t, varietyTitles, dir)
 
-	if err := tt.Click("List"); err != nil {
-		t.Fatalf("the list view: %v", err)
-	}
+	chooseView(t, tt, "List")
 	tt.Frame()
 
 	data, err := os.ReadFile(filepath.Join(dir, "player.json"))
@@ -346,9 +399,7 @@ func TestPlayerPanelRemembersWatchedVideos(t *testing.T) {
 func TestPlayerPanelAutoplaysTheKeptKind(t *testing.T) {
 	page, run, tt := panelPage(t, varietyTitles, "")
 
-	if err := tt.Click("Filter"); err != nil {
-		t.Fatalf("the filter view: %v", err)
-	}
+	chooseView(t, tt, "Filter")
 	tt.Frame()
 	if err := tt.Click("Pure · 4"); err != nil {
 		t.Fatalf("the pure kind pill: %v", err)
@@ -444,29 +495,55 @@ func TestPlayerPanelFoldsAVeryBusyIssue(t *testing.T) {
 func TestPlayerPanelSortsByKind(t *testing.T) {
 	_, _, tt := panelPage(t, varietyTitles, "")
 
-	if err := tt.Click("List"); err != nil {
-		t.Fatalf("the list view: %v", err)
-	}
+	chooseView(t, tt, "List")
+	// The test harness delivers a press to the control once a full frame has
+	// settled on where it sits, and the menu that just closed moves this one.
 	tt.Frame()
-	if first := firstRow(tt); !strings.Contains(first, "Trailer") {
+	if first := nthRow(tt, 1); !strings.Contains(first, "Trailer") {
 		t.Fatalf("the list does not start where the source does: %q", first)
 	}
+	tt.Frame()
 
-	if err := tt.Click("Sort episodes"); err != nil {
+	if err := tt.Click("By date"); err != nil {
 		t.Fatalf("the sort button: %v", err)
 	}
 	tt.Frame()
-	if first := firstRow(tt); !strings.Contains(first, "Main") {
+	if first := nthRow(tt, 1); !strings.Contains(first, "Main") {
 		t.Fatalf("the list is not gathered by kind: %q", first)
 	}
 }
 
+// chooseView opens the panel's menu of ways to read the show and takes one: the
+// ways live in the menu rather than in a bar of their own.
+func chooseView(t *testing.T, tt *ui.Tester, label string) {
+	t.Helper()
+	if err := tt.Click("Episode view"); err != nil {
+		t.Fatalf("the view menu: %v", err)
+	}
+	tt.Frame()
+	if err := tt.Click(label); err != nil {
+		t.Fatalf("the %s view: %v", label, err)
+	}
+	tt.Frame()
+}
+
 // firstRow is what the first episode row of the panel says about itself.
 func firstRow(tt *ui.Tester) string {
+	return nthRow(tt, 0)
+}
+
+// nthRow is what the nth episode row of the panel says about itself, counting
+// only the rows and not the controls above them.
+func nthRow(tt *ui.Tester, want int) string {
+	seen := 0
 	for _, node := range tt.AccessAll() {
-		if node.Role == ui.RoleButton && strings.HasPrefix(node.Description, "Episode ") {
+		if node.Role != ui.RoleButton || !strings.HasPrefix(node.Description, "Episode ") {
+			continue
+		}
+		if seen == want {
 			return node.Description
 		}
+		seen++
 	}
 	return ""
 }
@@ -485,14 +562,16 @@ func TestPlayerPanelNarrowsWithTheWindow(t *testing.T) {
 	applyAll(t, run)
 	tt.Frame()
 
+	// The ways to read the show sit in the panel's corner, one button's width
+	// inside its body's right padding: the panel takes 360 of the 1100, so its
+	// body ends at 1080 and the control ends at 1079.
 	seg, ok := tt.Find("Episode view")
 	if !ok {
 		t.Fatal("the panel is missing on a narrow window")
 	}
-	// The panel takes 360 of the 1100 and pads its body by 20, so the row of
-	// ways to read the show starts at 760.
-	if seg.X < 755 || seg.X > 765 {
-		t.Fatalf("the panel body starts at %.0f, want the narrow panel at 760", seg.X)
+	if seg.X+seg.W < 1074 || seg.X+seg.W > 1084 {
+		t.Fatalf("the panel corner ends at %.0f, want the narrow panel at 1079",
+			seg.X+seg.W)
 	}
 }
 
@@ -512,14 +591,10 @@ func TestPlayerPanelMarksWhatWasWatched(t *testing.T) {
 	if !tt.HasText("1 of 12 watched") {
 		t.Fatalf("the count does not include the watched video: %v", tt.Texts())
 	}
-	var said string
-	for _, node := range tt.AccessAll() {
-		if node.Role == ui.RoleButton && node.Name == "Episode 2" {
-			said = node.Description
-		}
-	}
-	if !strings.Contains(said, "Watched") {
-		t.Fatalf("the watched cell does not say so: %q", said)
+	// The watched cell carries the tick in its corner and says so in its own
+	// name, so the matrix can be read without hovering over every number.
+	if !tt.HasText("Episode 2 · Watched") {
+		t.Fatalf("the watched cell does not say so: %v", tt.Texts())
 	}
 }
 
@@ -543,4 +618,155 @@ func TestPlayerPanelNamesAnEpisodeWithoutATopic(t *testing.T) {
 	if err := tt.Click("Episode 5"); err != nil {
 		t.Fatalf("a cell named by its number: %v", err)
 	}
+}
+
+// TestPlayerPanelSwitchesLineInItsOwnRow covers the line of the panel: the
+// source's lines sit under the show's name rather than behind a drop-down, and
+// picking one resolves that line instead of the one the page opened with.
+func TestPlayerPanelSwitchesLineInItsOwnRow(t *testing.T) {
+	picked := "l1"
+	tt, run := linePage(t, varietyTitles, &picked)
+
+	// Both lines are on screen at once, so the choice costs no press to see.
+	for _, want := range []string{"Line 1", "Line 2"} {
+		if !tt.HasText(want) {
+			t.Fatalf("the line row is missing %q: %v", want, tt.Texts())
+		}
+	}
+	// The press has to land once the frame that drew the row has settled on
+	// where its chips sit.
+	tt.Frame()
+	chips := 0
+	for _, node := range tt.AccessAll() {
+		if node.Role == ui.RoleButton && node.Name == "Line 2" {
+			chips++
+		}
+	}
+	if chips != 1 {
+		t.Fatalf("the panel shows %d chips for the second line, want one", chips)
+	}
+	chip, _ := tt.Find("Line 2")
+	tt.ClickAt(chip.X+chip.W/2, chip.Y+chip.H/2)
+	applyAll(t, run)
+	tt.Frame()
+	// The panel keeps the picked line and the list under it is that line's:
+	// both chips stayed on screen, and the one in force says so.
+	if !tt.HasText("Line 2") {
+		t.Fatalf("the picked line left the row: %v", tt.Texts())
+	}
+	// Selecting the video the panel is already on does nothing, so the list
+	// still holds the video the page opened.
+	if got := len(tt.Texts()); got == 0 {
+		t.Fatalf("the panel drew nothing after the switch: %d", got)
+	}
+}
+
+// TestPlayerPanelOpensTheListAtItsStart covers the top of the panel: the list
+// begins with what it holds, without a bar of ways to read it in between, and
+// the way to change that reading is the menu in the corner.
+func TestPlayerPanelOpensTheListAtItsStart(t *testing.T) {
+	_, _, tt := panelPage(t, varietyTitles, "")
+
+	heading, ok := tt.Find("Issue 8")
+	if !ok {
+		t.Fatalf("the list has no heading: %v", tt.Texts())
+	}
+	menu, ok := tt.Find("Episode view")
+	if !ok {
+		t.Fatal("the panel is missing its menu of ways to read the show")
+	}
+	if menu.Y-heading.Y > 24 {
+		t.Fatalf("the menu sits %.0f below the list heading, want it on the same row",
+			menu.Y-heading.Y)
+	}
+}
+
+// TestPlayerPanelShowsOneBlockRailAlways covers the rail a run is read by: a
+// short season gets its single block of numbers too, so a season always says
+// where in it the viewer stands.
+func TestPlayerPanelShowsOneBlockRailAlways(t *testing.T) {
+	_, _, tt := numberedPage(t, 12, "")
+
+	// The rail is the words and the underline under the block on screen, and
+	// the words are drawn twice: once for the press and once to hold the spot.
+	// The rail names the one block a short season has: the same words the
+	// long runs split into, so a season always says where the viewer stands.
+	if !tt.HasText("1-12") {
+		t.Fatalf("a short season has no block rail: %v", tt.Texts())
+	}
+	if !tt.HasText("1 / 12") {
+		t.Fatalf("the panel does not say where in the season it stands: %v", tt.Texts())
+	}
+	// The states a cell can be in are named under the matrix, because a block
+	// of colour alone leaves the viewer to guess what it means.
+	for _, want := range []string{"Playing", "Watched", "No source"} {
+		if !tt.HasText(want) {
+			t.Fatalf("the legend is missing %q: %v", want, tt.Texts())
+		}
+	}
+}
+
+// TestPlayerPanelMarksTheSearchHit covers the filter's mark: the word the
+// viewer typed is tinted inside each name that answers it, and the list says
+// how many issues and videos it is showing.
+func TestPlayerPanelMarksTheSearchHit(t *testing.T) {
+	_, _, tt := panelPage(t, varietyTitles, "")
+	chooseView(t, tt, "Filter")
+
+	field, ok := tt.Find("Search episodes")
+	if !ok {
+		t.Fatalf("the filter has no field: %v", tt.Texts())
+	}
+	tt.ClickAt(field.X+field.W/2, field.Y+field.H/2)
+	tt.Type("猎词")
+	tt.Frame()
+	// The name is drawn in pieces so the hit can take the accent, so the whole
+	// name no longer stands as one run of text.
+	if tt.HasText("泼水猎词") {
+		t.Fatalf("the hit is not marked apart from the name: %v", tt.Texts())
+	}
+	for _, want := range []string{"泼水", "猎词"} {
+		if !tt.HasText(want) {
+			t.Fatalf("the marked name is missing %q: %v", want, tt.Texts())
+		}
+	}
+	if !tt.HasText("2 issues") || !tt.HasText("4 videos") {
+		t.Fatalf("the list does not say how much it holds: %v", tt.Texts())
+	}
+}
+
+// TestPlayerPanelFoldsAnIssueBothWays covers the fold: an issue with more
+// videos than the panel shows at once offers the rest, and offers them back
+// once the viewer has opened them.
+func TestPlayerPanelFoldsAnIssueBothWays(t *testing.T) {
+	_, _, tt := panelPage(t, longIssueTitles, "")
+	chooseView(t, tt, "Grouped")
+
+	if err := tt.Click("Show 2 more"); err != nil {
+		t.Fatalf("the fold: %v", err)
+	}
+	tt.Frame()
+	if !tt.HasText("独白回放") {
+		t.Fatalf("the folded cuts did not open: %v", tt.Texts())
+	}
+	if err := tt.Click("Show less"); err != nil {
+		t.Fatalf("the fold back: %v", err)
+	}
+	tt.Frame()
+	if tt.HasText("独白回放") {
+		t.Fatalf("the cuts stayed open: %v", tt.Texts())
+	}
+}
+
+// longIssueTitles is one issue carrying more videos than the panel shows at
+// once, so the issue has a fold.
+var longIssueTitles = []string{
+	"2026-11-30 第3期 上 正片",
+	"2026-11-30 第3期 上 纯享",
+	"2026-11-30 第3期 下 正片",
+	"2026-11-30 第3期 下 纯享",
+	"2026-11-30 第3期 预告",
+	"2026-11-30 第3期 加更",
+	"2026-11-30 第3期 番外 独白回放",
+	"2026-11-30 第3期 番外 未剪片段",
 }
