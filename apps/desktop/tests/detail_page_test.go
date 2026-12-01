@@ -264,6 +264,7 @@ func openDetail(t *testing.T, src *titleSource, ref source.Ref) *ui.Tester {
 // video is about, instead of reading both as episode zero.
 func TestDetailReadsTheIssueFromTheName(t *testing.T) {
 	src, ref := sampleTitle()
+	src.detail.Kind = source.Variety
 	src.episodes = varietyEpisodes()
 	src.detail.EpisodeCount = len(src.episodes)
 	tt := openDetail(t, src, ref)
@@ -273,7 +274,9 @@ func TestDetailReadsTheIssueFromTheName(t *testing.T) {
 			t.Fatalf("the grid is missing %q: %v", want, tt.Texts())
 		}
 	}
-	if tt.HasText("EP 00") {
+	// The issue comes from the name, never from a number the source left at
+	// zero: a video with no issue is a special, not episode zero.
+	if tt.HasText("Episode 0") {
 		t.Fatalf("a cell still counts an unnumbered video as episode zero: %v", tt.Texts())
 	}
 }
@@ -283,6 +286,7 @@ func TestDetailReadsTheIssueFromTheName(t *testing.T) {
 // was numbered zero.
 func TestDetailSaysWhatAnUnnumberedVideoIs(t *testing.T) {
 	src, ref := sampleTitle()
+	src.detail.Kind = source.Variety
 	src.episodes = varietyEpisodes()
 	src.detail.EpisodeCount = len(src.episodes)
 	tt := openDetail(t, src, ref)
@@ -300,6 +304,7 @@ func TestDetailSaysWhatAnUnnumberedVideoIs(t *testing.T) {
 // only what is left of the name rather than the whole name again.
 func TestDetailKeepsTheNameOutOfTheHead(t *testing.T) {
 	src, ref := sampleTitle()
+	src.detail.Kind = source.Variety
 	src.episodes = []source.Episode{
 		{Media: ref, ID: "ep-1", Title: "2026-10-12 第1期 上 泼水猎词正片"},
 		{Media: ref, ID: "ep-2", Title: "2026-10-13 第2期 上 别的节目正片"},
@@ -326,6 +331,7 @@ func TestDetailKeepsTheNameOutOfTheHead(t *testing.T) {
 // rather than printing the issue again.
 func TestDetailNamesTheVersionOfAnIssue(t *testing.T) {
 	src, ref := sampleTitle()
+	src.detail.Kind = source.Variety
 	src.episodes = []source.Episode{
 		{Media: ref, ID: "ep-1", Title: "2026-11-02 第4期 加更"},
 		{Media: ref, ID: "ep-2", Title: "2026-11-03 第5期 加更"},
@@ -365,6 +371,7 @@ func TestDetailLeavesADateWithoutPunctuationOut(t *testing.T) {
 // what tell its videos apart.
 func TestDetailGroupsTheDaysOfOneIssue(t *testing.T) {
 	src, ref := sampleTitle()
+	src.detail.Kind = source.Variety
 	src.episodes = []source.Episode{
 		{Media: ref, ID: "e1", Title: "2026-11-28 第8期 上 泼水猎词正片"},
 		{Media: ref, ID: "e2", Title: "2026-11-29 第8期 下 泼水猎词正片"},
@@ -382,5 +389,124 @@ func TestDetailGroupsTheDaysOfOneIssue(t *testing.T) {
 		if !strings.Contains(names, day) {
 			t.Fatalf("the day %q is missing under its issue: %v", day, tt.Texts())
 		}
+	}
+}
+
+// seriesEpisodes is what a series source hands over: one video per episode, the
+// number carried by the name rather than by a field, which is how most rules
+// list a season.
+func seriesEpisodes(count int) []source.Episode {
+	ref := source.Ref{Source: "fake", ID: "d1"}
+	list := make([]source.Episode, count)
+	for i := range list {
+		list[i] = source.Episode{
+			Media: ref, ID: "ep-" + itoa(i+1), Title: "第" + itoa(i+1) + "集 失物招领处",
+		}
+	}
+	return list
+}
+
+// TestDetailNumbersASeriesAsAMatrix covers what a drama needs: a season counts
+// up one episode per number, so the page draws a matrix of numbers instead of
+// putting every episode in a band of its own. The band says "Issue 1" over a
+// single video for a drama, which is the shape of a variety show imposed on a
+// show that has no issues.
+func TestDetailNumbersASeriesAsAMatrix(t *testing.T) {
+	src, ref := sampleTitle()
+	src.detail.Kind = source.Series
+	src.detail.Title = "失物招领处"
+	src.episodes = seriesEpisodes(12)
+	src.detail.EpisodeCount = len(src.episodes)
+	tt := openDetail(t, src, ref)
+
+	names := strings.Join(tt.Texts(), " ")
+	if strings.Contains(names, "Issue") {
+		t.Fatalf("a drama is banded by issue: %v", tt.Texts())
+	}
+	for _, episode := range []string{"Episode 1", "Episode 6", "Episode 12"} {
+		if !tt.HasText(episode) {
+			t.Fatalf("the matrix lost %q: %v", episode, tt.Texts())
+		}
+	}
+	// The number is the whole of a cell. The title is on the page twice because
+	// the copy says it too — the heading and "Now:" line — so a season of
+	// twelve episodes would print it fourteen times if every cell repeated it.
+	if n := strings.Count(names, "失物招领处"); n != 2 {
+		t.Fatalf("the cells repeat the episode name: it appears %d times, want the page's two: %v", n, tt.Texts())
+	}
+}
+
+// TestDetailPlaysAnEpisodeFromTheMatrix covers the cell doing its job: a number
+// in the matrix opens the episode it stands for, addressed by the position the
+// source listed the video in rather than by the number printed on it.
+func TestDetailPlaysAnEpisodeFromTheMatrix(t *testing.T) {
+	src, ref := sampleTitle()
+	src.detail.Kind = source.Series
+	src.episodes = seriesEpisodes(12)
+	src.detail.EpisodeCount = len(src.episodes)
+
+	store, err := library.Open("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := make(chan func(), 8)
+	played := -2
+	page := detail.New(detail.Deps{
+		Source: src, Library: store, Run: func(fn func()) { run <- fn },
+		OnPlay: func(_ source.Detail, _ []source.Episode, i int) { played = i },
+		OnBack: func() {},
+	})
+	page.Open(ref)
+	apply(t, run)
+	tt := newDetailTester(t, page)
+
+	for i := 0; i < 12; i++ {
+		tt.Scroll(200, 400, 0, 120)
+		tt.Frame()
+	}
+	if err := tt.Click("Episode 5"); err != nil {
+		t.Fatalf("episode cell: %v", err)
+	}
+	if played != 4 {
+		t.Fatalf("the cell for episode 5 played index %d, want 4", played)
+	}
+}
+
+// TestDetailKeepsASeriesSpecialOutOfTheMatrix covers a source that lists an extra
+// beside a season: the extra has no number, so it gets no cell, and the matrix
+// stays a count of episodes from one to the last one the source listed.
+func TestDetailKeepsASeriesSpecialOutOfTheMatrix(t *testing.T) {
+	src, ref := sampleTitle()
+	src.detail.Kind = source.Series
+	src.episodes = append(seriesEpisodes(3), source.Episode{
+		Media: ref, ID: "sp-1", Title: "幕后花絮",
+	})
+	src.detail.EpisodeCount = len(src.episodes)
+	tt := openDetail(t, src, ref)
+
+	if !tt.HasText("Episode 3") {
+		t.Fatalf("the matrix lost its last episode: %v", tt.Texts())
+	}
+	// The special is still reachable, named for what it is under the matrix.
+	if !tt.HasText("Specials") {
+		t.Fatalf("the special has no place on the page: %v", tt.Texts())
+	}
+	if !tt.HasText("幕后花絮") {
+		t.Fatalf("the special lost its name: %v", tt.Texts())
+	}
+}
+
+// TestDetailFallsBackToTheItemsWhenTheKindIsUnknown covers the source that states
+// no media kind at all: nothing outside the items can settle the shape, so the
+// videos have to, and a season that counts up still reads as a matrix.
+func TestDetailFallsBackToTheItemsWhenTheKindIsUnknown(t *testing.T) {
+	src, ref := sampleTitle()
+	src.detail.Kind = ""
+	src.episodes = seriesEpisodes(8)
+	src.detail.EpisodeCount = len(src.episodes)
+	tt := openDetail(t, src, ref)
+
+	if !tt.HasText("Episode 8") {
+		t.Fatalf("an untyped season did not fall back to the matrix: %v", tt.Texts())
 	}
 }

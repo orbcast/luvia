@@ -365,7 +365,7 @@ func (p *Page) watchSection(c *ui.Context, t *ui.Theme, m locales.Messages, widt
 			ui.Text(c, m.EmptyTab()).FontSize(13).TextColor(t.TextMuted)
 			return
 		}
-		p.episodeGrid(c, t, m)
+		p.episodeGrid(c, t, m, width)
 	})
 }
 
@@ -426,18 +426,103 @@ func episodeDays(items []episodes.Item) []episodeDay {
 	return days
 }
 
-// episodeGrid is one issue per band: the issue on a line of its own, and under
-// it the days it ran, each with the versions published that day. A variety
-// source spreads one issue over several days, so a band per day would print the
-// same issue four times down the page; the issue is the subject here, and the
-// day is what tells its videos apart.
-func (p *Page) episodeGrid(c *ui.Context, t *ui.Theme, m locales.Messages) {
-	issues := groupByIssue(episodeDays(episodes.Parse(p.episodes)))
+// The episode grid's own geometry, matching the player panel's matrix so the
+// two places a viewer picks an episode read as one shape. Six across is the
+// width at which a season of a dozen and a season of three hundred both read as
+// a grid; a cell grows into its sixth of the row rather than taking a computed
+// width, so the matrix follows the window instead of guessing at it.
+const (
+	gridColumns            = 6
+	gridCellHeight float32 = 34
+	gridGap        float32 = 6
+)
+
+// episodeGrid is the list of a title's videos, in the shape the title itself
+// calls for. A variety show hangs several videos off each issue, so it gets one
+// band per issue with the days under it; everything else is a season that counts
+// up one video per number, which reads as a matrix of numbers. A series is never
+// put in bands, whether or not its names happen to carry dates: the issue and the
+// day have nothing to tell apart there, and every band would print the same word.
+func (p *Page) episodeGrid(c *ui.Context, t *ui.Theme, m locales.Messages, width float32) {
+	items := episodes.Parse(p.episodes)
+	if p.readsAsMatrix(items) {
+		p.episodeMatrix(c, t, m, items, width)
+		return
+	}
+	issues := groupByIssue(episodeDays(items))
 	ui.Column(c).FillWidth().Gap(22).Children(func() {
 		for _, issue := range issues {
 			p.issueBand(c, t, m, issue)
 		}
 	})
+}
+
+// readsAsMatrix is whether this title's videos are a line of numbers rather than
+// a set of issues. The media kind settles it where the source states one, since
+// the bands exist for the variety show and nothing else is shaped that way; where
+// the source states no kind, or a kind this page has no opinion on, the items
+// themselves are asked whether they count up.
+func (p *Page) readsAsMatrix(items []episodes.Item) bool {
+	switch p.detail.Kind {
+	case source.Variety:
+		return false
+	case source.Series, source.Anime, source.Movie:
+		return episodes.Runs(items)
+	}
+	return episodes.Runs(items)
+}
+
+// episodeMatrix is the season as a matrix of numbers. A video numbered off the
+// run (a special the source tagged 0) is not an episode and has no cell of its
+// own: it sits under the matrix as a row, named by what it is.
+func (p *Page) episodeMatrix(c *ui.Context, t *ui.Theme, m locales.Messages, items []episodes.Item, width float32) {
+	numbered := episodes.Numbered(items)
+	ui.Row(c).FillWidth().Wrap().Gap(gridGap).Children(func() {
+		for _, item := range numbered {
+			p.episodeCell(c, t, m, item)
+		}
+	})
+	specials := make([]episodes.Item, 0, len(items)-len(numbered))
+	for _, item := range items {
+		if item.EP <= 0 {
+			specials = append(specials, item)
+		}
+	}
+	if len(specials) == 0 {
+		return
+	}
+	ui.Column(c).FillWidth().Gap(2).Children(func() {
+		ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
+			ui.Text(c, m.PanelSpecials()).FontSize(13).TextColor(t.Text).NoWrap()
+			ui.Text(c, m.PanelIssueVideos(strconv.Itoa(len(specials)))).FontSize(11).
+				TextColor(design.PlayerPanelQuiet(t)).NoWrap()
+		})
+		for _, item := range specials {
+			p.episodeRow(c, t, m, item)
+		}
+	})
+}
+
+// episodeCell is one number in the season: the number alone is what a viewer
+// counts by, so the name and the cut stay reachable from the tooltip instead of
+// crowding the cell.
+func (p *Page) episodeCell(c *ui.Context, t *ui.Theme, m locales.Messages, item episodes.Item) {
+	selected := item.Index == p.selected
+	bg, border, ink := design.EpisodeChip(t, selected)
+	button := ui.ButtonBase(c).Key("episode:"+item.Episode.ID).
+		Grow(1).BasisPercent(100/gridColumns).
+		Height(gridCellHeight).Radius(6).
+		Background(bg).Border(1, border).
+		Label(m.EpisodeNumber(strconv.Itoa(item.EP))).Tooltip(item.Raw)
+	if selected {
+		button.Border(1, design.PlayerPanelSeat(t))
+	}
+	button.Children(func() {
+		ui.Text(c, strconv.Itoa(item.EP)).FontSize(13).TextColor(ink).LineHeight(1)
+	})
+	if button.Clicked() {
+		p.Play(item.Index)
+	}
 }
 
 // issueGroup is one issue and the days it published on, newest day first.
