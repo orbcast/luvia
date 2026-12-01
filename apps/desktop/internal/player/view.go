@@ -1187,42 +1187,48 @@ func joinMeta(parts []string) string {
 	return out
 }
 
-// sourceLine is the playback line as one plain row: the label, a chip per
-// line with the one in force carrying the accent dot, and the line's own name
-// at the end. It sits right under the title because every list under it is
-// that line's list, and a dropdown here would hide the choice behind a click
-// on what is otherwise the panel's first decision.
+// sourceLine is the playback line as one plain row: the label, then a chip per
+// line with the one in force carrying the accent dot. It sits right under the
+// title because every list under it is that line's list, and a dropdown here
+// would hide the choice behind a click on what is otherwise the panel's first
+// decision. A title mirrored on a dozen sites offers more chips than the panel
+// holds, so they sit in a band that scrolls sideways rather than wrapping the
+// row taller or being cut off at the panel's edge.
 func (p *Page) sourceLine(c *ui.Context, t *ui.Theme, m locales.Messages, width float32) {
 	lines := p.playback.Lines
 	if len(lines) == 0 {
 		return
 	}
 	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
-		ui.Text(c, m.PlaybackSource()).FontSize(10.5).TextColor(t.TextMuted).NoWrap()
-		for _, line := range lines {
-			value := line.ID
-			on := value == p.lineID
-			label := lineLabelText(line)
-			chip := ui.ButtonBase(c).Key("p-line:" + value).Height(24).Radius(12).
-				PaddingX(9).AlignItems(ui.Center).Gap(5).Label(label).Tooltip(label).
-				Background(design.PlayerPanelSeat(t)).TextColor(t.Text)
-			if !on {
-				chip.Background(ui.Transparent).TextColor(t.TextMuted)
-			}
-			chip.Children(func() {
-				if on {
-					ui.Box(c).Size(5, 5).Radius(2.5).Background(t.Accent)
+		ui.Text(c, m.PlaybackSource()).FontSize(10.5).TextColor(t.TextMuted).NoWrap().Shrink(0)
+		// The band takes what the label leaves and scrolls inside it. MinWidth(0)
+		// lets it shrink below the width its chips ask for, and Shrink(0) on
+		// each chip keeps that width: together they are the room it scrolls
+		// through.
+		ui.ScrollHorizontal(c).TrackScroll(&p.lineScroll).Grow(1).Height(24).MinWidth(0).Children(func() {
+			ui.Row(c).AlignItems(ui.Center).Gap(6).Shrink(0).Children(func() {
+				for _, line := range lines {
+					value := line.ID
+					on := value == p.lineID
+					label := lineLabelText(line)
+					chip := ui.ButtonBase(c).Key("p-line:" + value).Height(24).Radius(12).
+						PaddingX(9).AlignItems(ui.Center).Gap(5).Label(label).Tooltip(label).
+						Background(design.PlayerPanelSeat(t)).TextColor(t.Text).Shrink(0)
+					if !on {
+						chip.Background(ui.Transparent).TextColor(t.TextMuted)
+					}
+					chip.Children(func() {
+						if on {
+							ui.Box(c).Size(5, 5).Radius(2.5).Background(t.Accent)
+						}
+						ui.Text(c, label).FontSize(11).TextColor(t.TextMuted).NoWrap()
+					})
+					if chip.Clicked() && !on {
+						p.pickLine(value)
+					}
 				}
-				ui.Text(c, label).FontSize(11).TextColor(t.TextMuted).NoWrap()
 			})
-			if chip.Clicked() && !on {
-				p.pickLine(value)
-			}
-		}
-		ui.Box(c).Grow(1)
-		if full := lineLabelText(lineOf(lines, p.lineID)); full != "" {
-			ui.Text(c, full).FontSize(10.5).TextColor(t.TextMuted).MaxLines(1)
-		}
+		})
 	})
 }
 
@@ -1354,20 +1360,6 @@ func lineLabel(lines []source.Line, id string) string {
 		return lineLabelText(lines[0])
 	}
 	return ""
-}
-
-// lineOf is the line a playback is using, or the first one while the choice
-// has not landed yet, so the row always names the line it is listing.
-func lineOf(lines []source.Line, id string) source.Line {
-	for _, line := range lines {
-		if line.ID == id {
-			return line
-		}
-	}
-	if len(lines) > 0 {
-		return lines[0]
-	}
-	return source.Line{}
 }
 
 func lineLabelText(line source.Line) string {

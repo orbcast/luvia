@@ -203,6 +203,11 @@ type Page struct {
 	// viewOpen is the panel's menu of ways to read the show, which stays open
 	// only while the viewer is picking one.
 	viewOpen bool
+	// lineScroll is how far the row of playback lines has been scrolled
+	// sideways. A title mirrored on a dozen sites offers more sources than the
+	// panel holds, and the row runs them under a sideways scroll rather than
+	// past its edge.
+	lineScroll ui.ScrollState
 	// watch is the log of videos seen, and watched is this title's part of it as
 	// of the last read, so a frame asks a map instead of the file.
 	watch       *watchlog.Log
