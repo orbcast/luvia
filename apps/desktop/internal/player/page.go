@@ -200,6 +200,9 @@ type Page struct {
 	panelSegment int
 	scrollTo     int
 	open         map[int]bool
+	// viewOpen is the panel's menu of ways to read the show, which stays open
+	// only while the viewer is picking one.
+	viewOpen bool
 	// watch is the log of videos seen, and watched is this title's part of it as
 	// of the last read, so a frame asks a map instead of the file.
 	watch       *watchlog.Log
@@ -279,6 +282,7 @@ func (p *Page) Open(detail source.Detail, list []source.Episode, index int) {
 	p.items = episodes.Parse(p.episodes)
 	p.reading = episodes.Read(p.items)
 	p.panelSearch, p.panelKind, p.panelSegment, p.scrollTo, p.open = "", 0, 0, 0, nil
+	p.viewOpen = false
 	p.watched = p.watch.Seen(p.detail.Ref)
 	p.Start()
 }
@@ -1144,8 +1148,21 @@ func (p *Page) applyLine() {
 		return
 	}
 	p.appliedLine = p.lineID
+	p.panelSegment = 0
 	p.started = false
 	p.Start()
+}
+
+// pickLine is the line chip in the panel: it records the choice the way the
+// applied line does, so the next frame resolves that line's episodes and the
+// watched log still matches them by what each video is.
+func (p *Page) pickLine(id string) {
+	if id == "" || id == p.lineID {
+		return
+	}
+	p.lineID = id
+	p.applyLine()
+	p.invalidate()
 }
 
 // CycleRate steps playback speed through the offered rates.

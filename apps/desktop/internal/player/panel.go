@@ -2,6 +2,7 @@ package player
 
 import (
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -82,14 +83,30 @@ func (p *Page) view() PanelView {
 // sort is how the videos inside one issue are ordered.
 func (p *Page) sort() PanelSort { return p.choice().Sort }
 
-// episodePanel is the episode picker: the way the panel reads this title, and
-// the list itself under it.
+// episodePanel is the episode picker: the line that names what the list holds,
+// the way the panel reads this title when the viewer asks, and the list itself.
+// The ways to read it sit in a menu beside the close button, so the list starts
+// where the panel does.
 func (p *Page) episodePanel(c *ui.Context, t *ui.Theme, m locales.Messages, width float32) {
+	head := p.listHeading(m)
+	if at := p.positionText(m); at != "" {
+		head += " " + at
+	}
+	ui.Row(c).FillWidth().AlignItems(ui.Center).Height(30).Gap(8).Children(func() {
+		ui.Text(c, head).FontSize(12).TextColor(t.TextMuted).NoWrap()
+		// The order inside an issue is only a choice for a list that holds
+		// whole issues; a matrix counts in order and has nothing to sort. It
+		// sits beside what it orders rather than on a line of its own.
+		if len(p.items) > 0 && p.sortable() {
+			p.sortButton(c, t, m)
+		}
+		ui.Box(c).Grow(1)
+		p.viewMenu(c, t, m)
+	})
 	if len(p.items) == 0 {
 		ui.Text(c, m.EmptyTab()).FontSize(13).TextColor(t.TextMuted)
 		return
 	}
-	p.panelToolbar(c, t, m, width)
 	switch p.view() {
 	case PanelFilter:
 		p.filterBody(c, t, m, width)
@@ -102,54 +119,86 @@ func (p *Page) episodePanel(c *ui.Context, t *ui.Theme, m locales.Messages, widt
 	}
 }
 
-// panelToolbar is the row of ways to read the show, plus the order inside an
-// issue. It sits under the line selector and above every list, so the panel
-// never changes shape under the pointer without the choice showing why.
-func (p *Page) panelToolbar(c *ui.Context, t *ui.Theme, m locales.Messages, width float32) {
-	labels := []string{
-		m.PanelViewAuto(), m.PanelViewGrid(), m.PanelViewGrouped(),
-		m.PanelViewList(), m.PanelViewFilter(),
-	}
-	views := []PanelView{PanelAuto, PanelGrid, PanelGrouped, PanelList, PanelFilter}
-	current := 0
-	for i, v := range views {
-		if v == p.view() {
-			current = i
+// listHeading names what the list under it holds: the issue the viewer is on
+// for a grouped list, the kind kept for a filter, and otherwise the show's own
+// run of videos.
+func (p *Page) listHeading(m locales.Messages) string {
+	switch p.view() {
+	case PanelGrouped:
+		for _, group := range episodes.Groups(p.items) {
+			for _, item := range group.Items {
+				if item.Index == p.index {
+					if group.Special {
+						return m.PanelSpecials()
+					}
+					return m.PanelIssueLabel(strconv.Itoa(group.EP))
+				}
+			}
 		}
+	case PanelFilter:
+		return p.kindFilterText(m, p.kindValue())
 	}
-	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
-		seg := ui.Segmented(c, &current, labels...).Grow(1).Label(m.PanelView())
-		seg.FillEqually()
-		if seg.Changed() && current >= 0 && current < len(views) {
-			choice := p.choice()
-			choice.View = views[current]
-			p.setChoice(choice)
-		}
-		p.sortButton(c, t, m)
-	})
+	return m.EpisodesTitle()
+}
+
+// positionText is where the matrix stands in the show: the issue the panel is
+// showing over the highest one, so a hundred and seventy numbers still read as
+// a place in a series rather than as an endless wall of blocks.
+func (p *Page) positionText(m locales.Messages) string {
+	if p.view() != PanelGrid {
+		return ""
+	}
+	episode, ok := p.current()
+	if !ok {
+		return ""
+	}
+	ep := episode.Number
+	if ep <= 0 {
+		return ""
+	}
+	last := p.reading.MaxEP
+	if last < ep {
+		last = ep
+	}
+	return strconv.Itoa(ep) + " / " + strconv.Itoa(last)
+}
+
+// sortable reports whether the current view runs videos of one issue past each
+// other, which is the only case where the order between them is a choice.
+func (p *Page) sortable() bool {
+	switch p.view() {
+	case PanelList, PanelFilter, PanelGrouped:
+		return true
+	}
+	return false
 }
 
 // sortButton flips the order of the videos inside one issue between the date
-// the source gave and the kind of video it is.
+// the source gave and the kind of video it is. It sits beside the list heading,
+// where the order it changes is what the heading names.
 func (p *Page) sortButton(c *ui.Context, t *ui.Theme, m locales.Messages) {
+	byKind := p.sort() == PanelByKind
 	label := m.PanelSortByDate()
-	if p.sort() == PanelByKind {
+	if byKind {
 		label = m.PanelSortByKind()
 	}
-	button := ui.ButtonBase(c).Key("panel-sort").Size(32, 32).Radius(9).
-		Label(m.PanelSortLabel()).Tooltip(label).Background(ui.Transparent)
+	// The label carries the order the button switches to rather than the one
+	// the list is in: it says what pressing it does, and the rows below
+	// already read in their own order.
+	button := ui.ButtonBase(c).Key("panel-sort").Height(20).Gap(4).Radius(6).
+		Label(label).Background(ui.Transparent)
 	if button.Hovered() {
 		button.Background(design.PlayerPanelSeat(t))
 	}
 	button.Children(func() {
-		ui.Icon(c, icons.Parse("slider-horizontal-linear")).Size(17, 17).TextColor(t.TextMuted)
+		ui.Text(c, label).FontSize(10.5).TextColor(design.PlayerPanelQuiet(t)).NoWrap()
 	})
 	if button.Clicked() {
 		choice := p.choice()
-		if choice.Sort == PanelByDate {
-			choice.Sort = PanelByKind
-		} else {
+		if byKind {
 			choice.Sort = PanelByDate
+		} else {
+			choice.Sort = PanelByKind
 		}
 		p.setChoice(choice)
 	}
@@ -286,9 +335,15 @@ func (p *Page) cell(c *ui.Context, t *ui.Theme, m locales.Messages, item episode
 	seen := p.seenBefore(item)
 	missing := item.Episode.Media.IsZero()
 	title := cellTitle(m, item)
+	label := title
+	if seen && !current && !missing {
+		// A number the viewer has been through is ticked in its corner, so a
+		// season read at a glance says how far in they are.
+		label = joinMeta([]string{title, m.PanelStateWatched()})
+	}
 	button := ui.ButtonBase(c).Key("panel-ep:" + strconv.Itoa(item.Index)).
 		Width(width).Height(gridCellHeight).Radius(4).
-		Label(title).Tooltip(p.describe(m, item)).
+		Label(label).Tooltip(p.describe(m, item)).
 		Background(design.PlayerPanelSeat(t))
 	ink := t.Text
 	switch {
@@ -305,6 +360,10 @@ func (p *Page) cell(c *ui.Context, t *ui.Theme, m locales.Messages, item episode
 	}
 	button.Children(func() {
 		ui.Text(c, number).FontSize(13).TextColor(ink).LineHeight(1)
+		if seen && !current && !missing {
+			ui.Icon(c, icons.Parse("check-linear")).Size(8, 8).
+				TextColor(design.PlayerPanelQuiet(t))
+		}
 	})
 	if button.Clicked() {
 		p.SelectEpisode(item.Index)
@@ -321,13 +380,12 @@ func (p *Page) gapCell(c *ui.Context, t *ui.Theme, number int, width float32) {
 	})
 }
 
-// gridBody is the numbered matrix of a show that runs in a line, with the
-// segment rail above it when the run is too long for one screen.
+// gridBody is the numbered matrix of a show that runs in a line. A long run
+// carries the segment rail, always: a season is read by knowing where in it one
+// stands, whether it takes one screen or four.
 func (p *Page) gridBody(c *ui.Context, t *ui.Theme, m locales.Messages, width float32) {
 	items := p.numbered()
-	if p.reading.Long {
-		items = p.segmentRail(c, t, m, items, width)
-	}
+	items = p.segmentRail(c, t, m, items, width)
 	body := width - 40
 	cellW := (body - gridGap*(gridColumns-1)) / gridColumns
 	ui.Row(c).FillWidth().Wrap().Gap(gridGap).Children(func() {
@@ -342,34 +400,61 @@ func (p *Page) gridBody(c *ui.Context, t *ui.Theme, m locales.Messages, width fl
 			p.cell(c, t, m, item, cellW)
 		}
 	})
+	p.legend(c, t, m)
 	p.nowCard(c, t, m, width)
 	p.summary(c, t, m, len(items))
 }
 
+// legend names the states a cell can be in, as a line of small words under the
+// matrix: three colour blocks would only repeat what the cells already look
+// like, and the word is what a reader can search for.
+func (p *Page) legend(c *ui.Context, t *ui.Theme, m locales.Messages) {
+	states := []struct {
+		colour ui.Color
+		label  string
+	}{
+		{t.Accent, m.PanelStatePlaying()},
+		{design.PlayerPanelQuiet(t), m.PanelStateWatched()},
+		{design.PlayerPanelQuiet(t), m.PanelStateMissing()},
+	}
+	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(14).Children(func() {
+		for _, state := range states {
+			ui.Row(c).AlignItems(ui.Center).Gap(4).Children(func() {
+				ui.Box(c).Size(3, 3).Radius(1.5).Background(state.colour)
+				ui.Text(c, state.label).FontSize(10).TextColor(design.PlayerPanelQuiet(t)).NoWrap()
+			})
+		}
+	})
+}
+
 // segmentRail splits a long run into blocks of numbers and shows which block
 // the matrix holds. The rail is words with an underline rather than a filled
-// button, so it reads as a place in the show instead of another action.
+// button, so it reads as a place in the show instead of another action; the
+// block holding the viewer is marked even while it is not the block on screen.
 func (p *Page) segmentRail(c *ui.Context, t *ui.Theme, m locales.Messages, items []episodes.Item, width float32) []episodes.Item {
+	// Every run carries the rail, even when it fits one block: the words say
+	// which block the matrix holds, and a season that never says so leaves a
+	// viewer counting rows to find out.
 	segments := episodes.Segments(p.reading.MaxEP)
-	if len(segments) <= 1 {
-		return items
-	}
 	if p.panelSegment < 0 || p.panelSegment >= len(segments) {
 		p.panelSegment = 0
 	}
-	ui.Row(c).FillWidth().Gap(4).Children(func() {
+	heading := p.listHeading(m)
+	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(4).Children(func() {
+		ui.Text(c, heading).FontSize(11).TextColor(t.TextMuted).NoWrap()
 		for i, segment := range segments {
 			index := i
 			label := strconv.Itoa(segment.From) + "-" + strconv.Itoa(segment.To)
 			on := index == p.panelSegment
 			button := ui.ButtonBase(c).Key("panel-seg:" + strconv.Itoa(index)).
-				Grow(1).Height(24).Radius(6).Label(label).TextColor(t.TextMuted)
-			if on {
-				button.Background(design.PlayerPanelSeat(t)).TextColor(t.Text)
-			}
+				Grow(1).Height(26).Radius(6).Label(label)
 			button.Children(func() {
-				ui.Column(c).Gap(3).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, label).FontSize(11).TextColor(t.TextMuted)
+				ui.Column(c).Gap(4).AlignItems(ui.Center).Children(func() {
+					ink := t.TextMuted
+					if on {
+						ink = t.Text
+					}
+					ui.Text(c, label).FontSize(11).TextColor(ink).NoWrap()
 					bar := ui.Box(c).FillWidth().Height(1.5)
 					if on {
 						bar.Background(t.Accent)
@@ -508,12 +593,12 @@ func (p *Page) group(c *ui.Context, t *ui.Theme, m locales.Messages, group episo
 		p.scrollTo = 0
 	}
 	box.Children(func() {
-		ui.Column(c).Width(30).Gap(2).AlignItems(ui.End).Children(func() {
-			size := float32(20)
+		ui.Column(c).Width(30).Gap(1).AlignItems(ui.End).Children(func() {
+			size := float32(24)
 			if group.Special {
-				size = 11
+				size = 12
 			}
-			ui.Text(c, spine).FontSize(size).Bold().TextColor(t.Text).LineHeight(1.1)
+			ui.Text(c, spine).FontSize(size).FontWeight(500).TextColor(t.Text).LineHeight(1.1)
 			ui.Text(c, strconv.Itoa(len(group.Items))).FontSize(9).
 				TextColor(design.PlayerPanelQuiet(t))
 		})
@@ -552,6 +637,18 @@ func (p *Page) group(c *ui.Context, t *ui.Theme, m locales.Messages, group episo
 					p.invalidate()
 				}
 			}
+			if !folded && len(group.Items) > groupFold {
+				more := ui.ButtonBase(c).Key("panel-less:" + strconv.Itoa(group.EP)).
+					FillWidth().Height(24).Radius(6).Label(m.PanelShowLess()).
+					TextColor(t.TextMuted).Background(ui.Transparent)
+				more.Children(func() {
+					ui.Text(c, m.PanelShowLess()).FontSize(10.5).TextColor(t.TextMuted)
+				})
+				if more.Clicked() {
+					p.open[group.EP] = false
+					p.invalidate()
+				}
+			}
 		})
 	})
 }
@@ -578,7 +675,7 @@ func (p *Page) section(c *ui.Context, t *ui.Theme, m locales.Messages, label epi
 			break
 		}
 	}
-	ui.Column(c).FillWidth().Gap(2).Children(func() {
+	ui.Column(c).FillWidth().Gap(1).Children(func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
 			ui.Text(c, heading).FontSize(10).TextColor(t.TextMuted)
 			if date != "" {
@@ -613,16 +710,39 @@ func (p *Page) sectionText(m locales.Messages, label episodes.SectionLabel) stri
 	return m.PanelKindMain()
 }
 
+// metaColumn is the fixed width the kind and the length of a row hold at the
+// right, so the two read down the list as columns rather than as words that
+// stop wherever they end.
+const metaColumn float32 = 64
+
 // row is one video inside a section: the topic takes the room, the kind and the
 // length sit at the right where they can be read down the column.
 func (p *Page) row(c *ui.Context, t *ui.Theme, m locales.Messages, item episodes.Item) {
+	p.rowOf(c, t, m, item, "")
+}
+
+// rowOf is the same row with the part of what it says that answers a search
+// set in the accent, so a hit list shows where the word landed instead of
+// leaving the viewer to find it.
+func (p *Page) rowOf(c *ui.Context, t *ui.Theme, m locales.Messages, item episodes.Item, term string) {
 	title := cellTitle(m, item)
 	current := item.Index == p.index
 	seen := p.seenBefore(item)
 	missing := item.Episode.Media.IsZero()
+	// The name is drawn in pieces when the search lands on it, so the row is
+	// announced by the mattering part it puts first: the topic, or the whole
+	// name when the word was not found inside it.
+	name := title
+	if term != "" {
+		if topic := piecesText(highlight(item.Topic, term), true); topic != "" {
+			name = topic
+		} else if raw := piecesText(highlight(item.Raw, term), true); raw != "" {
+			name = raw
+		}
+	}
 	button := ui.ButtonBase(c).Key("panel-ep:" + strconv.Itoa(item.Index)).
 		FillWidth().Height(28).Radius(6).PaddingX(8).AlignItems(ui.Center).Gap(8).
-		Label(title).Tooltip(p.describe(m, item)).
+		Label(name).Tooltip(p.describe(m, item)).
 		Background(ui.Transparent)
 	ink := t.Text
 	switch {
@@ -638,19 +758,54 @@ func (p *Page) row(c *ui.Context, t *ui.Theme, m locales.Messages, item episodes
 	button.Children(func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
 			p.mark(c, t, item, current, seen, missing)
-			ui.Text(c, title).FontSize(12).TextColor(ink).Grow(1).MaxLines(1)
-			if kind := p.kindText(m, item.Kind); item.Part != episodes.PartNone || item.Kind != episodes.KindMain {
-				ui.Text(c, kind).FontSize(9.5).TextColor(design.PlayerPanelQuiet(t)).NoWrap()
+			p.title(c, t, title, ink, term)
+			if item.Part != episodes.PartNone || item.Kind != episodes.KindMain {
+				ui.Text(c, p.kindText(m, item.Kind)).FontSize(9.5).
+					TextColor(design.PlayerPanelQuiet(t)).NoWrap().
+					Width(metaColumn).TextAlign(ui.End)
 			}
 			if item.Duration > 0 {
 				ui.Text(c, clock(item.Duration)).FontSize(10.5).
-					TextColor(design.PlayerPanelQuiet(t)).NoWrap()
+					TextColor(design.PlayerPanelQuiet(t)).NoWrap().
+					Width(metaColumn).TextAlign(ui.End)
 			}
 		})
 	})
 	if button.Clicked() {
 		p.SelectEpisode(item.Index)
 	}
+}
+
+// piecesText is what a name's pieces say, or nothing when none of them is the
+// part the search landed on: a name highlighted into one plain run marks
+// nothing, and the row would be announced by a word it does not hold.
+func piecesText(pieces []span, onlyHits bool) string {
+	out := ""
+	for _, piece := range pieces {
+		if onlyHits && !piece.hit {
+			continue
+		}
+		out += piece.text
+	}
+	return out
+}
+
+// searchTerm is what the viewer typed, trimmed, or nothing when the field is
+// empty.
+func (p *Page) searchTerm() string { return strings.TrimSpace(p.panelSearch) }
+
+// title draws a row's name on one line and tints the part of it that answers
+// the search.
+func (p *Page) title(c *ui.Context, t *ui.Theme, text string, ink ui.Color, term string) {
+	ui.Row(c).Grow(1).MaxLines(1).Clip().AlignItems(ui.Center).Children(func() {
+		for _, span := range highlight(text, term) {
+			colour := ink
+			if span.hit {
+				colour = t.Accent
+			}
+			ui.Text(c, span.text).FontSize(12).TextColor(colour).NoWrap()
+		}
+	})
 }
 
 // mark is the narrow slot at the left of a row that says what the viewer did
@@ -666,7 +821,7 @@ func (p *Page) mark(c *ui.Context, t *ui.Theme, item episodes.Item, current, see
 				}
 			})
 		case seen:
-			ui.Icon(c, icons.Parse("clock-circle-linear")).Size(10, 10).
+			ui.Icon(c, icons.Parse("check-linear")).Size(11, 11).
 				TextColor(design.PlayerPanelQuiet(t))
 		}
 	})
@@ -710,19 +865,35 @@ func (p *Page) filterBody(c *ui.Context, t *ui.Theme, m locales.Messages, width 
 	}
 	p.kindPills(c, t, m)
 	items := p.filtered()
+	ui.Text(c, p.filterSummary(m, items)).FontSize(10.5).TextColor(t.TextMuted)
 	if len(items) == 0 {
 		ui.Text(c, m.PanelNoMatch()).FontSize(12).TextColor(t.TextMuted)
 		return
 	}
 	ui.Column(c).FillWidth().Gap(2).Children(func() {
 		for _, item := range items {
-			p.row(c, t, m, item)
+			p.rowOf(c, t, m, item, p.searchTerm())
 		}
 	})
 	// What the filter does to playback is stated, not left to be guessed: a
 	// kind kept is a run of that kind only, and clearing it goes back to the
 	// order the source gave.
 	p.filterLine(c, t, m)
+}
+
+// filterSummary is the line over the hits: the kind kept, how many issues the
+// hits belong to and how many videos they are, so the list is read with its
+// size known before the rows start.
+func (p *Page) filterSummary(m locales.Messages, items []episodes.Item) string {
+	issues := map[int]bool{}
+	for _, item := range items {
+		issues[item.EP] = true
+	}
+	return joinMeta([]string{
+		p.kindFilterText(m, p.kindValue()),
+		m.PanelIssueCount(strconv.Itoa(len(issues))),
+		m.PanelVideoCount(strconv.Itoa(len(items))),
+	})
 }
 
 // kindPills are the kinds with how many videos of each answer the search, so

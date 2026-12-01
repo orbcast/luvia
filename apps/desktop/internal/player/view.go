@@ -1069,46 +1069,48 @@ func (p *Page) panel(c *ui.Context, t *ui.Theme, m locales.Messages, width, heig
 	})
 }
 
+// panelBody is the panel's reading order, top to bottom: what is playing, the
+// line it is playing from, the one-line summary, and the episodes themselves.
+// The line comes before the summary because a wrong line makes everything
+// under it wrong, and the summary folds to one line so the list starts where
+// the panel does instead of a paragraph down.
 func (p *Page) panelBody(c *ui.Context, t *ui.Theme, m locales.Messages, width float32) {
 	p.applyLine()
-	ui.Column(c).FillWidth().Padding(20, 20, 24, 20).Gap(16).Children(func() {
+	ui.Column(c).FillWidth().Padding(20, 20, 24, 20).Gap(14).Children(func() {
 		p.panelHeader(c, t, m)
+		p.sourceLine(c, t, m, width)
 
 		if p.detail.Overview != "" {
-			overview := ui.Text(c, p.detail.Overview).FontSize(12.5).LineHeight(1.6).TextColor(t.TextMuted)
-			if !p.expanded {
-				overview.MaxLines(3)
+			body := ui.ButtonBase(c).Key("p-expand").FillWidth().Label(m.ExpandAll()).
+				Tooltip(m.ExpandAll()).Background(ui.Transparent).AlignItems(ui.Start)
+			if p.expanded {
+				body.Tooltip(m.CollapseAll())
 			}
-			expand := ui.ButtonBase(c).Key("p-expand").Height(22).PaddingX(0).Label(m.ExpandAll()).
-				Background(ui.Transparent)
-			expand.Children(func() {
-				label := m.ExpandAll()
-				if p.expanded {
-					label = m.CollapseAll()
+			body.Children(func() {
+				overview := ui.Text(c, p.detail.Overview).FontSize(12.5).LineHeight(1.6).
+					TextColor(t.TextMuted).FillWidth()
+				if !p.expanded {
+					overview.MaxLines(1)
 				}
-				ui.Text(c, label).FontSize(12).Bold().TextColor(t.Accent)
 			})
-			if expand.Clicked() {
+			if body.Clicked() {
 				p.ToggleExpanded()
 			}
 		}
 
-		p.sourceSelector(c, t, m, width)
-		// The episode list is the only panel the player keeps: the comments are
-		// read on the picture, so they need no tab of their own beside it.
-		ui.Text(c, m.EpisodesTitle()).FontSize(12).TextColor(t.TextMuted)
 		p.episodePanel(c, t, m, width)
 	})
 }
 
 func (p *Page) panelHeader(c *ui.Context, t *ui.Theme, m locales.Messages) {
-	ui.Row(c).FillWidth().AlignItems(ui.Start).Children(func() {
+	ui.Row(c).FillWidth().AlignItems(ui.Start).Gap(6).Children(func() {
 		ui.Column(c).Grow(1).Gap(5).Children(func() {
-			ui.Text(c, m.NowPlaying()).FontSize(10).LetterSpacing(1.6).TextColor(t.TextMuted)
-			ui.Text(c, p.detail.Title).FontSize(16).Bold().TextColor(t.Text).MaxLines(2)
-			if episode, ok := p.current(); ok {
-				ui.Text(c, fmt.Sprintf("ep.%d  %s", episode.Number, episode.Title)).FontSize(12).TextColor(t.TextMuted)
-			}
+			ui.Row(c).AlignItems(ui.End).Gap(8).Children(func() {
+				ui.Text(c, p.detail.Title).FontSize(16).Bold().TextColor(t.Text).MaxLines(2)
+				if position := p.positionText(m); position != "" {
+					ui.Text(c, position).FontSize(11).TextColor(t.TextMuted).NoWrap()
+				}
+			})
 			ui.Text(c, p.metaLine(m)).FontSize(11).TextColor(t.TextMuted)
 		})
 		// The cross here puts the panel away, not the player: it is the
@@ -1127,13 +1129,51 @@ func (p *Page) panelHeader(c *ui.Context, t *ui.Theme, m locales.Messages) {
 	})
 }
 
-// metaLine is the duration and year shown under the episode title.
+// metaLine is the kind of show, how many issues and videos it holds, and how
+// long an episode runs: what the panel is looking at, before the list says it.
 func (p *Page) metaLine(m locales.Messages) string {
-	parts := []string{fmt.Sprintf("%s %s", m.DurationLabel(), clock(p.duration()))}
+	parts := make([]string, 0, 3)
+	if kind := showKindText(m, p.detail.Kind); kind != "" {
+		parts = append(parts, kind)
+	}
+	issues, videos := p.counts()
+	if videos > 0 {
+		parts = append(parts, joinMeta([]string{
+			m.PanelIssueCount(strconv.Itoa(issues)),
+			m.PanelVideoCount(strconv.Itoa(videos)),
+		}))
+	}
 	if p.detail.Year > 0 {
 		parts = append(parts, strconv.Itoa(p.detail.Year))
 	}
 	return joinMeta(parts)
+}
+
+// showKindText names the category the source gave the title, empty when it
+// named none.
+func showKindText(m locales.Messages, kind source.Kind) string {
+	switch kind {
+	case source.Movie:
+		return m.CategoryMovie()
+	case source.Series:
+		return m.CategorySeries()
+	case source.Anime:
+		return m.CategoryAnime()
+	case source.Variety:
+		return m.CategoryVariety()
+	}
+	return ""
+}
+
+// counts is how many issues the list holds and how many videos under them: a
+// video without a number is its own issue, since it is read on its own.
+func (p *Page) counts() (issues, videos int) {
+	seen := map[int]bool{}
+	for _, item := range p.items {
+		videos++
+		seen[item.EP] = true
+	}
+	return len(seen), videos
 }
 
 func joinMeta(parts []string) string {
@@ -1147,33 +1187,90 @@ func joinMeta(parts []string) string {
 	return out
 }
 
-// sourceSelector is the playback-line dropdown; it resolves another line when
-// the viewer picks one.
-func (p *Page) sourceSelector(c *ui.Context, t *ui.Theme, m locales.Messages, width float32) {
+// sourceLine is the playback line as one plain row: the label, a chip per
+// line with the one in force carrying the accent dot, and the line's own name
+// at the end. It sits right under the title because every list under it is
+// that line's list, and a dropdown here would hide the choice behind a click
+// on what is otherwise the panel's first decision.
+func (p *Page) sourceLine(c *ui.Context, t *ui.Theme, m locales.Messages, width float32) {
 	lines := p.playback.Lines
 	if len(lines) == 0 {
 		return
 	}
-	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
-		ui.Text(c, m.PlaybackSource()).FontSize(11.5).TextColor(t.TextMuted)
-		sel := ui.SelectBase(c, &p.lineID)
-		sel.Trigger.Grow(1).Height(32).Radius(9).PaddingX(10).AlignItems(ui.Center).Gap(8).
-			Background(t.Surface)
-		sel.Trigger.Children(func() {
-			ui.Text(c, lineLabel(lines, p.lineID)).FontSize(12.5).TextColor(t.Text).Grow(1).MaxLines(1)
-			ui.Icon(c, icons.Parse("alt-arrow-down-linear")).Size(13, 13).TextColor(t.TextMuted)
-		})
-		sel.Popup(func(panel ui.Element) {
-			panel.Padding(6).Radius(12).Material(glass.Glass{})
-			for _, line := range lines {
-				value := line.ID
-				item := sel.Item(value).Padding(7, 10).Radius(8).Label(lineLabelText(line))
-				if item.Highlighted() {
-					item.Background(design.NavigationTint())
-				}
-				item.Children(func() { ui.Text(c, lineLabelText(line)).FontSize(12.5).TextColor(t.Text) })
+	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
+		ui.Text(c, m.PlaybackSource()).FontSize(10.5).TextColor(t.TextMuted).NoWrap()
+		for _, line := range lines {
+			value := line.ID
+			on := value == p.lineID
+			label := lineLabelText(line)
+			chip := ui.ButtonBase(c).Key("p-line:" + value).Height(24).Radius(12).
+				PaddingX(9).AlignItems(ui.Center).Gap(5).Label(label).Tooltip(label).
+				Background(design.PlayerPanelSeat(t)).TextColor(t.Text)
+			if !on {
+				chip.Background(ui.Transparent).TextColor(t.TextMuted)
 			}
-		})
+			chip.Children(func() {
+				if on {
+					ui.Box(c).Size(5, 5).Radius(2.5).Background(t.Accent)
+				}
+				ui.Text(c, label).FontSize(11).TextColor(t.TextMuted).NoWrap()
+			})
+			if chip.Clicked() && !on {
+				p.pickLine(value)
+			}
+		}
+		ui.Box(c).Grow(1)
+		if full := lineLabelText(lineOf(lines, p.lineID)); full != "" {
+			ui.Text(c, full).FontSize(10.5).TextColor(t.TextMuted).MaxLines(1)
+		}
+	})
+}
+
+// viewMenu is the button in the panel's own corner that lists the ways to read
+// the show. The ways are here rather than in a row of their own because the
+// parser already picks one and most viewers never change it: a bar that is
+// passed over every time is a bar that takes the list's room.
+func (p *Page) viewMenu(c *ui.Context, t *ui.Theme, m locales.Messages) {
+	button := ui.ButtonBase(c).Key("p-view").Size(30, 30).Radius(15).
+		Label(m.PanelView()).Tooltip(m.PanelView()).Background(ui.Transparent)
+	if button.Hovered() {
+		button.Background(t.SurfaceHover)
+	}
+	button.Children(func() {
+		ui.Icon(c, icons.Parse("widget-2-linear")).Size(18, 18).TextColor(t.TextMuted)
+	})
+	if button.Clicked() {
+		p.viewOpen = !p.viewOpen
+		p.invalidate()
+	}
+	ui.PopoverBase(c, button, &p.viewOpen, func(panel ui.Element) {
+		panel.Padding(6).Radius(12).Material(glass.Glass{}).MinWidth(168)
+		views := []PanelView{PanelAuto, PanelGrid, PanelGrouped, PanelList, PanelFilter}
+		labels := []string{
+			m.PanelViewAuto(), m.PanelViewGrid(), m.PanelViewGrouped(),
+			m.PanelViewList(), m.PanelViewFilter(),
+		}
+		for i, view := range views {
+			value := view
+			item := ui.ButtonBase(c).Key("panel-view:" + strconv.Itoa(i)).Height(30).
+				Radius(8).PaddingX(10).Grow(1).Label(labels[i]).Background(ui.Transparent)
+			item.Children(func() {
+				ui.Text(c, labels[i]).FontSize(12.5).TextColor(t.Text).Grow(1)
+				if value == p.view() {
+					ui.Icon(c, icons.Parse("check-linear")).Size(15, 15).TextColor(t.Accent)
+				}
+			})
+			if item.Hovered() {
+				item.Background(design.NavigationTint())
+			}
+			if item.Clicked() {
+				choice := p.choice()
+				choice.View = value
+				p.setChoice(choice)
+				p.viewOpen = false
+				p.invalidate()
+			}
+		}
 	})
 }
 
@@ -1257,6 +1354,20 @@ func lineLabel(lines []source.Line, id string) string {
 		return lineLabelText(lines[0])
 	}
 	return ""
+}
+
+// lineOf is the line a playback is using, or the first one while the choice
+// has not landed yet, so the row always names the line it is listing.
+func lineOf(lines []source.Line, id string) source.Line {
+	for _, line := range lines {
+		if line.ID == id {
+			return line
+		}
+	}
+	if len(lines) > 0 {
+		return lines[0]
+	}
+	return source.Line{}
 }
 
 func lineLabelText(line source.Line) string {
