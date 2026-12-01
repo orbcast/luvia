@@ -700,6 +700,53 @@ func sortByDateDesc(items []Item) {
 	})
 }
 
+// Numbered is the items whose name or record carried a number, with the ones
+// that carry none left out: a special has no place in a matrix of numbers.
+func Numbered(items []Item) []Item {
+	out := make([]Item, 0, len(items))
+	for _, item := range items {
+		if item.EP > 0 {
+			out = append(out, item)
+		}
+	}
+	return out
+}
+
+// Runs is whether the numbered items count up in one line, one video per
+// number: a season of a series, an episode per entry, not a variety show whose
+// numbers each hang several videos off them. A show with a second cut of a
+// number (an upper and a lower half of one episode) is not a run either — the
+// matrix has one cell per number and would hide the other video behind it.
+func Runs(items []Item) bool {
+	numbered := Numbered(items)
+	if len(numbered) == 0 {
+		return false
+	}
+	seen := map[int]bool{}
+	low, high := numbered[0].EP, numbered[0].EP
+	for _, item := range numbered {
+		if right, ok := item.Episode.Number, item.Episode.Number > 0; ok && right != item.EP {
+			// The record and the name disagree about which number this video
+			// is: nothing here can be ordered into a line.
+			return false
+		}
+		if seen[item.EP] {
+			return false
+		}
+		seen[item.EP] = true
+		if item.EP < low {
+			low = item.EP
+		}
+		if item.EP > high {
+			high = item.EP
+		}
+	}
+	// A line is read by its numbers, so the numbers have to be dense: three
+	// episodes numbered 1, 8 and 41 are three videos the source tagged, not a
+	// season anyone reads as a matrix.
+	return high-low+1 <= len(numbered)*2+2
+}
+
 // Segment is one span of the matrix a long show is split into.
 type Segment struct {
 	From int

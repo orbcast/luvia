@@ -409,6 +409,63 @@ func TestMaxEP(t *testing.T) {
 	}
 }
 
+// Runs separates a season that counts up one video per number from a variety
+// show whose numbers each hold several videos: the first reads as a matrix of
+// numbers, the second has to keep its videos visible under their issue.
+func TestRunsReadsASeasonNotASetOfIssues(t *testing.T) {
+	series := Parse(numbered(12, "EP%d 失物招领处"))
+	if !Runs(series) {
+		t.Fatalf("a season of twelve episodes is not a run: %+v", series)
+	}
+
+	// A variety show numbers its issues but hangs an upper and a lower half
+	// off each one: two videos share a number, so a matrix of numbers would
+	// hide one of them.
+	variety := Parse(named(
+		"2026-11-28 第8期 上 泼水猎词正片",
+		"2026-11-28 第8期 下 泼水猎词正片",
+		"2026-11-29 第9期 上 泼水猎词正片",
+		"2026-11-29 第9期 下 泼水猎词正片",
+	))
+	if Runs(variety) {
+		t.Fatalf("a set of issues with two halves each is not a run: %+v", variety)
+	}
+
+	// Numbers that skip are not a line: three tagged videos are not a season.
+	sparse := Parse(named("第1集", "第8集", "第41集"))
+	if Runs(sparse) {
+		t.Fatalf("three far-apart numbers are not a run: %+v", sparse)
+	}
+
+	// A special rides along a season without breaking its line.
+	withSpecial := Parse(named("第1集 缘起", "第2集 相遇", "第3集 告白", "番外 花絮"))
+	if !Runs(withSpecial) {
+		t.Fatalf("one special broke the run of three episodes: %+v", withSpecial)
+	}
+
+	if Runs(nil) {
+		t.Fatal("an empty list is not a run")
+	}
+	if Runs(Parse(named("特别企划"))) {
+		t.Fatal("a single unnamed video is not a run")
+	}
+}
+
+// Numbered keeps the videos that carry a number and drops the ones that do not,
+// so a matrix can be drawn from it without a special landing in a cell.
+func TestNumberedDropsWhatHasNoNumber(t *testing.T) {
+	items := Parse(named("第1集", "番外 花絮", "第2集"))
+	got := Numbered(items)
+	if len(got) != 2 {
+		t.Fatalf("Numbered = %d items, want 2: %+v", len(got), got)
+	}
+	for _, item := range got {
+		if item.EP != 1 && item.EP != 2 {
+			t.Fatalf("a numbered item with no number: %+v", item)
+		}
+	}
+}
+
 // No name, however strange, may panic the parser.
 func TestParseTitleNeverPanics(t *testing.T) {
 	names := []string{
