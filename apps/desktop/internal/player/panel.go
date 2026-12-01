@@ -584,8 +584,12 @@ func (p *Page) jumpBar(c *ui.Context, t *ui.Theme, m locales.Messages, groups []
 func (p *Page) group(c *ui.Context, t *ui.Theme, m locales.Messages, group episodes.Group, width float32) {
 	folded := p.folded(group)
 	spine := strconv.Itoa(group.EP)
+	// The count under the number says what it counts. Bare beside a number it
+	// read as a place in a series rather than as the videos of this one issue.
+	count := m.PanelIssueVideos(strconv.Itoa(len(group.Items)))
 	if group.Special {
 		spine = m.PanelSpecials()
+		count = m.PanelUnnumberedVideos(strconv.Itoa(len(group.Items)))
 	}
 	box := ui.Row(c).FillWidth().Key("panel-group:" + strconv.Itoa(group.EP)).Gap(10).AlignItems(ui.Start)
 	if p.scrollTo == group.EP && group.EP != 0 {
@@ -593,14 +597,14 @@ func (p *Page) group(c *ui.Context, t *ui.Theme, m locales.Messages, group episo
 		p.scrollTo = 0
 	}
 	box.Children(func() {
-		ui.Column(c).Width(30).Gap(1).AlignItems(ui.End).Children(func() {
+		ui.Column(c).Width(46).Gap(1).AlignItems(ui.End).Children(func() {
 			size := float32(24)
 			if group.Special {
 				size = 12
 			}
 			ui.Text(c, spine).FontSize(size).FontWeight(500).TextColor(t.Text).LineHeight(1.1)
-			ui.Text(c, strconv.Itoa(len(group.Items))).FontSize(9).
-				TextColor(design.PlayerPanelQuiet(t))
+			ui.Text(c, count).FontSize(9).
+				TextColor(design.PlayerPanelQuiet(t)).NoWrap()
 		})
 		ui.Column(c).Grow(1).Gap(4).Children(func() {
 			// The budget is spent down the sections in the order they are read,
@@ -622,6 +626,8 @@ func (p *Page) group(c *ui.Context, t *ui.Theme, m locales.Messages, group episo
 				p.section(c, t, m, section.Label, rows)
 			}
 			if folded && len(group.Items) > groupFold {
+				// The count is what this press adds to this issue, not what the
+				// whole show still holds: the button sits under one issue.
 				rest := strconv.Itoa(len(group.Items) - groupFold)
 				more := ui.ButtonBase(c).Key("panel-more:" + strconv.Itoa(group.EP)).
 					FillWidth().Height(24).Radius(6).Label(m.PanelShowMore(rest)).

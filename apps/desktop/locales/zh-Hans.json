@@ -266,6 +266,8 @@
   "panelIssueCount": "{count} 期",
   "panelVideoCount": "{count} 个视频",
   "panelIssueLabel": "第 {number} 期",
+  "panelIssueVideos": "{count} 个视频",
+  "panelUnnumberedVideos": "{count} 个无期号",
   "panelShowLess": "收起",
   "panelStatePlaying": "正在播放",
   "panelKindMain": "正片",

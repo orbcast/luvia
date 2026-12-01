@@ -2626,6 +2626,40 @@ func (msgs Messages) PanelIssueLabel(number string) string {
 	return Catalog.Format(msgs.locale, "panelIssueLabel", map[string]any{"number": number})
 }
 
+// PanelIssueVideos says "{count} videos"
+// in the language the app shows.
+//
+// Sits under an issue number in a grouped list, saying how many videos that
+// one issue holds.
+func PanelIssueVideos(count string) string { return In(i18n.Locale()).PanelIssueVideos(count) }
+
+// PanelIssueVideos says "{count} videos"
+// in the language of msgs.
+//
+// Sits under an issue number in a grouped list, saying how many videos that
+// one issue holds.
+func (msgs Messages) PanelIssueVideos(count string) string {
+	return Catalog.Format(msgs.locale, "panelIssueVideos", map[string]any{"count": count})
+}
+
+// PanelUnnumberedVideos says "{count} unnumbered"
+// in the language the app shows.
+//
+// Sits under the unnumbered group of a grouped list, saying how many videos
+// carry no issue number.
+func PanelUnnumberedVideos(count string) string {
+	return In(i18n.Locale()).PanelUnnumberedVideos(count)
+}
+
+// PanelUnnumberedVideos says "{count} unnumbered"
+// in the language of msgs.
+//
+// Sits under the unnumbered group of a grouped list, saying how many videos
+// carry no issue number.
+func (msgs Messages) PanelUnnumberedVideos(count string) string {
+	return Catalog.Format(msgs.locale, "panelUnnumberedVideos", map[string]any{"count": count})
+}
+
 // PanelShowLess says "Show less"
 // in the language the app shows.
 //

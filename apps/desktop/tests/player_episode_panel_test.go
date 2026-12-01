@@ -481,8 +481,14 @@ func TestPlayerPanelFoldsAVeryBusyIssue(t *testing.T) {
 	}
 	_, _, tt := panelPage(t, titles, "")
 
+	// The count says what the press adds to this issue. An older issue follows
+	// the busy one, so a count taken over the whole list would be too high here
+	// and the list would not match it.
 	if !tt.HasText("Show 2 more") {
 		t.Fatalf("the busy issue is not folded: %v", tt.Texts())
+	}
+	if tt.HasText("Show 8 more") {
+		t.Fatalf("the fold counts the whole list rather than this issue: %v", tt.Texts())
 	}
 	if tt.HasText("接力英语") {
 		t.Fatalf("the folded cuts are already listed: %v", tt.Texts())
@@ -493,6 +499,32 @@ func TestPlayerPanelFoldsAVeryBusyIssue(t *testing.T) {
 	tt.Frame()
 	if !tt.HasText("接力英语") {
 		t.Fatalf("the folded cuts did not open: %v", tt.Texts())
+	}
+}
+
+// TestPlayerPanelCountsTheVideosOfAnIssue covers the small count under an issue
+// number: it says which of the numbers on the panel it is counting, so it does
+// not read as a place in the series.
+func TestPlayerPanelCountsTheVideosOfAnIssue(t *testing.T) {
+	_, _, tt := panelPage(t, varietyTitles, "")
+
+	if !tt.HasText("6 videos") {
+		t.Fatalf("an issue of six videos has no count: %v", tt.Texts())
+	}
+}
+
+// TestPlayerPanelNamesTheUnnumberedGroup covers the group of videos the source
+// numbered none of: its count says how many carry no number, rather than
+// standing in for a count of specials.
+func TestPlayerPanelNamesTheUnnumberedGroup(t *testing.T) {
+	titles := append([]string{
+		"花絮 杀青特辑",
+		"预告 定档",
+	}, varietyTitles...)
+	_, _, tt := panelPage(t, titles, "")
+
+	if !tt.HasText("2 unnumbered") {
+		t.Fatalf("the unnumbered group does not say what it counts: %v", tt.Texts())
 	}
 }
 

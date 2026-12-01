@@ -569,6 +569,14 @@
   "@panelIssueLabel": {
     "description": "Head over a grouped list, naming the issue being watched."
   },
+  "panelIssueVideos": "{count} videos",
+  "@panelIssueVideos": {
+    "description": "Sits under an issue number in a grouped list, saying how many videos that one issue holds."
+  },
+  "panelUnnumberedVideos": "{count} unnumbered",
+  "@panelUnnumberedVideos": {
+    "description": "Sits under the unnumbered group of a grouped list, saying how many videos carry no issue number."
+  },
   "panelShowLess": "Show less",
   "@panelShowLess": {
     "description": "Folds an episode the viewer opened back to its first few versions."
