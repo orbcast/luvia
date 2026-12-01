@@ -472,14 +472,25 @@ func (p *Page) readsAsMatrix(items []episodes.Item) bool {
 	return episodes.Runs(items)
 }
 
+// matrixCellWidth is one cell's width in a grid of gridColumns: the width the
+// grid is laid out in, less the gaps between the columns, split evenly. The width
+// is computed here rather than given to the cells as a percentage, because a
+// wrapping row does not break where a percentage says: it breaks on the size the
+// cells measure at, and a percentage basis is not part of that size, so a season
+// of six would put five cells on the first line and the sixth alone on the next.
+func matrixCellWidth(width float32) float32 {
+	return (width - gridGap*(gridColumns-1)) / gridColumns
+}
+
 // episodeMatrix is the season as a matrix of numbers. A video numbered off the
 // run (a special the source tagged 0) is not an episode and has no cell of its
 // own: it sits under the matrix as a row, named by what it is.
 func (p *Page) episodeMatrix(c *ui.Context, t *ui.Theme, m locales.Messages, items []episodes.Item, width float32) {
 	numbered := episodes.Numbered(items)
+	cellW := matrixCellWidth(width)
 	ui.Row(c).FillWidth().Wrap().Gap(gridGap).Children(func() {
 		for _, item := range numbered {
-			p.episodeCell(c, t, m, item)
+			p.episodeCell(c, t, m, item, cellW)
 		}
 	})
 	specials := make([]episodes.Item, 0, len(items)-len(numbered))
@@ -506,12 +517,11 @@ func (p *Page) episodeMatrix(c *ui.Context, t *ui.Theme, m locales.Messages, ite
 // episodeCell is one number in the season: the number alone is what a viewer
 // counts by, so the name and the cut stay reachable from the tooltip instead of
 // crowding the cell.
-func (p *Page) episodeCell(c *ui.Context, t *ui.Theme, m locales.Messages, item episodes.Item) {
+func (p *Page) episodeCell(c *ui.Context, t *ui.Theme, m locales.Messages, item episodes.Item, width float32) {
 	selected := item.Index == p.selected
 	bg, border, ink := design.EpisodeChip(t, selected)
 	button := ui.ButtonBase(c).Key("episode:"+item.Episode.ID).
-		Grow(1).BasisPercent(100/gridColumns).
-		Height(gridCellHeight).Radius(6).
+		Width(width).Height(gridCellHeight).Radius(6).
 		Background(bg).Border(1, border).
 		Label(m.EpisodeNumber(strconv.Itoa(item.EP))).Tooltip(item.Raw)
 	if selected {

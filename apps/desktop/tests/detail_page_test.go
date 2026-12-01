@@ -510,3 +510,71 @@ func TestDetailFallsBackToTheItemsWhenTheKindIsUnknown(t *testing.T) {
 		t.Fatalf("an untyped season did not fall back to the matrix: %v", tt.Texts())
 	}
 }
+
+// TestDetailSetsTheMatrixSixAcross covers the matrix's one geometric promise: a
+// row holds six numbers and the seventh starts the next row. The cells used to
+// take a sixth of the row as a percentage basis, which a wrapping row does not
+// break on, so a season of six came out five across with the sixth alone on a
+// line of its own, stretched to the full width.
+func TestDetailSetsTheMatrixSixAcross(t *testing.T) {
+	for _, count := range []int{6, 7, 12, 23} {
+		src, ref := sampleTitle()
+		src.detail.Kind = source.Series
+		src.episodes = seriesEpisodes(count)
+		src.detail.EpisodeCount = count
+		tt := openDetail(t, src, ref)
+
+		rows := map[float32][]int{}
+		var order []float32
+		for i := 1; i <= count; i++ {
+			box, ok := tt.Find("Episode " + itoa(i))
+			if !ok {
+				t.Fatalf("%d episodes: episode %d is not in the matrix: %v", count, i, tt.Texts())
+			}
+			if _, seen := rows[box.Y]; !seen {
+				order = append(order, box.Y)
+			}
+			rows[box.Y] = append(rows[box.Y], i)
+		}
+		// The matrix's own six-across, written out here: the test stands for
+		// what a viewer sees, so it must not read the constant the code lays
+		// the grid out with.
+		const across = 6
+		for at, y := range order {
+			want := across
+			if rest := count - at*across; rest < want {
+				want = rest
+			}
+			if got := len(rows[y]); got != want {
+				t.Fatalf("%d episodes: the row at y=%v holds %d numbers (%v), want %d",
+					count, y, got, rows[y], want)
+			}
+		}
+	}
+}
+
+// TestDetailGivesEveryMatrixCellTheSameWidth covers the cell taking its share of
+// the row rather than the row's whole width: a lone number at the end of a season
+// must not stretch across it.
+func TestDetailGivesEveryMatrixCellTheSameWidth(t *testing.T) {
+	src, ref := sampleTitle()
+	src.detail.Kind = source.Series
+	src.episodes = seriesEpisodes(7)
+	src.detail.EpisodeCount = 7
+	tt := openDetail(t, src, ref)
+
+	first, ok := tt.Find("Episode 1")
+	if !ok {
+		t.Fatalf("episode 1 is not in the matrix: %v", tt.Texts())
+	}
+	last, ok := tt.Find("Episode 7")
+	if !ok {
+		t.Fatalf("episode 7 is not in the matrix: %v", tt.Texts())
+	}
+	if first.W != last.W {
+		t.Fatalf("the cells are %v and %v wide, want one width", first.W, last.W)
+	}
+	if first.X != last.X {
+		t.Fatalf("the second row starts at %v, want the first cell's %v", last.X, first.X)
+	}
+}
