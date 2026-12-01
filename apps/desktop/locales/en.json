@@ -339,7 +339,6 @@
   "episodeCount": "{count, plural, one {# episode} other {# episodes}}",
   "selectedSource": "Selected source",
   "lineLabel": "Line",
-
   "aboutEyebrow": "ABOUT",
   "aboutTitle": "Synopsis",
   "expandAll": "Show all",
@@ -481,7 +480,7 @@
   "searchBrowseLibrary": "You can also browse the library by category.",
   "@searchBrowseLibrary": {
     "description": "Line that points to the resource library under an empty search"
-},
+  },
   "episodesUpdating": "Up to episode {count}",
   "@episodesUpdating": {
     "description": "Episodes a show that still airs has reached, as its search card says"
@@ -489,5 +488,121 @@
   "episodesComplete": "{count, plural, one {# episode} other {# episodes}}",
   "@episodesComplete": {
     "description": "Episodes a finished show holds, as its search card says"
+  },
+  "panelView": "Episode view",
+  "@panelView": {
+    "description": "Name of the control that switches the episode panel between its layouts."
+  },
+  "panelViewAuto": "Auto",
+  "@panelViewAuto": {
+    "description": "Layout chosen by what the episode titles look like."
+  },
+  "panelViewList": "List",
+  "@panelViewList": {
+    "description": "Rows of episodes with their stills."
+  },
+  "panelViewGrid": "Grid",
+  "@panelViewGrid": {
+    "description": "A numbered matrix of episodes."
+  },
+  "panelViewGrouped": "Grouped",
+  "@panelViewGrouped": {
+    "description": "Episodes grouped by number, then by the version of each."
+  },
+  "panelViewFilter": "Filter",
+  "@panelViewFilter": {
+    "description": "A searchable list narrowed to one kind of video."
+  },
+  "panelSortLabel": "Sort episodes",
+  "@panelSortLabel": {
+    "description": "Name of the control that picks the order inside a group."
+  },
+  "panelSortByDate": "By date",
+  "@panelSortByDate": {
+    "description": "Order episodes by the day they aired."
+  },
+  "panelSortByKind": "By kind",
+  "@panelSortByKind": {
+    "description": "Order episodes by what kind of video they are."
+  },
+  "panelJumpTo": "Jump to",
+  "@panelJumpTo": {
+    "description": "Head over the row of episode numbers that scrolls to a group."
+  },
+  "panelSpecials": "Specials",
+  "@panelSpecials": {
+    "description": "Group of videos whose titles carry no episode number."
+  },
+  "panelWatched": "{watched} of {total} watched",
+  "@panelWatched": {
+    "description": "How much of a numbered run the viewer has seen."
+  },
+  "panelShowMore": "Show {count} more",
+  "@panelShowMore": {
+    "description": "Reveals the versions of an episode the panel keeps folded."
+  },
+  "panelNoMatch": "No episode matches",
+  "@panelNoMatch": {
+    "description": "Said when a search narrows the list to nothing."
+  },
+  "panelFilterOn": "Autoplay keeps to {kind}",
+  "@panelFilterOn": {
+    "description": "Warns that playing on stays inside the filtered kind of video."
+  },
+  "panelFilterOff": "Clear the filter to play in episode order",
+  "@panelFilterOff": {
+    "description": "Says how to get back to plain episode order."
+  },
+  "panelFound": "{count} in {kind}",
+  "@panelFound": {
+    "description": "How many videos of the filtered kind there are."
+  },
+  "panelKindMain": "Main",
+  "@panelKindMain": {
+    "description": "The episode itself, without the extras around it."
+  },
+  "panelKindPure": "Pure",
+  "@panelKindPure": {
+    "description": "A cut of the episode without the studio's inserts."
+  },
+  "panelKindExtra": "Extras",
+  "@panelKindExtra": {
+    "description": "A side clip that is not part of the episode."
+  },
+  "panelKindTrailer": "Trailer",
+  "@panelKindTrailer": {
+    "description": "A preview that comes before the episode."
+  },
+  "panelKindBehind": "Behind the scenes",
+  "@panelKindBehind": {
+    "description": "Footage of how the episode was made."
+  },
+  "panelPartTop": "Part one",
+  "@panelPartTop": {
+    "description": "The first half of a two-part episode."
+  },
+  "panelPartBottom": "Part two",
+  "@panelPartBottom": {
+    "description": "The second half of a two-part episode."
+  },
+  "panelPartMiddle": "Middle part",
+  "@panelPartMiddle": {
+    "description": "The middle of a three-part episode."
+  },
+  "panelStateWatched": "Watched",
+  "@panelStateWatched": {
+    "description": "An episode the viewer has already played."
+  },
+  "panelStateUnwatched": "Not watched",
+  "@panelStateUnwatched": {
+    "description": "An episode the viewer has not played."
+  },
+  "panelStateMissing": "No source",
+  "@panelStateMissing": {
+    "description": "A number the source has no video for."
+  },
+  "panelSearchLabel": "Search episodes",
+  "@panelSearchLabel": {
+    "description": "Name of the box that searches this title's episodes."
   }
 }

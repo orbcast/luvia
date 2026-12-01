@@ -2343,3 +2343,411 @@ func EpisodesComplete(count int) string { return In(i18n.Locale()).EpisodesCompl
 func (msgs Messages) EpisodesComplete(count int) string {
 	return Catalog.Format(msgs.locale, "episodesComplete", map[string]any{"count": count})
 }
+
+// PanelView says "Episode view"
+// in the language the app shows.
+//
+// Name of the control that switches the episode panel between its layouts.
+func PanelView() string { return In(i18n.Locale()).PanelView() }
+
+// PanelView says "Episode view"
+// in the language of msgs.
+//
+// Name of the control that switches the episode panel between its layouts.
+func (msgs Messages) PanelView() string {
+	return Catalog.Format(msgs.locale, "panelView", nil)
+}
+
+// PanelViewAuto says "Auto"
+// in the language the app shows.
+//
+// Layout chosen by what the episode titles look like.
+func PanelViewAuto() string { return In(i18n.Locale()).PanelViewAuto() }
+
+// PanelViewAuto says "Auto"
+// in the language of msgs.
+//
+// Layout chosen by what the episode titles look like.
+func (msgs Messages) PanelViewAuto() string {
+	return Catalog.Format(msgs.locale, "panelViewAuto", nil)
+}
+
+// PanelViewList says "List"
+// in the language the app shows.
+//
+// Rows of episodes with their stills.
+func PanelViewList() string { return In(i18n.Locale()).PanelViewList() }
+
+// PanelViewList says "List"
+// in the language of msgs.
+//
+// Rows of episodes with their stills.
+func (msgs Messages) PanelViewList() string {
+	return Catalog.Format(msgs.locale, "panelViewList", nil)
+}
+
+// PanelViewGrid says "Grid"
+// in the language the app shows.
+//
+// A numbered matrix of episodes.
+func PanelViewGrid() string { return In(i18n.Locale()).PanelViewGrid() }
+
+// PanelViewGrid says "Grid"
+// in the language of msgs.
+//
+// A numbered matrix of episodes.
+func (msgs Messages) PanelViewGrid() string {
+	return Catalog.Format(msgs.locale, "panelViewGrid", nil)
+}
+
+// PanelViewGrouped says "Grouped"
+// in the language the app shows.
+//
+// Episodes grouped by number, then by the version of each.
+func PanelViewGrouped() string { return In(i18n.Locale()).PanelViewGrouped() }
+
+// PanelViewGrouped says "Grouped"
+// in the language of msgs.
+//
+// Episodes grouped by number, then by the version of each.
+func (msgs Messages) PanelViewGrouped() string {
+	return Catalog.Format(msgs.locale, "panelViewGrouped", nil)
+}
+
+// PanelViewFilter says "Filter"
+// in the language the app shows.
+//
+// A searchable list narrowed to one kind of video.
+func PanelViewFilter() string { return In(i18n.Locale()).PanelViewFilter() }
+
+// PanelViewFilter says "Filter"
+// in the language of msgs.
+//
+// A searchable list narrowed to one kind of video.
+func (msgs Messages) PanelViewFilter() string {
+	return Catalog.Format(msgs.locale, "panelViewFilter", nil)
+}
+
+// PanelSortLabel says "Sort episodes"
+// in the language the app shows.
+//
+// Name of the control that picks the order inside a group.
+func PanelSortLabel() string { return In(i18n.Locale()).PanelSortLabel() }
+
+// PanelSortLabel says "Sort episodes"
+// in the language of msgs.
+//
+// Name of the control that picks the order inside a group.
+func (msgs Messages) PanelSortLabel() string {
+	return Catalog.Format(msgs.locale, "panelSortLabel", nil)
+}
+
+// PanelSortByDate says "By date"
+// in the language the app shows.
+//
+// Order episodes by the day they aired.
+func PanelSortByDate() string { return In(i18n.Locale()).PanelSortByDate() }
+
+// PanelSortByDate says "By date"
+// in the language of msgs.
+//
+// Order episodes by the day they aired.
+func (msgs Messages) PanelSortByDate() string {
+	return Catalog.Format(msgs.locale, "panelSortByDate", nil)
+}
+
+// PanelSortByKind says "By kind"
+// in the language the app shows.
+//
+// Order episodes by what kind of video they are.
+func PanelSortByKind() string { return In(i18n.Locale()).PanelSortByKind() }
+
+// PanelSortByKind says "By kind"
+// in the language of msgs.
+//
+// Order episodes by what kind of video they are.
+func (msgs Messages) PanelSortByKind() string {
+	return Catalog.Format(msgs.locale, "panelSortByKind", nil)
+}
+
+// PanelJumpTo says "Jump to"
+// in the language the app shows.
+//
+// Head over the row of episode numbers that scrolls to a group.
+func PanelJumpTo() string { return In(i18n.Locale()).PanelJumpTo() }
+
+// PanelJumpTo says "Jump to"
+// in the language of msgs.
+//
+// Head over the row of episode numbers that scrolls to a group.
+func (msgs Messages) PanelJumpTo() string {
+	return Catalog.Format(msgs.locale, "panelJumpTo", nil)
+}
+
+// PanelSpecials says "Specials"
+// in the language the app shows.
+//
+// Group of videos whose titles carry no episode number.
+func PanelSpecials() string { return In(i18n.Locale()).PanelSpecials() }
+
+// PanelSpecials says "Specials"
+// in the language of msgs.
+//
+// Group of videos whose titles carry no episode number.
+func (msgs Messages) PanelSpecials() string {
+	return Catalog.Format(msgs.locale, "panelSpecials", nil)
+}
+
+// PanelWatched says "{watched} of {total} watched"
+// in the language the app shows.
+//
+// How much of a numbered run the viewer has seen.
+func PanelWatched(watched string, total string) string {
+	return In(i18n.Locale()).PanelWatched(watched, total)
+}
+
+// PanelWatched says "{watched} of {total} watched"
+// in the language of msgs.
+//
+// How much of a numbered run the viewer has seen.
+func (msgs Messages) PanelWatched(watched string, total string) string {
+	return Catalog.Format(msgs.locale, "panelWatched", map[string]any{"watched": watched, "total": total})
+}
+
+// PanelShowMore says "Show {count} more"
+// in the language the app shows.
+//
+// Reveals the versions of an episode the panel keeps folded.
+func PanelShowMore(count string) string { return In(i18n.Locale()).PanelShowMore(count) }
+
+// PanelShowMore says "Show {count} more"
+// in the language of msgs.
+//
+// Reveals the versions of an episode the panel keeps folded.
+func (msgs Messages) PanelShowMore(count string) string {
+	return Catalog.Format(msgs.locale, "panelShowMore", map[string]any{"count": count})
+}
+
+// PanelNoMatch says "No episode matches"
+// in the language the app shows.
+//
+// Said when a search narrows the list to nothing.
+func PanelNoMatch() string { return In(i18n.Locale()).PanelNoMatch() }
+
+// PanelNoMatch says "No episode matches"
+// in the language of msgs.
+//
+// Said when a search narrows the list to nothing.
+func (msgs Messages) PanelNoMatch() string {
+	return Catalog.Format(msgs.locale, "panelNoMatch", nil)
+}
+
+// PanelFilterOn says "Autoplay keeps to {kind}"
+// in the language the app shows.
+//
+// Warns that playing on stays inside the filtered kind of video.
+func PanelFilterOn(kind string) string { return In(i18n.Locale()).PanelFilterOn(kind) }
+
+// PanelFilterOn says "Autoplay keeps to {kind}"
+// in the language of msgs.
+//
+// Warns that playing on stays inside the filtered kind of video.
+func (msgs Messages) PanelFilterOn(kind string) string {
+	return Catalog.Format(msgs.locale, "panelFilterOn", map[string]any{"kind": kind})
+}
+
+// PanelFilterOff says "Clear the filter to play in episode order"
+// in the language the app shows.
+//
+// Says how to get back to plain episode order.
+func PanelFilterOff() string { return In(i18n.Locale()).PanelFilterOff() }
+
+// PanelFilterOff says "Clear the filter to play in episode order"
+// in the language of msgs.
+//
+// Says how to get back to plain episode order.
+func (msgs Messages) PanelFilterOff() string {
+	return Catalog.Format(msgs.locale, "panelFilterOff", nil)
+}
+
+// PanelFound says "{count} in {kind}"
+// in the language the app shows.
+//
+// How many videos of the filtered kind there are.
+func PanelFound(count string, kind string) string { return In(i18n.Locale()).PanelFound(count, kind) }
+
+// PanelFound says "{count} in {kind}"
+// in the language of msgs.
+//
+// How many videos of the filtered kind there are.
+func (msgs Messages) PanelFound(count string, kind string) string {
+	return Catalog.Format(msgs.locale, "panelFound", map[string]any{"count": count, "kind": kind})
+}
+
+// PanelKindMain says "Main"
+// in the language the app shows.
+//
+// The episode itself, without the extras around it.
+func PanelKindMain() string { return In(i18n.Locale()).PanelKindMain() }
+
+// PanelKindMain says "Main"
+// in the language of msgs.
+//
+// The episode itself, without the extras around it.
+func (msgs Messages) PanelKindMain() string {
+	return Catalog.Format(msgs.locale, "panelKindMain", nil)
+}
+
+// PanelKindPure says "Pure"
+// in the language the app shows.
+//
+// A cut of the episode without the studio's inserts.
+func PanelKindPure() string { return In(i18n.Locale()).PanelKindPure() }
+
+// PanelKindPure says "Pure"
+// in the language of msgs.
+//
+// A cut of the episode without the studio's inserts.
+func (msgs Messages) PanelKindPure() string {
+	return Catalog.Format(msgs.locale, "panelKindPure", nil)
+}
+
+// PanelKindExtra says "Extras"
+// in the language the app shows.
+//
+// A side clip that is not part of the episode.
+func PanelKindExtra() string { return In(i18n.Locale()).PanelKindExtra() }
+
+// PanelKindExtra says "Extras"
+// in the language of msgs.
+//
+// A side clip that is not part of the episode.
+func (msgs Messages) PanelKindExtra() string {
+	return Catalog.Format(msgs.locale, "panelKindExtra", nil)
+}
+
+// PanelKindTrailer says "Trailer"
+// in the language the app shows.
+//
+// A preview that comes before the episode.
+func PanelKindTrailer() string { return In(i18n.Locale()).PanelKindTrailer() }
+
+// PanelKindTrailer says "Trailer"
+// in the language of msgs.
+//
+// A preview that comes before the episode.
+func (msgs Messages) PanelKindTrailer() string {
+	return Catalog.Format(msgs.locale, "panelKindTrailer", nil)
+}
+
+// PanelKindBehind says "Behind the scenes"
+// in the language the app shows.
+//
+// Footage of how the episode was made.
+func PanelKindBehind() string { return In(i18n.Locale()).PanelKindBehind() }
+
+// PanelKindBehind says "Behind the scenes"
+// in the language of msgs.
+//
+// Footage of how the episode was made.
+func (msgs Messages) PanelKindBehind() string {
+	return Catalog.Format(msgs.locale, "panelKindBehind", nil)
+}
+
+// PanelPartTop says "Part one"
+// in the language the app shows.
+//
+// The first half of a two-part episode.
+func PanelPartTop() string { return In(i18n.Locale()).PanelPartTop() }
+
+// PanelPartTop says "Part one"
+// in the language of msgs.
+//
+// The first half of a two-part episode.
+func (msgs Messages) PanelPartTop() string {
+	return Catalog.Format(msgs.locale, "panelPartTop", nil)
+}
+
+// PanelPartBottom says "Part two"
+// in the language the app shows.
+//
+// The second half of a two-part episode.
+func PanelPartBottom() string { return In(i18n.Locale()).PanelPartBottom() }
+
+// PanelPartBottom says "Part two"
+// in the language of msgs.
+//
+// The second half of a two-part episode.
+func (msgs Messages) PanelPartBottom() string {
+	return Catalog.Format(msgs.locale, "panelPartBottom", nil)
+}
+
+// PanelPartMiddle says "Middle part"
+// in the language the app shows.
+//
+// The middle of a three-part episode.
+func PanelPartMiddle() string { return In(i18n.Locale()).PanelPartMiddle() }
+
+// PanelPartMiddle says "Middle part"
+// in the language of msgs.
+//
+// The middle of a three-part episode.
+func (msgs Messages) PanelPartMiddle() string {
+	return Catalog.Format(msgs.locale, "panelPartMiddle", nil)
+}
+
+// PanelStateWatched says "Watched"
+// in the language the app shows.
+//
+// An episode the viewer has already played.
+func PanelStateWatched() string { return In(i18n.Locale()).PanelStateWatched() }
+
+// PanelStateWatched says "Watched"
+// in the language of msgs.
+//
+// An episode the viewer has already played.
+func (msgs Messages) PanelStateWatched() string {
+	return Catalog.Format(msgs.locale, "panelStateWatched", nil)
+}
+
+// PanelStateUnwatched says "Not watched"
+// in the language the app shows.
+//
+// An episode the viewer has not played.
+func PanelStateUnwatched() string { return In(i18n.Locale()).PanelStateUnwatched() }
+
+// PanelStateUnwatched says "Not watched"
+// in the language of msgs.
+//
+// An episode the viewer has not played.
+func (msgs Messages) PanelStateUnwatched() string {
+	return Catalog.Format(msgs.locale, "panelStateUnwatched", nil)
+}
+
+// PanelStateMissing says "No source"
+// in the language the app shows.
+//
+// A number the source has no video for.
+func PanelStateMissing() string { return In(i18n.Locale()).PanelStateMissing() }
+
+// PanelStateMissing says "No source"
+// in the language of msgs.
+//
+// A number the source has no video for.
+func (msgs Messages) PanelStateMissing() string {
+	return Catalog.Format(msgs.locale, "panelStateMissing", nil)
+}
+
+// PanelSearchLabel says "Search episodes"
+// in the language the app shows.
+//
+// Name of the box that searches this title's episodes.
+func PanelSearchLabel() string { return In(i18n.Locale()).PanelSearchLabel() }
+
+// PanelSearchLabel says "Search episodes"
+// in the language of msgs.
+//
+// Name of the box that searches this title's episodes.
+func (msgs Messages) PanelSearchLabel() string {
+	return Catalog.Format(msgs.locale, "panelSearchLabel", nil)
+}

@@ -102,7 +102,6 @@
   "episodeCount": "{count, plural, other {# 集}}",
   "selectedSource": "已选源",
   "lineLabel": "线路",
-
   "aboutEyebrow": "ABOUT",
   "aboutTitle": "简介",
   "expandAll": "展开全部",
@@ -238,7 +237,7 @@
   "searchBrowseLibrary": "也可以去资源库按分类翻找。",
   "@searchBrowseLibrary": {
     "description": "Line that points to the resource library under an empty search"
-},
+  },
   "episodesUpdating": "更新至第 {count} 集",
   "@episodesUpdating": {
     "description": "Episodes a show that still airs has reached, as its search card says"
@@ -246,5 +245,34 @@
   "episodesComplete": "全 {count} 集",
   "@episodesComplete": {
     "description": "Episodes a finished show holds, as its search card says"
-  }
+  },
+  "panelView": "选集视图",
+  "panelViewAuto": "自动",
+  "panelViewList": "列表",
+  "panelViewGrid": "网格",
+  "panelViewGrouped": "分组",
+  "panelViewFilter": "筛选",
+  "panelSortLabel": "选集排序",
+  "panelSortByDate": "按日期",
+  "panelSortByKind": "按类型",
+  "panelJumpTo": "跳到",
+  "panelSpecials": "特别篇",
+  "panelWatched": "已看 {watched} / {total}",
+  "panelShowMore": "展开其余 {count} 条",
+  "panelNoMatch": "没有匹配的选集",
+  "panelFilterOn": "连播将只播「{kind}」",
+  "panelFilterOff": "清除筛选后恢复按期顺序",
+  "panelFound": "{kind}中找到 {count} 个",
+  "panelKindMain": "正片",
+  "panelKindPure": "纯享",
+  "panelKindExtra": "番外",
+  "panelKindTrailer": "预告",
+  "panelKindBehind": "花絮",
+  "panelPartTop": "上",
+  "panelPartBottom": "下",
+  "panelPartMiddle": "中",
+  "panelStateWatched": "已看",
+  "panelStateUnwatched": "未看",
+  "panelStateMissing": "无片源",
+  "panelSearchLabel": "搜索选集"
 }
