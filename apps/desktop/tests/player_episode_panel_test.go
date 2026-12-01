@@ -130,6 +130,13 @@ func linePage(t *testing.T, titles []string, picked *string) (*ui.Tester, chan f
 	tt.SetLocale("en")
 	page.RevealPanel()
 	tt.Frame()
+	// The resolve runs off the frame's thread, so the panel shows the lines only
+	// once its callback has landed. Wait for that rather than for a fixed
+	// stretch of quiet: a resolve that takes longer than the quiet window would
+	// otherwise leave the row empty and fail every test built on this page.
+	if !pumpUntil(t, run, tt, "Line 2") {
+		t.Fatalf("the line row never named the source's lines: %v", tt.Texts())
+	}
 	return tt, run
 }
 
