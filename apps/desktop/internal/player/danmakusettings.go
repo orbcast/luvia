@@ -1,12 +1,5 @@
 package player
 
-import (
-	"encoding/json"
-	"errors"
-	"os"
-	"path/filepath"
-)
-
 // The comment layer is set the way the sites that made danmaku popular set it:
 // the screen area it may use, how opaque and how big the text is, how fast it
 // crosses, which kinds of comment are let through, how many may be on screen at
@@ -92,44 +85,14 @@ func (s Settings) clamped() Settings {
 // preference is never worth keeping a viewer from playing, so the caller keeps
 // the defaults instead of reporting anything.
 func LoadDanmakuSettings(path string) (s Settings, ok bool) {
-	if path == "" {
-		return DefaultSettings(), false
-	}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return DefaultSettings(), false
-	}
-	if err := json.Unmarshal(data, &s); err != nil {
-		return DefaultSettings(), false
-	}
-	return s.clamped(), true
+	s, _, ok = loadPlayerFile(path)
+	return s, ok
 }
 
-// SaveDanmakuSettings writes the settings, replacing the file as a whole so a
-// reader never sees half of one.
+// SaveDanmakuSettings writes the settings, keeping whatever else the same file
+// holds: the panel choices are written beside them, and one preference must not
+// erase the other.
 func SaveDanmakuSettings(path string, s Settings) error {
-	if path == "" {
-		return errors.New("no settings path")
-	}
-	data, err := json.Marshal(s.clamped())
-	if err != nil {
-		return err
-	}
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0700); err != nil {
-		return err
-	}
-	file, err := os.CreateTemp(dir, ".danmaku-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(file.Name())
-	if _, err := file.Write(data); err != nil {
-		file.Close()
-		return err
-	}
-	if err := file.Close(); err != nil {
-		return err
-	}
-	return os.Rename(file.Name(), path)
+	_, panels, _ := loadPlayerFile(path)
+	return savePlayerFile(path, s, panels)
 }
