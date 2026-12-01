@@ -340,6 +340,43 @@ func TestPlayerPanelRemembersWatchedVideos(t *testing.T) {
 	}
 }
 
+// TestPlayerPanelAutoplaysTheKeptKind covers what the filter promises: a kind
+// kept narrows the run the viewer is watching, so autoplay steps onto the next
+// cut of that kind instead of the next video the source happens to list.
+func TestPlayerPanelAutoplaysTheKeptKind(t *testing.T) {
+	page, run, tt := panelPage(t, varietyTitles, "")
+
+	if err := tt.Click("Filter"); err != nil {
+		t.Fatalf("the filter view: %v", err)
+	}
+	tt.Frame()
+	if err := tt.Click("Pure · 4"); err != nil {
+		t.Fatalf("the pure kind pill: %v", err)
+	}
+	tt.Frame()
+
+	// The episode on screen is the main cut of issue 8; the next pure cut is
+	// two videos down the source's own order.
+	page.Next()
+	applyAll(t, run)
+	tt.Frame()
+	if got := page.Episode(); got != 2 {
+		t.Fatalf("autoplay moved to episode %d, want the pure cut at 2", got)
+	}
+
+	// Clearing the kind puts the run back in the source's order.
+	if err := tt.Click("All · 12"); err != nil {
+		t.Fatalf("the all-kind pill: %v", err)
+	}
+	tt.Frame()
+	page.Next()
+	applyAll(t, run)
+	tt.Frame()
+	if got := page.Episode(); got != 3 {
+		t.Fatalf("autoplay moved to episode %d, want the next video at 3", got)
+	}
+}
+
 // TestPlayerPanelHoldsThePlaceOfAMissingNumber covers a source with a hole in
 // its numbering: the hole keeps its own place in the matrix, so the numbers
 // after it do not slide up and read as something they are not.

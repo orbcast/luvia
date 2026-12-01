@@ -1099,8 +1099,33 @@ func (p *Page) SelectEpisode(i int) {
 	p.Start()
 }
 
-func (p *Page) Next()     { p.SelectEpisode(p.index + 1) }
-func (p *Page) Previous() { p.SelectEpisode(p.index - 1) }
+func (p *Page) Next()     { p.step(1) }
+func (p *Page) Previous() { p.step(-1) }
+
+// step moves through the run the panel offers, which is the source's own order
+// until a kind is kept, and the kept kind's order after that.
+func (p *Page) step(offset int) {
+	if kind := p.kindValue(); kind != kindEvery {
+		if target, ok := p.stepKind(kind, offset); ok {
+			p.SelectEpisode(target)
+		}
+		return
+	}
+	p.SelectEpisode(p.index + offset)
+}
+
+// stepKind finds the next or previous episode of one kind, walking the source's
+// order so a filtered run still follows the order the source gave.
+func (p *Page) stepKind(kind episodes.Kind, offset int) (int, bool) {
+	for i := p.index + offset; i >= 0 && i < len(p.episodes); i += offset {
+		item, ok := p.itemAt(i)
+		if !ok || item.Kind != kind {
+			continue
+		}
+		return i, true
+	}
+	return 0, false
+}
 
 // SelectLine re-resolves the current episode on another playback line.
 func (p *Page) SelectLine(id string) {
@@ -1191,6 +1216,9 @@ func (p *Page) Muted() bool { return p.muted }
 
 // Volume reports the level the track beside the speaker holds.
 func (p *Page) Volume() float64 { return p.volume }
+
+// Episode is the position of the episode on screen in the source's own list.
+func (p *Page) Episode() int { return p.index }
 
 // ToggleDanmaku shows or hides the comment layer over the picture. The settings
 // box is the viewer's own business and stays where it was: turning the comments
