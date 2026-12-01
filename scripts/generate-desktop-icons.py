@@ -28,6 +28,7 @@ ICONS = (
     ("users-group-rounded", "linear"),
     ("chat-round", "linear"),
     ("clock-circle", "linear"),
+    ("check", "linear"),
     ("volume-loud", "linear"),
     ("volume-cross", "linear"),
     ("share", "linear"),

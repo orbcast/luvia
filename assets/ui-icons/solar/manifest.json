@@ -105,6 +105,21 @@
       "sha256": "9d48b342ee2a1b2e8277c8a8763879d90a2298970105aa4b20b4df2e07d374e5",
       "source": "https://api.iconify.design/solar/chat-round-linear.svg"
     },
+    "solar:check-linear": {
+      "author": {
+        "name": "480 Design",
+        "url": "https://www.figma.com/community/file/1166831539721848736"
+      },
+      "catalog": "https://icon-sets.iconify.design/solar/check-linear/",
+      "file": "solar--check-linear.svg",
+      "license": {
+        "spdx": "CC-BY-4.0",
+        "title": "CC BY 4.0",
+        "url": "https://creativecommons.org/licenses/by/4.0/"
+      },
+      "sha256": "d70fa982e3bd8770118e0c97d0c05c4df21c1d1e03ef25c1147b2beedcb33804",
+      "source": "https://api.iconify.design/solar/check-linear.svg"
+    },
     "solar:clapperboard-bold": {
       "author": {
         "name": "480 Design",
