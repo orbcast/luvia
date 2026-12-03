@@ -39,6 +39,15 @@ type Deps struct {
 	// are hidden so a release user does not see an empty prompt for a key the
 	// package already carries.
 	HasEnv func(string) bool
+	// Version is the running version, AutomaticChecks and SetAutomaticChecks
+	// are the update preference, and AvailableVersion names the newer version
+	// a check found, empty when the app is up to date. All four are nil in
+	// builds that cannot update themselves, and the update group is then not
+	// drawn at all rather than shown greyed out.
+	Version            func() string
+	AutomaticChecks    func() bool
+	SetAutomaticChecks func(bool)
+	AvailableVersion   func() string
 }
 
 // settingControlRadius and settingControlPaddingX are the shape every control
@@ -85,6 +94,10 @@ type Page struct {
 	// is no longer the focused one.
 	editing      int
 	focusedField int
+	// checks is the automatic-check switch's value as drawn; the switch
+	// writes it back to Deps when it changes it.
+	checks      bool
+	checksDrawn bool
 }
 
 // New builds the page over the stored preferences.
@@ -191,44 +204,57 @@ func (p *Page) View(c *ui.Context) ui.Element {
 	width, _ := c.Size()
 	inset := design.Inset(width)
 	card := design.SettingCardSpec(&theme)
-	column := ui.Column(c).Fill().Background(theme.Background).
-		Padding(design.PageTopInset(c.TitleBar().Bottom), inset, 40+design.BottomClearance(width), inset).
-		Gap(24)
-	column.Children(func() {
-		ui.Column(c).MaxWidth(560).Gap(20).Children(func() {
-			ui.Text(c, m.Settings()).FontSize(26).Bold().TextColor(theme.Text)
-			ui.Column(c).FillWidth().Radius(card.Radius).Background(card.Fill).Border(1, card.Border).
-				Padding(22, 22, 14, 22).Gap(2).Children(func() {
-				p.group(c, &theme, m.AppearanceAndLanguage(), func() {
-					p.row(c, &theme, m.Appearance(), []string{m.FollowSystem(), m.Light(), m.Dark()}, &p.theme)
-					p.rule(c, &theme)
-					p.row(c, &theme, m.Language(), localeNames(m), &p.locale)
-				})
-			})
-			// A second source is the first moment choosing one means
-			// anything, so the row appears with it. The ids are the rule
-			// directory names, which is also what a viewer recognises.
-			names, stored := p.visibleSecrets()
-			if len(ids) > 1 || len(names) > 0 {
+	// The page scrolls like the other navigation pages: the groups share one
+	// ordinary window, and a shorter one still reaches the last row by wheel
+	// or by dragging instead of hiding it.
+	scroll := ui.Scroll(c).Fill().Background(theme.Background).ScrollbarAxes(false, true)
+	scroll.Children(func() {
+		ui.Column(c).FillWidth().
+			Padding(design.PageTopInset(c.TitleBar().Bottom), inset, 32+design.BottomClearance(width), inset).
+			Gap(18).Children(func() {
+			ui.Column(c).MaxWidth(560).Gap(14).Children(func() {
+				ui.Text(c, m.Settings()).FontSize(26).Bold().TextColor(theme.Text)
 				ui.Column(c).FillWidth().Radius(card.Radius).Background(card.Fill).Border(1, card.Border).
-					Padding(22, 22, 14, 22).Gap(2).Children(func() {
-					title := m.DataSourceAndKeys()
-					if len(names) == 0 {
-						title = m.DataSource()
-					}
-					p.group(c, &theme, title, func() {
-						if len(names) > 0 {
-							p.keysRow(c, &theme, m, names, stored)
-							if len(ids) > 1 {
-								p.rule(c, &theme)
-							}
-						}
-						if len(ids) > 1 {
-							p.row(c, &theme, m.DataSource(), ids, &p.source)
-						}
+					Padding(20, 20, 10, 20).Gap(2).Children(func() {
+					p.group(c, &theme, m.AppearanceAndLanguage(), func() {
+						p.row(c, &theme, m.Appearance(), []string{m.FollowSystem(), m.Light(), m.Dark()}, &p.theme)
+						p.rule(c, &theme)
+						p.row(c, &theme, m.Language(), localeNames(m), &p.locale)
 					})
 				})
-			}
+				// A second source is the first moment choosing one means
+				// anything, so the row appears with it. The ids are the rule
+				// directory names, which is also what a viewer recognises.
+				names, stored := p.visibleSecrets()
+				if len(ids) > 1 || len(names) > 0 {
+					ui.Column(c).FillWidth().Radius(card.Radius).Background(card.Fill).Border(1, card.Border).
+						Padding(20, 20, 10, 20).Gap(2).Children(func() {
+						title := m.DataSourceAndKeys()
+						if len(names) == 0 {
+							title = m.DataSource()
+						}
+						p.group(c, &theme, title, func() {
+							if len(names) > 0 {
+								p.keysRow(c, &theme, m, names, stored)
+								if len(ids) > 1 {
+									p.rule(c, &theme)
+								}
+							}
+							if len(ids) > 1 {
+								p.row(c, &theme, m.DataSource(), ids, &p.source)
+							}
+						})
+					})
+				}
+				if p.deps.AutomaticChecks != nil {
+					ui.Column(c).FillWidth().Radius(card.Radius).Background(card.Fill).Border(1, card.Border).
+						Padding(20, 20, 10, 20).Gap(2).Children(func() {
+						p.group(c, &theme, m.UpdateSettings(), func() {
+							p.updateRows(c, &theme, m)
+						})
+					})
+				}
+			})
 		})
 	})
 
@@ -252,7 +278,7 @@ func (p *Page) View(c *ui.Context) ui.Element {
 	if p.editing >= 0 && p.focusedField < 0 {
 		p.commitKeys()
 	}
-	return column
+	return scroll
 }
 
 // commitKeys stores what the fields hold. An empty field means the variable
@@ -399,6 +425,40 @@ func (p *Page) keysRow(c *ui.Context, theme *ui.Theme, m locales.Messages, names
 			})
 		}
 	})
+}
+
+// updateRows draws the version in force, the newer one a check found, and the
+// switch for background checks. The switch keeps its value in the page across
+// frames — a rebuild would otherwise reset it to the stored preference before
+// the write-back lands — and hands a change over to Deps.
+func (p *Page) updateRows(c *ui.Context, theme *ui.Theme, m locales.Messages) {
+	if !p.checksDrawn {
+		p.checks = p.deps.AutomaticChecks()
+		p.checksDrawn = true
+	}
+	if p.deps.Version != nil {
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(20).Height(design.SettingRowHeight).Children(func() {
+			version := p.deps.Version()
+			line := m.UpdateVersion(version)
+			if newer := p.deps.AvailableVersion(); newer != "" {
+				line = m.UpdateAvailable(newer)
+			}
+			ui.Text(c, line).FontSize(14).TextColor(theme.TextMuted).Grow(1).MaxLines(1)
+		})
+	}
+	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(20).Height(design.SettingRowHeight).Children(func() {
+		ui.Text(c, m.AutomaticChecks()).FontSize(14).TextColor(theme.Text).Grow(1)
+		// The switch carries a name of its own rather than the row's: the row
+		// is already named by the text beside it, and two elements with one
+		// text are one target too many for a reader and for a test.
+		ui.Switch(c, &p.checks).Label(m.AutomaticChecksSwitch())
+	})
+	// The switch writes its own value, so a flip is told apart from the
+	// value loaded above by comparing with what Deps last reported: written
+	// back every frame, the preference would be rewritten on each redraw.
+	if p.checks != p.deps.AutomaticChecks() {
+		p.deps.SetAutomaticChecks(p.checks)
+	}
 }
 
 // row is a setting: its name, and the drop-down choosing it, on one line.

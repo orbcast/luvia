@@ -7,6 +7,7 @@ import (
 
 	"luvia/apps/desktop/internal/design"
 	"luvia/apps/desktop/internal/settings"
+	"luvia/apps/desktop/locales"
 )
 
 // TestSettingsGroupsItsRows covers the page's shape: the preferences sit in
@@ -76,5 +77,60 @@ func TestSettingsPageStartsOnThePageLine(t *testing.T) {
 	}
 	if want := design.PageTopInset(0); title.Y != want {
 		t.Fatalf("the title starts at y=%v, want %v: the page does not share the page line", title.Y, want)
+	}
+}
+
+// TestSettingsFitsAShortWindowOnOneScreen covers the compaction: the page the
+// reader opens is one screen tall, so the update switch is reachable without
+// scrolling at all.
+func TestSettingsFitsAShortWindowOnOneScreen(t *testing.T) {
+	deps, _ := updateDeps("0.2.0")
+	page := settings.New(deps)
+	const height = 600
+	tt := ui.NewTester(func(c *ui.Context) { page.View(c) }, 900, height)
+	tt.SetLocale("en")
+	tt.Frame()
+	m := locales.In("en")
+
+	switchRow, ok := tt.Find(m.AutomaticChecksSwitch())
+	if !ok {
+		t.Fatalf("the update switch is missing in %v", tt.Texts())
+	}
+	if switchRow.Y+switchRow.H > height {
+		t.Fatalf("the update switch ends at %v in a %v window: the page still runs past one screen",
+			switchRow.Y+switchRow.H, height)
+	}
+}
+
+// TestSettingsScrollsLongerContent covers the fallback: a page that cannot fit
+// one screen, whatever the window, still scrolls to its last row.
+func TestSettingsScrollsLongerContent(t *testing.T) {
+	prefs := newPreferences()
+	prefs.names = []string{"FIRST_SECRET", "SECOND_SECRET", "THIRD_SECRET", "FOURTH_SECRET", "FIFTH_SECRET", "SIXTH_SECRET"}
+	page := settings.New(prefs.deps())
+	const height = 480
+	tt := ui.NewTester(func(c *ui.Context) { page.View(c) }, 900, height)
+	tt.SetLocale("en")
+	tt.Frame()
+
+	// The last field starts past the fold on a window this short.
+	last, ok := tt.Find("SIXTH_SECRET")
+	if !ok {
+		t.Fatalf("the last key field is missing in %v", tt.Texts())
+	}
+	if last.Y < height {
+		t.Fatalf("the last key field starts at y=%v, inside the %v window: the case needs it below the fold", last.Y, height)
+	}
+
+	for i := 0; i < 16; i++ {
+		tt.Scroll(200, 300, 0, 120)
+		tt.Frame()
+	}
+	last, ok = tt.Find("SIXTH_SECRET")
+	if !ok {
+		t.Fatalf("the last key field left the page in %v", tt.Texts())
+	}
+	if last.Y+last.H > height || last.Y < 0 {
+		t.Fatalf("the last key field sits at y=%v h=%v after scrolling: it is not in view", last.Y, last.H)
 	}
 }

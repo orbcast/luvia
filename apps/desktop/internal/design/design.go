@@ -413,8 +413,9 @@ func SettingCardSpec(t *ui.Theme) SettingGroup {
 
 // SettingRowHeight is one row of a settings card: the control's own 38 units
 // and the air above and below it, so a card with one row and a card with four
-// share their rhythm.
-const SettingRowHeight = 62
+// share their rhythm. The air is kept tight enough that the groups of a
+// settings page share one ordinary window instead of running past its end.
+const SettingRowHeight = 50
 
 // SegmentedPill dresses the two-way switch the filters use (all titles or the
 // viewer's own, grid or list): a quiet track, and the chosen segment lifted onto
