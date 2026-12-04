@@ -90,6 +90,16 @@ func TestMenuLocalizationAndRoles(t *testing.T) {
 		if menu.ItemByID("view").Label != m.ViewMenu() || menu.ItemByID("settings").Label != m.SettingsMenu() {
 			t.Fatal("stale menu locale")
 		}
+		// The update command sits right under About, the place a Mac user
+		// looks for it, and follows the language like every other item.
+		updateItem := menu.ItemByID("check-updates")
+		if updateItem == nil || updateItem.Label != m.CheckForUpdates() {
+			t.Fatalf("missing or stale update command in %s", tag)
+		}
+		appMenu := menu.Items()[0].Submenu
+		if len(appMenu) < 2 || appMenu[1].ID != "check-updates" {
+			t.Fatal("update command is not under About")
+		}
 	}
 	if appshell.Page(-1).Label(english) != "" {
 		t.Fatal("invalid page has label")

@@ -2855,3 +2855,107 @@ func PanelSearchLabel() string { return In(i18n.Locale()).PanelSearchLabel() }
 func (msgs Messages) PanelSearchLabel() string {
 	return Catalog.Format(msgs.locale, "panelSearchLabel", nil)
 }
+
+// CheckForUpdates says "Check for Updates…"
+// in the language the app shows.
+//
+// Application menu command that checks for a newer version
+func CheckForUpdates() string { return In(i18n.Locale()).CheckForUpdates() }
+
+// CheckForUpdates says "Check for Updates…"
+// in the language of msgs.
+//
+// Application menu command that checks for a newer version
+func (msgs Messages) CheckForUpdates() string {
+	return Catalog.Format(msgs.locale, "checkForUpdates", nil)
+}
+
+// AutomaticChecks says "Check automatically"
+// in the language the app shows.
+//
+// Update setting that checks for new versions in the background
+func AutomaticChecks() string { return In(i18n.Locale()).AutomaticChecks() }
+
+// AutomaticChecks says "Check automatically"
+// in the language of msgs.
+//
+// Update setting that checks for new versions in the background
+func (msgs Messages) AutomaticChecks() string {
+	return Catalog.Format(msgs.locale, "automaticChecks", nil)
+}
+
+// UpdateVersion says "Version {version}"
+// in the language the app shows.
+//
+// Settings row naming the version in force; {version} is the running
+// version
+func UpdateVersion(version string) string { return In(i18n.Locale()).UpdateVersion(version) }
+
+// UpdateVersion says "Version {version}"
+// in the language of msgs.
+//
+// Settings row naming the version in force; {version} is the running
+// version
+func (msgs Messages) UpdateVersion(version string) string {
+	return Catalog.Format(msgs.locale, "updateVersion", map[string]any{"version": version})
+}
+
+// UpdateAvailable says "Version {version} is available"
+// in the language the app shows.
+//
+// Settings row naming the newer version a check found; {version} is the new
+// version
+func UpdateAvailable(version string) string { return In(i18n.Locale()).UpdateAvailable(version) }
+
+// UpdateAvailable says "Version {version} is available"
+// in the language of msgs.
+//
+// Settings row naming the newer version a check found; {version} is the new
+// version
+func (msgs Messages) UpdateAvailable(version string) string {
+	return Catalog.Format(msgs.locale, "updateAvailable", map[string]any{"version": version})
+}
+
+// UpdateUpToDate says "Up to date"
+// in the language the app shows.
+//
+// Settings row when the running version is the newest
+func UpdateUpToDate() string { return In(i18n.Locale()).UpdateUpToDate() }
+
+// UpdateUpToDate says "Up to date"
+// in the language of msgs.
+//
+// Settings row when the running version is the newest
+func (msgs Messages) UpdateUpToDate() string {
+	return Catalog.Format(msgs.locale, "updateUpToDate", nil)
+}
+
+// UpdateSettings says "App version"
+// in the language the app shows.
+//
+// Group title for the update settings
+func UpdateSettings() string { return In(i18n.Locale()).UpdateSettings() }
+
+// UpdateSettings says "App version"
+// in the language of msgs.
+//
+// Group title for the update settings
+func (msgs Messages) UpdateSettings() string {
+	return Catalog.Format(msgs.locale, "updateSettings", nil)
+}
+
+// AutomaticChecksSwitch says "Automatic update checks"
+// in the language the app shows.
+//
+// Accessible name of the switch that turns background update checks on or
+// off
+func AutomaticChecksSwitch() string { return In(i18n.Locale()).AutomaticChecksSwitch() }
+
+// AutomaticChecksSwitch says "Automatic update checks"
+// in the language of msgs.
+//
+// Accessible name of the switch that turns background update checks on or
+// off
+func (msgs Messages) AutomaticChecksSwitch() string {
+	return Catalog.Format(msgs.locale, "automaticChecksSwitch", nil)
+}

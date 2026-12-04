@@ -632,5 +632,43 @@
   "panelSearchLabel": "Search episodes",
   "@panelSearchLabel": {
     "description": "Name of the box that searches this title's episodes."
+  },
+  "checkForUpdates": "Check for Updates…",
+  "@checkForUpdates": {
+    "description": "Application menu command that checks for a newer version"
+  },
+  "automaticChecks": "Check automatically",
+  "@automaticChecks": {
+    "description": "Update setting that checks for new versions in the background"
+  },
+  "updateVersion": "Version {version}",
+  "@updateVersion": {
+    "description": "Settings row naming the version in force; {version} is the running version",
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "updateAvailable": "Version {version} is available",
+  "@updateAvailable": {
+    "description": "Settings row naming the newer version a check found; {version} is the new version",
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "updateUpToDate": "Up to date",
+  "@updateUpToDate": {
+    "description": "Settings row when the running version is the newest"
+  },
+  "updateSettings": "App version",
+  "@updateSettings": {
+    "description": "Group title for the update settings"
+  },
+  "automaticChecksSwitch": "Automatic update checks",
+  "@automaticChecksSwitch": {
+    "description": "Accessible name of the switch that turns background update checks on or off"
   }
 }

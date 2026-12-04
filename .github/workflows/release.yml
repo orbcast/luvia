@@ -81,6 +81,12 @@ jobs:
           # 泄露只属于这一次发版。
           KANJU_SECRET: ${{ secrets.KANJU_SECRET }}
           LUVIA_SEED_SALT: ${{ vars.LUVIA_SEED_SALT }}
+          # 更新签名私钥。mygo build 用它给每个平台签出存档与
+          # update-<platform>.json 清单；没有它就只出应用、静默跳过更新文件，
+          # 发出去的版本谁都更新不到，所以下面单独检查清单是否真的产出。
+          # 丢失这把私钥等于所有已装应用再也收不到更新，泄露等于任何人都能往
+          # 用户机器上推代码：它只存在于仓库 secrets 与密码管理器。
+          MYGO_UPDATER_PRIVATE_KEY: ${{ secrets.MYGO_UPDATER_PRIVATE_KEY }}
           # mygo build 从 GOFLAGS 取额外 tag，从 MYGO_LDFLAGS 取额外 -X，
           # 它自己没有 -tags / -ldflags 开关。少了 tag 会编译进 seeddev 的
           # 开发盐；少了 -X，releaseSeedSalt 是空串，种子在用户机器上打不开
@@ -149,6 +155,46 @@ jobs:
               ;;
           esac
 
+      # mygo build 没有私钥时只出应用、不报错，静默跳过更新文件。发出去的
+      # 版本如果因此没有清单，已装的应用永远收不到这个版本，而且要到用户
+      # 那里才会发现，所以在打包之前先把这条卡住。
+      - name: Verify the signed update files were written
+        shell: bash
+        env:
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          set -euo pipefail
+          target="${PLATFORM%%/*}-${PLATFORM##*/}"
+          # 清单与存档落在平台自己的目录里（build/linux-amd64/），不是 build/
+          # 根上，和上一步找 luvia-rules 的方式一致：用 find 找，不猜。
+          manifest="$(find apps/desktop/build -name "update-$target.json" | head -1)"
+          if [ -z "$manifest" ]; then
+            echo "没有 update-$target.json：MYGO_UPDATER_PRIVATE_KEY 缺失或 mygo.json 没配 updates" >&2
+            ls -R apps/desktop/build >&2
+            exit 1
+          fi
+          # 清单里必须有这个平台的存档，且文件真的在磁盘上：只有清单、没有
+          # 存档的发布同样是坏的。清单的 url 是发布地址，文件按 basename 在
+          # 清单所在目录里找。
+          python3 - "$manifest" "$(dirname "$manifest")" <<'PY'
+          import json, os, sys
+
+          manifest, build = sys.argv[1], sys.argv[2]
+          data = json.load(open(manifest))
+          version = data.get("version", "")
+          if not version:
+              raise SystemExit(f"{manifest} 没有 version")
+          if not data.get("url") or not data.get("signature"):
+              raise SystemExit(f"{manifest} 缺 url 或 signature")
+          entries = [data] + list(data.get("deltas") or []) + list(data.get("previous") or [])
+          missing = [e.get("url") for e in entries
+                     if e.get("url") and not os.path.exists(os.path.join(build, os.path.basename(e["url"])))]
+          if missing:
+              raise SystemExit(f"清单提到的文件不在 build/ 里: {missing}")
+          deltas = len(data.get("deltas") or [])
+          print(f"signed updates for {version}: {len(entries)} file(s), {deltas} delta(s)")
+          PY
+
       # 产物目录名形如 build/darwin-arm64、build/windows-amd64，随平台变化，
       # 所以用 find 找，不猜路径。
       - name: Collect archive
@@ -197,10 +243,46 @@ jobs:
           PY
           ls -la "$archive"
 
+      # 更新文件跟 zip 一起传：清单和各平台的存档、差分包装成一个小包，
+      # 发布时跟安装包一起上传到同一个 release。清单必须最后上传，这里
+      # 只是把文件搛到 artifact 里，后上传的顺序在 publish 里保证。
+      - name: Collect signed update files
+        shell: bash
+        env:
+          PLATFORM: ${{ matrix.platform }}
+          ARTIFACT: ${{ matrix.artifact }}
+        run: |
+          set -euo pipefail
+          target="${PLATFORM%%/*}-${PLATFORM##*/}"
+          mkdir -p "$ARTIFACT-updates"
+          manifest="$(find apps/desktop/build -name "update-$target.json" | head -1)"
+          cp "$manifest" "$ARTIFACT-updates/"
+          python3 - "$manifest" "$(dirname "$manifest")" "$ARTIFACT-updates" <<'PY'
+          import json, os, shutil, sys
+
+          manifest, build, out = sys.argv[1], sys.argv[2], sys.argv[3]
+          data = json.load(open(manifest))
+          entries = [data] + list(data.get("deltas") or []) + list(data.get("previous") or [])
+          for entry in entries:
+              url = entry.get("url")
+              if not url:
+                  continue
+              name = os.path.basename(url)
+              shutil.copyfile(os.path.join(build, name), os.path.join(out, name))
+          print("update files: " + ", ".join(sorted(os.listdir(out))))
+          PY
+
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.artifact }}
           path: ${{ matrix.artifact }}.zip
+          if-no-files-found: error
+          retention-days: 30
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}-updates
+          path: ${{ matrix.artifact }}-updates/
           if-no-files-found: error
           retention-days: 30
 
@@ -225,17 +307,26 @@ jobs:
           fi
           echo "note=一次或多平台没有构建成功（build: $RESULT），本页可能缺少某个平台的包，稍后重跑 Release 会补齐。" >> "$GITHUB_OUTPUT"
 
+      # 两份 artifact 不合并：安装包（给人下载的 zip）与更新文件（给已装的
+      # 应用读的清单、存档与差分）在发布页上是两类东西，混在一起既算不清
+      # 校验和，也容易让下载的人选错。
       - uses: actions/download-artifact@v4
         with:
-          path: dist
-          merge-multiple: true
+          path: artifacts
 
       - name: Checksums
         run: |
+          set -euo pipefail
+          mkdir -p dist updates
+          find artifacts -name '*.zip' -exec cp {} dist/ \;
+          # 更新文件在各平台的子目录里，平铺进 updates/：清单按名字找文件，
+          # 不带目录。
+          find artifacts -path '*-updates/*' -type f -exec cp {} updates/ \;
           cd dist
-          ls -la
           sha256sum *.zip > SHA256SUMS.txt
           cat SHA256SUMS.txt
+          echo "--- updates ---"
+          ls -la ../updates
 
       - name: Publish release
         env:
@@ -244,13 +335,26 @@ jobs:
           NOTE: ${{ steps.missing.outputs.note }}
         run: |
           set -euo pipefail
+          # 先传更新文件里的清单以外的东西（各平台的存档、差分），最后传
+          # 清单：应用读到清单时它指的文件必须已经在了，否则会下载失败。
+          files=$(ls updates/* 2>/dev/null | grep -v 'update-.*\.json$' || true)
+          manifests=$(ls updates/update-*.json 2>/dev/null || true)
+          if [ -z "$manifests" ]; then
+            echo "没有更新清单，本次发布不会让已装的应用更新到这一版" >&2
+            exit 1
+          fi
           # 已经发过就只补附件：重跑 Release 时不该因为 tag 已用而失败。
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" dist/*.zip dist/SHA256SUMS.txt --clobber
+            [ -n "$files" ] && gh release upload "$TAG" $files dist/*.zip dist/SHA256SUMS.txt --clobber
+            gh release upload "$TAG" $manifests --clobber
           else
+            # 先建 release 但只挂安装包，随后补更新文件，最后补清单：清单
+            # 一旦可读，这一版就对已装的应用生效。
             gh release create "$TAG" \
               --title "$TAG" \
               --generate-notes \
               --notes "$NOTE" \
               dist/*.zip dist/SHA256SUMS.txt
+            [ -n "$files" ] && gh release upload "$TAG" $files --clobber || true
+            gh release upload "$TAG" $manifests --clobber
           fi

@@ -181,6 +181,10 @@ go tool mygo build -platform darwin/arm64 -skip-dmg
 
 ### 自动发布
 
+每次发布同时产出签名更新文件（各平台的 `update-<platform>.json` 清单、存档与差分），已装的应用靠它们自动更新；清单最后上传，它一旦可读这一版就对老版本生效。构建步骤需要仓库 secret `MYGO_UPDATER_PRIVATE_KEY`，缺了会直接失败而不是静默发出一个谁都更新不到的版本。理由与代价见 [ADR 0022](docs/adr/0022-signed-auto-updates.md)。
+
+每个版本的发布说明取自根目录 [CHANGELOG.md](CHANGELOG.md) 里与 `mygo.json` 的 `version` 同名的小节，缺这一节构建会失败；发版时先改版本号并补上这一节。
+
 推一个 `v*` tag 就会在 GitHub Actions 上跑 [release.yml](.github/workflows/release.yml)：先过 `make check` 与 `make check-gen` 的门禁，再用各自的原生 runner 把 macOS（arm64 与 amd64 各一台）、Windows 和 Linux 各打一份，连同 `SHA256SUMS.txt` 挂到该 tag 的 Release 上。想重发某个版本时在 Actions 里手动触发 `Release`，填上已存在的 tag 即可。
 
 ```bash

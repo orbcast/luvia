@@ -1,7 +1,7 @@
 {
   "name": "Luvia",
   "identifier": "com.example.luvia",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "out": "build",
   "i18n": {
     "dir": "locales",
@@ -13,5 +13,11 @@
   },
   "resources": [
     "../luvia-rules"
-  ]
+  ],
+  "updates": {
+    "publicKey": "pIYIKW4Qne/6KXmSBr1SniVVF4KjFGd5HXj94Ij/3cw=",
+    "github": "orbcast/luvia",
+    "changelog": "../../CHANGELOG.md",
+    "deltas": 3
+  }
 }

@@ -281,5 +281,12 @@
   "panelStateWatched": "已看",
   "panelStateUnwatched": "未看",
   "panelStateMissing": "无片源",
-  "panelSearchLabel": "搜索选集"
+  "panelSearchLabel": "搜索选集",
+  "checkForUpdates": "检查更新…",
+  "automaticChecks": "自动检查更新",
+  "updateVersion": "当前版本 {version}",
+  "updateAvailable": "可更新到 {version}",
+  "updateUpToDate": "已是最新版本",
+  "updateSettings": "应用版本",
+  "automaticChecksSwitch": "自动检查更新开关"
 }

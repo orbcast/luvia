@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/plugins/updater"
+	"github.com/egoist/mygo/plugins/updater/native"
 	"github.com/egoist/mygo/ui"
 
 	"luvia/apps/desktop/internal/appshell"
@@ -28,6 +30,11 @@ import (
 )
 
 func main() {
+	// Updates are signed by `mygo build` and verified with the public key in
+	// mygo.json, so a release downloaded from anywhere else cannot be
+	// installed. The native window is the same one plugins/updater shows as a
+	// web page, drawn in Go: this app shows no web page at all.
+	mygo.Use(native.Plugin)
 	shell := appshell.New()
 	var videoCache *videocache.Cache
 	mygo.App.WhenReady(func() {
@@ -123,9 +130,17 @@ func main() {
 			// The variables the loaded rules ask for by name. A value typed
 			// here is stored and applied to this process, so the pages can be
 			// built again without a restart.
-			SecretNames: func() []string { return profile.secretNames },
-			Secrets:     func() map[string]string { return preferences.LoadSecrets(userData) },
-			HasEnv:      func(name string) bool { return strings.TrimSpace(os.Getenv(name)) != "" },
+			// The update window is the plugin's; the page only shows its
+			// state and the switch that turns background checks on or off.
+			// A build that cannot update itself reports none of this, and
+			// the group is then left out of the page.
+			Version:            func() string { return mygo.App.Version() },
+			AutomaticChecks:    updater.AutomaticChecks,
+			SetAutomaticChecks: updater.SetAutomaticChecks,
+			AvailableVersion:   updater.AvailableVersion,
+			SecretNames:        func() []string { return profile.secretNames },
+			Secrets:            func() map[string]string { return preferences.LoadSecrets(userData) },
+			HasEnv:             func(name string) bool { return strings.TrimSpace(os.Getenv(name)) != "" },
 			SetSecrets: func(values map[string]string) {
 				if err := preferences.SaveSecrets(userData, values); err != nil {
 					log.Printf("secrets %s: %v", userData, err)
