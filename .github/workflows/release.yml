@@ -71,6 +71,19 @@ jobs:
           go-version-file: apps/desktop/go.mod
           cache-dependency-path: apps/desktop/go.sum
 
+      # 差分包要把已发布的旧版本下载下来做对比。GitHub 的 release 下载在
+      # Actions 里匿名会被 403 限流，而 mygo build 只从环境里取 GH_TOKEN，
+      # 没有别的开关能传；所以这里用跨平台的方式把它读进 GITHUB_ENV。
+      - name: Expose the token for delta downloads
+        shell: bash
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -n "$GITHUB_ENV" ]; then
+            printf 'GH_TOKEN=%s\n' "$TOKEN" >> "$GITHUB_ENV"
+          fi
+
       - name: Build
         shell: bash
         working-directory: apps/desktop
@@ -180,7 +193,7 @@ jobs:
           import json, os, sys
 
           manifest, build = sys.argv[1], sys.argv[2]
-          data = json.load(open(manifest))
+          data = json.load(open(manifest, encoding="utf-8"))
           version = data.get("version", "")
           if not version:
               raise SystemExit(f"{manifest} 没有 version")
@@ -261,7 +274,7 @@ jobs:
           import json, os, shutil, sys
 
           manifest, build, out = sys.argv[1], sys.argv[2], sys.argv[3]
-          data = json.load(open(manifest))
+          data = json.load(open(manifest, encoding="utf-8"))
           entries = [data] + list(data.get("deltas") or []) + list(data.get("previous") or [])
           for entry in entries:
               url = entry.get("url")
@@ -318,43 +331,54 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p dist updates
-          find artifacts -name '*.zip' -exec cp {} dist/ \;
-          # 更新文件在各平台的子目录里，平铺进 updates/：清单按名字找文件，
-          # 不带目录。
-          find artifacts -path '*-updates/*' -type f -exec cp {} updates/ \;
-          cd dist
-          sha256sum *.zip > SHA256SUMS.txt
-          cat SHA256SUMS.txt
+          # 一个平台的更新文件缺失（该平台的 build 失败）不该拦住其余平台：
+          # 已经成功的平台照样补发清单，缺的那份下面点名。一个都没有才是真的
+          # 没东西可发。
+          find artifacts -path '*-updates/*' -type f -exec cp {} updates/ \; || true
+          if ! ls updates/update-*.json >/dev/null 2>&1; then
+            echo "没有任何平台的更新清单，这次发布不会让已装的应用更新" >&2
+            ls -R artifacts >&2
+            exit 1
+          fi
+          find artifacts -name '*.zip' -exec cp -n {} dist/ \; || true
+          if ls dist/*.zip >/dev/null 2>&1; then
+            (cd dist && sha256sum *.zip > SHA256SUMS.txt && cat SHA256SUMS.txt)
+          fi
           echo "--- updates ---"
-          ls -la ../updates
+          ls -la updates
 
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
           NOTE: ${{ steps.missing.outputs.note }}
         run: |
           set -euo pipefail
+          export TAG="${GITHUB_REF_NAME}"
           # 先传更新文件里的清单以外的东西（各平台的存档、差分），最后传
           # 清单：应用读到清单时它指的文件必须已经在了，否则会下载失败。
-          files=$(ls updates/* 2>/dev/null | grep -v 'update-.*\.json$' || true)
-          manifests=$(ls updates/update-*.json 2>/dev/null || true)
-          if [ -z "$manifests" ]; then
-            echo "没有更新清单，本次发布不会让已装的应用更新到这一版" >&2
-            exit 1
-          fi
-          # 已经发过就只补附件：重跑 Release 时不该因为 tag 已用而失败。
+          # 用数组而不是单词拆分，中文差分文件名带空格时也不会被拆碎。
+          files=()
+          while IFS= read -r f; do files+=("$f"); done < <(ls updates/* 2>/dev/null | grep -v 'update-.*\.json$' || true)
+          manifests=()
+          while IFS= read -r f; do manifests+=("$f"); done < <(ls updates/update-*.json 2>/dev/null || true)
+          zips=()
+          while IFS= read -r f; do zips+=("$f"); done < <(ls dist/*.zip 2>/dev/null || true)
+          # 已经发过就只补附件：重跑 Release 时不该因为 tag 已用而失败。清单
+          # 最后传，它一旦可读，这一版就对已装的应用生效。
           if gh release view "$TAG" >/dev/null 2>&1; then
-            [ -n "$files" ] && gh release upload "$TAG" $files dist/*.zip dist/SHA256SUMS.txt --clobber
-            gh release upload "$TAG" $manifests --clobber
+            if [ ${#files[@]} -gt 0 ] || [ ${#zips[@]} -gt 0 ]; then
+              gh release upload "$TAG" "${files[@]}" "${zips[@]}" --clobber
+            fi
+            gh release upload "$TAG" "${manifests[@]}" --clobber
           else
-            # 先建 release 但只挂安装包，随后补更新文件，最后补清单：清单
-            # 一旦可读，这一版就对已装的应用生效。
+            # 先建 release 但只挂安装包，随后补更新文件，最后补清单。
             gh release create "$TAG" \
               --title "$TAG" \
               --generate-notes \
               --notes "$NOTE" \
-              dist/*.zip dist/SHA256SUMS.txt
-            [ -n "$files" ] && gh release upload "$TAG" $files --clobber || true
-            gh release upload "$TAG" $manifests --clobber
+              "${zips[@]}" ${zips:+dist/SHA256SUMS.txt}
+            if [ ${#files[@]} -gt 0 ]; then
+              gh release upload "$TAG" "${files[@]}" --clobber
+            fi
+            gh release upload "$TAG" "${manifests[@]}" --clobber
           fi
