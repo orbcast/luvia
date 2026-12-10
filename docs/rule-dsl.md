@@ -317,6 +317,31 @@ query 的 `value` 是模板，常量也要写成普通文本（`"24"`、`"latest
 
 全部线路都失败时返回 `no_playable_line`，诊断里带每条线路的失败原因。
 
+## 解析接口（parse）
+
+有些上游从不给出可播地址，只给一个网页、一个带签名的内嵌播放器或一段密文。`lines.parse` 声明一个第三方解析接口，把这些地址换成直链：
+
+```json
+"lines": {
+  "from": "res.line_options[*]",
+  "fields": {"id": "id", "url": "url"},
+  "parse": {
+    "when": {"fn": "not", "args": [{"fn": "empty", "args": ["target"]}]},
+    "steps": [{"op": "request", "as": "parsed", "path": "/jx",
+               "query": [{"key": "url", "value": "{target}"}]}],
+    "address": "parsed.url",
+    "urlKind": "hls"
+  }
+}
+```
+
+- 线路地址先按 `exchange` 兑换，得到的结果绑定为 `target`，再交给 `parse.steps`。接口地址可以落在 `baseURL` 之外，写绝对地址即可，此时不参与签名。
+- `address` 是取直链的选择器，根变量是步骤绑定的变量名，可以逐层取到 `parsed.data.url` 这种嵌套结构。取不到、或取到的不是绝对 http(s) 地址，该线路按失败处理，引擎继续走下一条线路。
+- 省略 `when` 时引擎按地址自身判断：地址带 `.m3u8`、`.mp4`、`.m3u` 等媒体后缀就跳过解析，其余一律送出去。写了 `when` 就以条件为准，它同样能读到 `target`，但读不到 `parse.steps` 绑定的变量（条件先于步骤执行）。
+- `urlKind` 声明接口返回的类型，省略时按地址推断，推断不出按 `mp4` 处理。
+- 接口请求与规则里其他请求共用签名、会话、超时、重试与错误分类；接口返回 4xx/5xx 时该线路失败，诊断里带 `parse` 步骤的错误。
+- 接口返回的播放器头（Referer、User-Agent）当前不传给系统播放器，需要这类头的源仍要直链。
+
 ## 内建变量
 
 | 块 | 变量 |
@@ -326,6 +351,7 @@ query 的 `value` 是模板，常量也要写成普通文本（`"24"`、`"latest
 | `detail` | `id` |
 | `episodes` | `id` |
 | `resolve` | `id`、`payload`、`media`、`lineId` |
+| `resolve.lines.parse` | `id`、`payload`、`media`、`lineId`，以及 `target`（该线路兑换后的地址） |
 | `comments` | `id`、`payload` |
 | `manifest` | `id`、`payload` |
 | `segments` | `id`、`payload`，以及 `manifest` 绑定的 `source` |

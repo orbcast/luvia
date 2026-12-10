@@ -253,6 +253,47 @@ func TestValidateChecksTheWindowBlocks(t *testing.T) {
 	})
 }
 
+func TestValidateChecksParseBlock(t *testing.T) {
+	resolve := func(parse string) string {
+		return `{"schemaVersion": 1, "id": "sample", "name": "Sample", "baseURL": "https://sample.test",
+			"resolve": {"steps": [{"op": "request", "as": "res", "path": "/play/{payload}"}],
+				"lines": {"from": "res.lines[*]", "fields": {"id": "id", "url": "url"}, ` + parse + `}}}`
+	}
+	cases := map[string]struct {
+		parse string
+		ok    bool
+	}{
+		"target is what the service is asked": {`"parse": {"steps": [{"op": "request", "as": "parsed",
+			"path": "/jx", "query": [{"key": "url", "value": "{target}"}]}], "address": "parsed.url"}`, true},
+		"a condition on the address": {`"parse": {"when": {"template": "{target}"},
+			"steps": [{"op": "request", "as": "parsed", "path": "/jx"}], "address": "parsed.url"}`, true},
+		"a declared url kind": {`"parse": {"steps": [{"op": "request", "as": "parsed", "path": "/jx"}],
+			"address": "parsed.url", "urlKind": "hls"}`, true},
+		"no steps":   {`"parse": {"address": "parsed.url"}`, false},
+		"no address": {`"parse": {"steps": [{"op": "request", "as": "parsed", "path": "/jx"}]}`, false},
+		"address off an unknown variable": {`"parse": {"steps": [{"op": "request", "as": "parsed",
+			"path": "/jx"}], "address": "other.url"}`, false},
+		"address reading an item": {`"parse": {"steps": [{"op": "request", "as": "parsed",
+			"path": "/jx"}], "address": "0.url"}`, false},
+		"condition naming what the steps bind": {`"parse": {"when": {"template": "{parsed.url}"},
+			"steps": [{"op": "request", "as": "parsed", "path": "/jx"}], "address": "parsed.url"}`, false},
+		"a step naming an unknown variable": {`"parse": {"steps": [{"op": "request", "as": "parsed",
+			"path": "/jx", "query": [{"key": "u", "value": "{bogus}"}]}], "address": "parsed.url"}`, false},
+	}
+	for name, testCase := range cases {
+		parsed, err := Decode([]byte(resolve(testCase.parse)))
+		if err == nil {
+			err = parsed.Validate()
+		}
+		if testCase.ok && err != nil {
+			t.Fatalf("%s: want it to load, got %v", name, err)
+		}
+		if !testCase.ok && err == nil {
+			t.Fatalf("%s: want it rejected", name)
+		}
+	}
+}
+
 func TestValidateChecksRetryWhen(t *testing.T) {
 	home := `"home": {"steps": [{"op": "request", "as": "res", "path": "/v1/home"}],
 		"output": {"from": "res.sections[*]", "fields": {"id": "id", "title": "title"},

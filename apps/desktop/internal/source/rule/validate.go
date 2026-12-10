@@ -665,7 +665,7 @@ func validateResolve(block *ResolveBlock) error {
 		return fmt.Errorf("resolve.lines.preferUrlKind: %q is not mp4 or hls", kind)
 	}
 	if lines.Exchange == nil {
-		return nil
+		return validateParse(lines.Parse, declared)
 	}
 	exchange := lines.Exchange
 	if err := validateValue("resolve.lines.exchange.ticket", exchange.Ticket, nil); err != nil {
@@ -681,6 +681,54 @@ func validateResolve(block *ResolveBlock) error {
 	}
 	if !exchange.URLKind.IsZero() {
 		if err := validateValue("resolve.lines.exchange.urlKind", exchange.URLKind, nil); err != nil {
+			return err
+		}
+	}
+	return validateParse(lines.Parse, declared)
+}
+
+// validateParse checks the parse interface block. Its steps see the variables
+// the resolve steps bound plus `target`, the address the upstream handed out,
+// which is what the service is asked to settle.
+func validateParse(block *Parse, declared map[string]bool) error {
+	if block == nil {
+		return nil
+	}
+	if len(block.Steps) == 0 {
+		return fmt.Errorf("resolve.lines.parse: steps must not be empty")
+	}
+	scope := copySet(declared)
+	scope["target"] = true
+	// The condition runs before the steps, so it may not name what they bind.
+	if !block.When.IsZero() {
+		if err := validateValue("resolve.lines.parse.when", block.When, copySet(scope)); err != nil {
+			return err
+		}
+	}
+	for index := range block.Steps {
+		step := block.Steps[index]
+		if err := validateStep("resolve.lines.parse", index, step, scope); err != nil {
+			return err
+		}
+		scope[step.As] = true
+	}
+	if block.Address == "" {
+		return fmt.Errorf("resolve.lines.parse: address is required")
+	}
+	address, err := ParseSelector(block.Address)
+	if err != nil {
+		return fmt.Errorf("resolve.lines.parse.address: %w", err)
+	}
+	if address.ReadsItem() {
+		return fmt.Errorf("resolve.lines.parse.address: %q must name a variable, not an item", block.Address)
+	}
+	if !scope[address.Root()] {
+		return fmt.Errorf("resolve.lines.parse.address: unknown variable %q", address.Root())
+	}
+	if !block.URLKind.IsZero() {
+		// A kind is usually the bare word hls or mp4, which reads as a
+		// selector, so the name is not checked against the variables.
+		if err := validateValue("resolve.lines.parse.urlKind", block.URLKind, nil); err != nil {
 			return err
 		}
 	}

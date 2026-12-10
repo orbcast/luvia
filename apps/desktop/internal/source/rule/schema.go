@@ -150,6 +150,34 @@ type Lines struct {
 	// the parts the engine reads through, so a block need not know whether
 	// the upstream paginates its episodes.
 	List *ListSpec `json:"list,omitempty"`
+	// Parse names the outside service that turns a line's page address into a
+	// direct one, for the sites that hand out an embed player instead of a
+	// stream. It is optional: a rule whose lines are already playable leaves it
+	// out, and a line the service cannot settle keeps the address the upstream
+	// gave.
+	Parse *Parse `json:"parse,omitempty"`
+}
+
+// Parse is the parse interface (jx) phase: a third party exchanges an address
+// that names a page, a signed embed or a ciphered string for a playable one.
+//
+// The engine runs the steps with the line's address bound as `target`, then
+// reads the address out of the answer, so a service that answers `{"url": ...}`
+// and one that answers `{"data": {"url": ...}}` differ only in the selector.
+type Parse struct {
+	// When decides whether the line needs the service at all. Without it the
+	// engine asks only when the line's address carries no media extension, so a
+	// line that already points at an .m3u8 or an .mp4 is never sent out.
+	When Value `json:"when,omitempty"`
+	// Steps runs against the service. Its requests are built exactly like a
+	// block's, and its last bound variable is what `address` reads.
+	Steps []Step `json:"steps"`
+	// Address is the selector for the direct address, rooted at the variable of
+	// the last step that bound one.
+	Address string `json:"address"`
+	// URLKind names the kind of the address the service returns. Without it the
+	// kind is read off the address itself.
+	URLKind Value `json:"urlKind,omitempty"`
 }
 
 // ListSpec names the array a flattened answer keeps its parts in.
