@@ -1331,6 +1331,10 @@ func (p *Page) noticeText(m locales.Messages) string {
 		return m.EpisodeUnavailable()
 	case noticeUnsupported:
 		return m.VideoUnsupported()
+	case noticeAccessKey:
+		return m.AccessKeyNeeded()
+	case noticeUnreachable:
+		return m.SourceUnreachable()
 	case noticeFailed:
 		return m.PlaybackFailed()
 	case noticeNoFrame:

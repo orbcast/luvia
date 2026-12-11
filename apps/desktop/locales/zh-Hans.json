@@ -177,6 +177,7 @@
   "durationLabel": "时长",
   "episodeUnavailable": "本集暂无可用播放地址。",
   "videoUnsupported": "当前系统缺少视频播放组件。",
+  "sourceUnreachable": "数据源暂时无法连接，请检查网络后重试。",
   "playbackFailed": "播放失败",
   "buffering": "缓冲中…",
   "preparing": "正在准备播放…",

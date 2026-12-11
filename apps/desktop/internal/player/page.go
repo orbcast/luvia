@@ -27,12 +27,19 @@ import (
 
 const requestTimeout = 30 * time.Second
 
-// frameTimeout bounds how long an opened stream may hold the stage without a
-// picture, and how long a picture that came may stand still before it is taken
-// for the same stall. An engine that never delivers its first frame, or that
-// stops delivering them, reports no error of its own, so the stage is the one
-// that has to say so, rather than wait for good.
-const frameTimeout = 10 * time.Second
+// firstFrameTimeout bounds how long an opened stream may hold the stage without
+// a picture. An engine that never delivers its first frame reports no error of
+// its own, so the stage is the one that has to give up on the line and let the
+// next one try; the wait is short because nothing is playing yet and the viewer
+// is looking at a black stage. It also bounds an open that never returns, which
+// is the same wait with no player to look at.
+const firstFrameTimeout = 7 * time.Second
+
+// stallTimeout bounds how long a picture that came may stand still before it is
+// taken for the same stall. It is the longer of the two waits: a stream that
+// already drew is given the time a mid-film buffer needs, because giving up on
+// it costs the viewer their place.
+const stallTimeout = 10 * time.Second
 
 var (
 	errNoSource = errors.New("no source rule is configured")
@@ -47,9 +54,35 @@ const (
 	noticeNone notice = iota
 	noticeUnavailable
 	noticeUnsupported
+	noticeAccessKey
+	noticeUnreachable
 	noticeFailed
 	noticeNoFrame
 )
+
+// noticeFor names the notice a failure earns from the kind the source gave it,
+// so the stage says what the reader can do instead of quoting upstream. A
+// failure with no kind keeps the engine's own words: it comes from a rule that
+// describes its requests wrongly, and that diagnostic is the useful part.
+func noticeFor(err error) notice {
+	kind, ok := source.KindOf(err)
+	if !ok {
+		return noticeNone
+	}
+	switch kind {
+	case source.ErrMissingCredential, source.ErrUnauthorized:
+		// A key the machine has no value for and one the upstream refused are
+		// the same fix from here: the reader adds or renews the key.
+		return noticeAccessKey
+	case source.ErrNetwork, source.ErrTimeout, source.ErrRateLimited:
+		return noticeUnreachable
+	case source.ErrNoPlayableLine:
+		return noticeUnavailable
+	case source.ErrUnsupported:
+		return noticeUnsupported
+	}
+	return noticeNone
+}
 
 // commentWhy says why the layer over the picture carries what it carries.
 type commentWhy int
@@ -348,7 +381,7 @@ func (p *Page) resolve() {
 				line = ""
 			}
 		}
-		if err == nil && (len(passed) > 0 || !mediaOffers(ctx, playback.URL)) {
+		if err == nil && (len(passed) > 0 || !mediaOffers(ctx, probeTarget{url: playback.URL, headers: playback.Headers})) {
 			// Some lines answer with a poster image or an empty address while
 			// claiming mp4, and one may have just opened without a picture. Their
 			// URLs often look plain, so the next line that answers with media
@@ -365,7 +398,7 @@ func (p *Page) resolve() {
 			}
 			p.loading = false
 			if err != nil {
-				p.err = err
+				p.err, p.notice = err, noticeFor(err)
 				p.releasePlayer()
 				p.invalidate()
 				return
@@ -394,7 +427,7 @@ func (p *Page) resolve() {
 			// would never be drawn at all. The address it opens is worked out
 			// here, so the goroutine is handed a string instead of reaching into
 			// the page for the cache and the opener.
-			url := p.streamURL(playback.URL)
+			url := p.streamURL(playback.URL, playback.Headers)
 			open, run := p.deps.OpenVideo, p.deps.Run
 			go func() {
 				system, err := openStream(url, open)
@@ -435,7 +468,7 @@ func (p *Page) warmNext(current source.Episode, line string, gen uint64) {
 			if gen != p.gen {
 				return
 			}
-			cache.Prefetch(playback.URL)
+			cache.PrefetchWithHeaders(playback.URL, playback.Headers)
 		})
 	}()
 }
@@ -854,14 +887,18 @@ func openStream(url string, open func(string) (*ui.VideoPlayer, error)) (*ui.Vid
 }
 
 // streamURL is the address the engine is asked for: the source's own, routed
-// through the cache when one is set. It is worked out on the main thread, so the
-// goroutine that opens the stream carries no reference to the page with it.
-func (p *Page) streamURL(url string) string {
+// through the cache when one is set, together with the headers the address has
+// to be fetched with. A signed CDN rejects the cache's own request as readily as
+// the player's, so the cache is handed them once, when the address is
+// registered; the HLS references it rewrites inherit them from there. It is
+// worked out on the main thread, so the goroutine that opens the stream carries
+// no reference to the page with it.
+func (p *Page) streamURL(url string, headers map[string]string) string {
 	if url == "" {
 		return ""
 	}
 	if p.deps.Cache != nil {
-		url = p.deps.Cache.ProxyURL(url)
+		url = p.deps.Cache.ProxyURLWithHeaders(url, headers)
 	}
 	return url
 }
@@ -938,7 +975,7 @@ func (p *Page) watchEngine() {
 		if !p.stalled() {
 			return
 		}
-	} else if p.buffered.IsZero() || time.Since(p.buffered) < frameTimeout {
+	} else if p.buffered.IsZero() || time.Since(p.buffered) < firstFrameTimeout {
 		return
 	}
 	// A line that opened without a picture, or that stopped giving them, gives
@@ -975,7 +1012,7 @@ func (p *Page) standing() bool {
 // stalled reports whether the playhead of a stream that drew has stood still for
 // longer than a wait may take, which the engine will not say by itself.
 func (p *Page) stalled() bool {
-	return p.standing() && time.Since(p.stallAt) >= frameTimeout
+	return p.standing() && time.Since(p.stallAt) >= stallTimeout
 }
 
 // RetryOtherLine gives up on the line the episode opened and moves it to the
@@ -1026,7 +1063,14 @@ func (p *Page) offersAnotherLine(passed []string, line string) bool {
 func (p *Page) reportFailure() {
 	p.releasePlayer()
 	if p.lastFailure != nil {
-		p.notice, p.err = noticeFailed, p.lastFailure
+		// An open that failed with a classified source error says what the
+		// reader can do about it; anything else is the engine's own failure,
+		// which the stage names rather than quotes.
+		if why := noticeFor(p.lastFailure); why != noticeNone {
+			p.notice, p.err = why, p.lastFailure
+		} else {
+			p.notice, p.err = noticeFailed, p.lastFailure
+		}
 	} else {
 		p.notice, p.err = noticeNoFrame, errNoFrame
 	}
@@ -1041,7 +1085,7 @@ func (p *Page) watchOpening() bool {
 	if p.player != nil || p.buffered.IsZero() {
 		return false
 	}
-	if time.Since(p.buffered) < frameTimeout {
+	if time.Since(p.buffered) < firstFrameTimeout {
 		return false
 	}
 	p.notice, p.err = noticeNoFrame, errNoFrame

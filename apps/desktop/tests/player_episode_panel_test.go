@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -83,11 +84,16 @@ func namedPage(t *testing.T, titles []string, numbers []int, dir string) (*playe
 type panelLineSource struct {
 	*commentingSource
 	picked *string
+	// mu guards picked: the page races its lines, so more than one resolve can
+	// be running at once and each of them records the line it was asked for.
+	mu sync.Mutex
 }
 
 func (s *panelLineSource) Resolve(_ context.Context, episode source.Episode, lineID string) (source.Playback, error) {
 	if s.picked != nil {
+		s.mu.Lock()
 		*s.picked = lineID
+		s.mu.Unlock()
 	}
 	line := source.Line{ID: lineID, Label: "Line " + lineID}
 	return source.Playback{

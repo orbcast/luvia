@@ -853,7 +853,7 @@ func (p *Page) errorView(c *ui.Context, t *ui.Theme, m locales.Messages, err err
 		// A signed source fails this way for one fixable reason: the machine
 		// has no value for the variable the rule names. Saying so here saves
 		// a reader from reading a signature error that looks like a bug.
-		if kind, ok := source.KindOf(err); ok && kind == source.ErrUnauthorized {
+		if kind, ok := source.KindOf(err); ok && (kind == source.ErrUnauthorized || kind == source.ErrMissingCredential) {
 			ui.Text(c, m.AccessKeyNeeded()).FontSize(12).TextColor(t.TextMuted)
 		}
 		ui.Row(c).Children(func() {

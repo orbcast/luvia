@@ -2006,6 +2006,16 @@ func (msgs Messages) VideoUnsupported() string {
 	return Catalog.Format(msgs.locale, "videoUnsupported", nil)
 }
 
+// SourceUnreachable says "The source could not be reached. Check the network and try again."
+// in the language the app shows.
+func SourceUnreachable() string { return In(i18n.Locale()).SourceUnreachable() }
+
+// SourceUnreachable says "The source could not be reached. Check the network and try again."
+// in the language of msgs.
+func (msgs Messages) SourceUnreachable() string {
+	return Catalog.Format(msgs.locale, "sourceUnreachable", nil)
+}
+
 // PlaybackFailed says "Playback failed"
 // in the language the app shows.
 func PlaybackFailed() string { return In(i18n.Locale()).PlaybackFailed() }

@@ -420,6 +420,7 @@
   "durationLabel": "Duration",
   "episodeUnavailable": "This episode has no playable address.",
   "videoUnsupported": "This system cannot play video here.",
+  "sourceUnreachable": "The source could not be reached. Check the network and try again.",
   "playbackFailed": "Playback failed",
   "buffering": "Buffering…",
   "preparing": "Preparing playback…",
