@@ -100,7 +100,18 @@ apps/luvia-rules/
 
 `{fn: "anonId"}` 是新增的零参函数：首次求值生成 `web_<uuid4>`，同一个引擎实例内保持不变，并发调用拿到同一个值，所以重领会话时上游看到的还是同一个 `anonymous_id`。决定与代价见 [ADR 0020](adr/0020-upstream-session-for-playback.md)。
 
-`request` 对象（步骤里的与线路兑换里的都算）可以声明 `response`，说明这次响应的形态：缺省与 `"json"` 都按 JSON 解析 body；`"routerData"` 用于服务端渲染的页面——页面把同一份数据塞在脚本的 `_ROUTER_DATA = {...}` 赋值里下发，引擎按这个字面量定位，要求其后（允许空白）确实是 `=` 再跟 `{`，否则跳过——页面别处提到这个名字、或者只是读一下全局，都不能被当成载荷；从那个 `{` 起逐字节配平（跳过字符串字面量与转义，标题里的花括号不会提前结束对象），配平出的对象还要通过 JSON 校验才采用，否则继续找下一次出现。这样同一个源既能读 JSON 接口，也能读分类页，六个操作不必因为响应形态不同拆成两个源；决定与代价见 [ADR 0014](adr/0014-html-pages-as-rule-sources.md)。取值只有 `""`、`"json"`、`"routerData"` 三种，写错时加载规则即报 `unsupported response`。
+`request` 对象（步骤里的与线路兑换里的都算）可以声明 `response`，说明这次响应的形态：缺省与 `"json"` 都按 JSON 解析 body；`"routerData"` 用于服务端渲染的页面——页面把同一份数据塞在脚本的 `_ROUTER_DATA = {...}` 赋值里下发，引擎按这个字面量定位，要求其后（允许空白）确实是 `=` 再跟 `{`，否则跳过——页面别处提到这个名字、或者只是读一下全局，都不能被当成载荷；从那个 `{` 起逐字节配平（跳过字符串字面量与转义，标题里的花括号不会提前结束对象），配平出的对象还要通过 JSON 校验才采用，否则继续找下一次出现。这样同一个源既能读 JSON 接口，也能读分类页，六个操作不必因为响应形态不同拆成两个源；决定与代价见 [ADR 0014](adr/0014-html-pages-as-rule-sources.md)。取值有 `""`、`"json"`、`"routerData"`、`"raw"`、`"extract"` 五种，写错时加载规则即报 `unsupported response`。
+
+`"raw"` 表示 body 原样当文本交给后续步骤与选择器，引擎不尝试解析：源把播放配置塞在普通脚本变量里、又不是 `_ROUTER_DATA` 这种可定位的赋值时，用 `raw` 拿到整页，再用 `regex` 函数从文本里捕获需要的片段。
+
+`"extract"` 直接用一条正则从响应里取出载荷，再按 JSON 解析取出的片段；它必须与 `extract` 字段成对出现：
+
+```json
+{"op": "request", "as": "res", "path": "/detail/{id}",
+ "response": "extract", "extract": "player_aaaa\\s*=\\s*(\\{.*\\})"}
+```
+
+`extract` 是 Go 正则，必须至少含一个捕获组，引擎取第 1 组；找不到匹配或取出的片段不是 JSON，按 `invalid_response` 失败。只在 `response` 为 `extract` 时允许写 `extract`，写在别的响应形态上加载规则即报错。
 
 ## 步骤（steps）
 
@@ -192,6 +203,14 @@ query 的 `value` 是模板，常量也要写成普通文本（`"24"`、`"latest
 | `first` / `last` | 1 | 取数组首尾 |
 | `empty` | 1 | 值缺失、空数组、空字符串为真，其余为假 |
 | `not` | 1 | 布尔取反，参数取不到时不解析 |
+| `regex` | 2–3 | 用第 2 个参数（正则文本）匹配第 1 个参数，返回第 3 个参数指定的捕获组（缺省 1）；不匹配、组号越界、该组未参与匹配都不解析 |
+| `replace` | 3 | 把第 1 个参数里所有第 2 个参数替换成第 3 个参数 |
+| `base64Decode` | 1 | 解 base64，兼容标准与 URL-safe 字母表、有无 `=` 补齐 |
+| `base64Encode` | 1 | 编 base64（标准字母表） |
+| `urlDecode` | 1 | 解百分号编码，`%` 后不是合法转义时不解析 |
+| `urlEncode` | 1 | 百分号编码（query 风格，空格编成 `+`） |
+
+`regex`、`replace`、`base64*`、`url*` 是纯文本变换，参数取不到就不解析；它们让规则能读 `raw` 拿到的页面、解开上游放进 query 的编码参数，不需要为每个站点写一个专用函数。正则文本本身是常量，写成裸字符串会被当成选择器解析，因此要包成 `{"literal": "..."}`：`{"fn": "regex", "args": ["html", {"literal": "src=\"([^\"]+)\""}]}`。
 
 `kind` 的识别词：movie / film / documentary / doc → `movie`；anime / animation / donghua / cartoon → `anime`；variety / sports / reality / show → `variety`；series / tv / drama / short_drama / shortdrama → `series`。上游的细分标签保留在 `Tags` 里。
 
@@ -315,6 +334,30 @@ query 的 `value` 是模板，常量也要写成普通文本（`"24"`、`"latest
 - 尝试顺序：指定线路 ID → 声明 `default` 的线路 → 声明顺序，最多 `maxAttempts` 条。`preferUrlKind` 非空时优先返回该类型的线路，若都没有则回退首个可用线路。
 - `expiresIn` 以秒为单位输出到 `Playback.ExpiresIn`，由调用方决定何时重新解析；引擎不缓存直链，也不自动续期。
 
+### 播放请求头（playbackHeaders）
+
+引擎把 `http.headers` 里与浏览器访问媒体地址相关的头（`User-Agent`、`Referer`、`Origin`、`Accept-Language`）连同 `Playback.Headers` 一起返回，播放器探测线路、缓存代理拉取分片时都用这组头，所以带防盗链的直链不需要额外声明。API 专用头（`Accept: application/json`、各类 `x-*` 客户端版本头）不外泄给媒体地址。
+
+`Playback.Headers` 还带会话 Cookie，但只在直链与 `baseURL` 同域时带上：CDN 分片域通常不认目录站的会话，把 Cookie 送过去只是泄露。
+
+线路需要与规则默认头不同的值时，在 `lines.playbackHeaders` 里声明，它按线路渲染并覆盖同名默认头：
+
+```json
+"lines": {
+  "from": "res.line_options[*]",
+  "fields": {"id": "id", "label": "label", "url": "url"},
+  "playbackHeaders": [
+    {"name": "Referer", "value": "{item.referer}"},
+    {"name": "User-Agent", "value": "{item.ua}"},
+    {"name": "X-Line-Index", "value": "{index}"}
+  ]
+}
+```
+
+模板可以读该线路的字段（根变量 `item`）、它在 `from` 结果里的位置 `index`（从 1 开始）以及 `ticket`。渲染失败或取到空值时该头不发送，不会把字面模板发给上游。`User-Agent` 最终仍为空时补一个主流浏览器 UA。
+
+播放器把这组头交给本地缓存代理，重写后的子清单、分片与 `#EXT-X-KEY` 的 `URI` 都继承同一组头；某个引用如果已经由源自己声明过头（例如源直接给出分片地址），保留源给的那份。重定向跟随会保留这组头，但 Cookie 只跟随同域跳转。
+
 全部线路都失败时返回 `no_playable_line`，诊断里带每条线路的失败原因。
 
 ## 解析接口（parse）
@@ -340,7 +383,7 @@ query 的 `value` 是模板，常量也要写成普通文本（`"24"`、`"latest
 - 省略 `when` 时引擎按地址自身判断：地址带 `.m3u8`、`.mp4`、`.m3u` 等媒体后缀就跳过解析，其余一律送出去。写了 `when` 就以条件为准，它同样能读到 `target`，但读不到 `parse.steps` 绑定的变量（条件先于步骤执行）。
 - `urlKind` 声明接口返回的类型，省略时按地址推断，推断不出按 `mp4` 处理。
 - 接口请求与规则里其他请求共用签名、会话、超时、重试与错误分类；接口返回 4xx/5xx 时该线路失败，诊断里带 `parse` 步骤的错误。
-- 接口返回的播放器头（Referer、User-Agent）当前不传给系统播放器，需要这类头的源仍要直链。
+- 接口返回的播放器头（Referer、User-Agent）不会自动变成播放请求头：需要这类头的源仍要直链，或在 `playbackHeaders` 里显式声明。
 
 ## 内建变量
 
@@ -351,6 +394,7 @@ query 的 `value` 是模板，常量也要写成普通文本（`"24"`、`"latest
 | `detail` | `id` |
 | `episodes` | `id` |
 | `resolve` | `id`、`payload`、`media`、`lineId` |
+| `resolve.lines.playbackHeaders` | `id`、`payload`、`media`、`lineId`，以及 `item`（该线路的字段）、`index`（线路在 `from` 结果里的位置，从 1 开始）、`ticket` |
 | `resolve.lines.parse` | `id`、`payload`、`media`、`lineId`，以及 `target`（该线路兑换后的地址） |
 | `comments` | `id`、`payload` |
 | `manifest` | `id`、`payload` |
@@ -373,6 +417,8 @@ query 的 `value` 是模板，常量也要写成普通文本（`"24"`、`"latest
 
 声明 `"response": "routerData"` 的请求，若整页都找不到能配平成合法 JSON 的 `_ROUTER_DATA` 对象，按 `invalid_response` 失败，诊断写 "response carries no router data"；对象抽出来了但内容不是规则以为的结构，错误会出现在后续选择器上（`from` 的候选全空、字段取不到），不在抽取这一步拦下。`when` 为假而跳过的步骤不会产生请求，也就没有错误可报。
 
+`"response": "extract"` 的正则没有匹配时按 `invalid_response` 失败，诊断写 `response did not match "<pattern>"`；取出的片段不是 JSON 时诊断写 "response is not JSON"。
+
 错误带分类码、源 ID、出错的块与步骤，上游文案只进诊断字段，界面按分类码取本地化文案：
 
 | 分类 | 含义 |
@@ -381,6 +427,7 @@ query 的 `value` 是模板，常量也要写成普通文本（`"24"`、`"latest
 | `timeout` | 超过单次或整体时限 |
 | `canceled` | 调用方取消 |
 | `unauthorized` | 401 / 403，通常是密钥或签名过期，也可能是上游拒绝发放匿名会话 |
+| `missing_credential` | 规则点名的密钥在本机没有值，请求根本没有发出；补救在本地，界面提示去设置里填写密钥 |
 | `not_found` | 404，或请求的线路不存在 |
 | `rate_limited` | 429 |
 | `invalid_response` | 状态码异常、非 JSON、响应过大 |

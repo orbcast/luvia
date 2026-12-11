@@ -76,6 +76,58 @@ func TestCallFunctionTable(t *testing.T) {
 	}
 }
 
+func TestDecodingPrimitives(t *testing.T) {
+	all := func(values ...any) ([]any, []bool) {
+		found := make([]bool, len(values))
+		for index := range found {
+			found[index] = true
+		}
+		return values, found
+	}
+	cases := []struct {
+		name  string
+		args  []any
+		found []bool
+		want  any
+		ok    bool
+	}{
+		{"regex", []any{`<iframe src="https://cdn.test/ep.m3u8"></iframe>`, `src="([^"]+)"`}, []bool{true, true}, "https://cdn.test/ep.m3u8", true},
+		// A group that did not take part in the match reads as a failure, so a
+		// rule that writes an optional group does not turn a missing value into
+		// an empty string.
+		{"regex", []any{"no match here", `(missing)`}, []bool{true, true}, nil, false},
+		{"regex", []any{"a-1-b-2", `(\d+)-b-(\d+)`, json.Number("2")}, []bool{true, true, true}, "2", true},
+		{"regex", []any{"a-1-b-2", `(\d+)-b-(\d+)`, json.Number("3")}, []bool{true, true, true}, nil, false},
+		{"regex", []any{"a", `([unclosed`}, []bool{true, true}, nil, false},
+		{"regex", []any{"a"}, []bool{true}, nil, false},
+		{"replace", []any{"ep_1.mp4", "_", "-"}, []bool{true, true, true}, "ep-1.mp4", true},
+		{"replace", []any{"ep.mp4"}, []bool{true}, nil, false},
+		{"base64Decode", []any{"aHR0cHM6Ly9jZG4udGVzdC9lcC5tM3U4"}, []bool{true}, "https://cdn.test/ep.m3u8", true},
+		// A URL-safe alphabet arrives in query strings, often without padding.
+		{"base64Decode", []any{"aHR0cHM6Ly9jZG4udGVzdC9hP2I9Yz5k"}, []bool{true}, "https://cdn.test/a?b=c>d", true},
+		{"base64Decode", []any{"not base64!"}, []bool{true}, nil, false},
+		{"base64Decode", []any{"aHR0cHM6Ly9jZG4udGVzdC9lcC5tM3U4"}, []bool{false}, nil, false},
+		{"base64Encode", []any{"https://cdn.test/ep.m3u8"}, []bool{true}, "aHR0cHM6Ly9jZG4udGVzdC9lcC5tM3U4", true},
+		{"urlDecode", []any{"a%20b%2Fc"}, []bool{true}, "a b/c", true},
+		{"urlDecode", []any{"%zz"}, []bool{true}, nil, false},
+		{"urlEncode", []any{"a b/c"}, []bool{true}, "a+b%2Fc", true},
+		{"urlEncode", []any{"x"}, []bool{false}, nil, false},
+	}
+	for _, testCase := range cases {
+		args, found := testCase.args, testCase.found
+		if args == nil {
+			args, found = all()
+		}
+		got, ok := callFunction(testCase.name, args, found, nil)
+		if ok != testCase.ok {
+			t.Fatalf("%s%v: ok = %v, want %v", testCase.name, testCase.args, ok, testCase.ok)
+		}
+		if ok && stringOf(got) != stringOf(testCase.want) {
+			t.Fatalf("%s%v: got %#v, want %#v", testCase.name, testCase.args, got, testCase.want)
+		}
+	}
+}
+
 func stringOf(value any) string {
 	switch item := value.(type) {
 	case []string:

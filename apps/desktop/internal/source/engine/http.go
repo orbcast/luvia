@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -49,7 +50,7 @@ func (s *sourceImpl) fetch(ctx context.Context, site callSite, req rule.Request,
 	if len(bytes.TrimSpace(body)) == 0 {
 		return nil, nil
 	}
-	return decodeResponse(site, body, req.Response, s.fail)
+	return decodeResponse(site, body, req.Response, req.Extract, s.fail)
 }
 
 // fetchBody performs one request described by the rule and hands back the body
@@ -205,14 +206,30 @@ type wireResponse struct {
 // decodeResponse reads the answer in the shape the request declared. A page
 // that renders its payload into a script assignment is read the same way as a
 // JSON endpoint, so one rule can browse a category page and search an API.
-func decodeResponse(site callSite, body []byte, response string, fail func(callSite, source.ErrorKind, string, error) *source.Error) (any, error) {
+func decodeResponse(site callSite, body []byte, response, extract string, fail func(callSite, source.ErrorKind, string, error) *source.Error) (any, error) {
 	payload := body
-	if response == rule.ResponseRouterData {
+	switch response {
+	case rule.ResponseRouterData:
 		extracted, ok := routerData(body)
 		if !ok {
 			return nil, fail(site, source.ErrInvalidResponse, "response carries no router data", nil)
 		}
 		payload = extracted
+	case rule.ResponseExtract:
+		// A page that assigns its payload to a name of its own is read with
+		// the pattern the rule wrote, and the captured group is the document.
+		// The pattern is validated when the rule loads, so a failure here is
+		// an answer that did not match rather than a broken rule.
+		extracted, ok := extractGroup(body, extract)
+		if !ok {
+			return nil, fail(site, source.ErrInvalidResponse,
+				fmt.Sprintf("response did not match %q", extract), nil)
+		}
+		payload = extracted
+	case rule.ResponseRaw:
+		// A document a rule reads with `regex` stays text: decoding it as
+		// JSON would reject every page that is not one.
+		return string(body), nil
 	}
 	dec := json.NewDecoder(bytes.NewReader(payload))
 	dec.UseNumber()
@@ -221,6 +238,22 @@ func decodeResponse(site callSite, body []byte, response string, fail func(callS
 		return nil, fail(site, source.ErrInvalidResponse, "response is not JSON", err)
 	}
 	return decoded, nil
+}
+
+// extractGroup returns the first capture of pattern in body. The pattern is
+// compiled per answer because rules are loaded once and a compiled table would
+// have to be invalidated with them; an answer is decoded once, so the cost is
+// the same as reading it.
+func extractGroup(body []byte, pattern string) ([]byte, bool) {
+	compiled, err := regexp.Compile(pattern)
+	if err != nil {
+		return nil, false
+	}
+	found := compiled.FindSubmatch(body)
+	if len(found) < 2 {
+		return nil, false
+	}
+	return found[1], true
 }
 
 // routerData pulls the JSON object out of a `_ROUTER_DATA = {...}` assignment.
@@ -343,7 +376,7 @@ func (s *sourceImpl) signHeaders(site callSite, method, pathWithQuery string) (m
 		// Signing with the unexpanded placeholder would reach upstream as a
 		// plain signature failure and hide the real cause, so the shipped rule
 		// (whose secret lives in ${env:KANJU_SECRET}) stops here instead.
-		return nil, s.fail(site, source.ErrUnauthorized,
+		return nil, s.fail(site, source.ErrMissingCredential,
 			fmt.Sprintf("sign.secret %q is not set in the environment", sign.Secret), nil)
 	}
 	mac := hmac.New(sha256.New, []byte(secret))

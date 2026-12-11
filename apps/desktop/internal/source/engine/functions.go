@@ -1,9 +1,11 @@
 package engine
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -299,9 +301,103 @@ func callFunction(name string, args []any, found []bool, keys []string) (any, bo
 			return nil, false
 		}
 		return !toBool(args[0]), true
+	case "regex":
+		// A page that keeps its playback address in a script assignment is
+		// read by capturing the address out of the document. The group is the
+		// second argument so the common case — the first capture — needs no
+		// third: a rule that writes `regex` reads the payload it named.
+		value, ok := stringArgs(args, found, 0)
+		if !ok {
+			return nil, false
+		}
+		pattern, ok := stringArgs(args, found, 1)
+		if !ok || pattern == "" {
+			return nil, false
+		}
+		group := 1
+		if len(args) > 2 && found[2] {
+			index, ok := toInt(args[2])
+			if !ok {
+				return nil, false
+			}
+			group, _ = index.(int)
+		}
+		return regexGroup(value, pattern, group)
+	case "replace":
+		value, ok := stringArgs(args, found, 0)
+		if !ok {
+			return nil, false
+		}
+		old, ok := stringArgs(args, found, 1)
+		if !ok {
+			return nil, false
+		}
+		fresh, ok := stringArgs(args, found, 2)
+		if !ok {
+			return nil, false
+		}
+		return strings.ReplaceAll(value, old, fresh), true
+	case "base64Decode":
+		value, ok := stringArgs(args, found, 0)
+		if !ok {
+			return nil, false
+		}
+		return decodeBase64(value)
+	case "base64Encode":
+		value, ok := stringArgs(args, found, 0)
+		if !ok {
+			return nil, false
+		}
+		return base64.StdEncoding.EncodeToString([]byte(value)), true
+	case "urlDecode":
+		value, ok := stringArgs(args, found, 0)
+		if !ok {
+			return nil, false
+		}
+		decoded, err := url.QueryUnescape(value)
+		if err != nil {
+			return nil, false
+		}
+		return decoded, true
+	case "urlEncode":
+		value, ok := stringArgs(args, found, 0)
+		if !ok {
+			return nil, false
+		}
+		return url.QueryEscape(value), true
 	default:
 		return nil, false
 	}
+}
+
+// regexGroup returns the capture group of pattern in text. A group that did
+// not participate in the match reads as a failure, so a rule that writes an
+// optional group does not turn a missing value into an empty string.
+func regexGroup(text, pattern string, group int) (any, bool) {
+	compiled, err := regexp.Compile(pattern)
+	if err != nil {
+		return nil, false
+	}
+	found := compiled.FindStringSubmatch(text)
+	if group < 0 || group >= len(found) {
+		return nil, false
+	}
+	return found[group], true
+}
+
+// decodeBase64 reads the alphabets a playback address is packed in. A URL-safe
+// alphabet with or without padding is what a query carries, so both are tried
+// before the standard one rejects them.
+func decodeBase64(text string) (any, bool) {
+	trimmed := strings.TrimSpace(text)
+	for _, encoding := range []*base64.Encoding{
+		base64.StdEncoding, base64.RawStdEncoding, base64.URLEncoding, base64.RawURLEncoding,
+	} {
+		if decoded, err := encoding.DecodeString(trimmed); err == nil {
+			return string(decoded), true
+		}
+	}
+	return nil, false
 }
 
 func stringArgs(args []any, found []bool, index int) (string, bool) {

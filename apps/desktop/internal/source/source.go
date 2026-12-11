@@ -175,10 +175,15 @@ type Line struct {
 // Playback is a resolved media address plus the lines the source reported, so
 // the caller can offer switching without resolving again from scratch.
 type Playback struct {
-	URL       string
-	URLKind   string
-	Line      Line
-	Lines     []Line
+	URL     string
+	URLKind string
+	Line    Line
+	Lines   []Line
+	// Headers are the request headers the address has to be fetched with: a
+	// signed CDN rejects a request that arrives without the Referer, Origin or
+	// User-Agent its own page would have sent. The source decides them, and the
+	// player and the cache only pass them on.
+	Headers   map[string]string
 	ExpiresIn time.Duration
 }
 

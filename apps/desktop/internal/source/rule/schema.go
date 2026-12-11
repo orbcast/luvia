@@ -156,6 +156,13 @@ type Lines struct {
 	// out, and a line the service cannot settle keeps the address the upstream
 	// gave.
 	Parse *Parse `json:"parse,omitempty"`
+	// PlaybackHeaders are the request headers the resolved address has to be
+	// fetched with, declared per line because a signed CDN checks the Referer
+	// of the page it was asked from rather than of the catalogue's API. They
+	// are rendered against the line being resolved, so `{item.*}` names that
+	// line's own fields, and they override the media headers the rule's
+	// `http.headers` contribute.
+	PlaybackHeaders []Header `json:"playbackHeaders,omitempty"`
 }
 
 // Parse is the parse interface (jx) phase: a third party exchanges an address
@@ -250,14 +257,25 @@ type Request struct {
 	// Response names the shape the answer arrives in. Empty and "json" read
 	// the body as JSON; "routerData" reads a page whose JSON sits in a
 	// `_ROUTER_DATA = {...}` assignment, which is how a server-rendered site
-	// ships the same payload it serves over its JSON endpoints.
+	// ships the same payload it serves over its JSON endpoints. "raw" hands
+	// the body back as text, for a document a rule reads with `regex`, and
+	// "extract" runs Extract over the body and reads the captured group as
+	// JSON, which is how a page that assigns its payload to a variable of its
+	// own (`player_aaaa = {...}`) is read.
 	Response string `json:"response,omitempty"`
+	// Extract is the pattern the "extract" response reads with. It must
+	// capture the payload in a group, and it is only meaningful beside
+	// `"response": "extract"`: a pattern that silently did nothing would make
+	// a rule look like it read a document it never touched.
+	Extract string `json:"extract,omitempty"`
 }
 
 // Response shapes a request may declare.
 const (
 	ResponseJSON       = "json"
 	ResponseRouterData = "routerData"
+	ResponseRaw        = "raw"
+	ResponseExtract    = "extract"
 )
 
 // Pair is one ordered query parameter. Values are templates so a constant

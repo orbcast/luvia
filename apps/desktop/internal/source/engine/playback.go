@@ -21,6 +21,9 @@ type lineOption struct {
 	ticket  string
 	def     bool
 	item    any
+	// index is the position of the line in the upstream's own array, counting
+	// from one, so a playback header can name it.
+	index int
 }
 
 func (s *sourceImpl) Resolve(ctx context.Context, episode source.Episode, lineID string) (source.Playback, error) {
@@ -84,6 +87,7 @@ func (s *sourceImpl) Resolve(ctx context.Context, episode source.Episode, lineID
 			URLKind:   urlKind,
 			Line:      chosen,
 			Lines:     lines,
+			Headers:   s.playbackHeaders(ctx, site, block.Lines, option, vars, address),
 			ExpiresIn: s.expires(block.Lines, vars),
 		}
 		if prefer == "" || urlKind == prefer {
@@ -116,6 +120,7 @@ func (s *sourceImpl) mapLines(lines rule.Lines, vars map[string]any) []lineOptio
 			lineURL: s.evalString(field(lines.Fields, "url"), sc),
 			ticket:  s.evalString(field(lines.Fields, "ticket"), sc),
 			item:    item,
+			index:   index + 1,
 		}
 		if value, ok := s.eval(field(lines.Fields, "default"), sc); ok {
 			option.def = toBool(value)

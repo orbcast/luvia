@@ -3,6 +3,7 @@ package rule
 import (
 	"fmt"
 	"net/url"
+	"regexp"
 	"strings"
 )
 
@@ -36,6 +37,15 @@ var KnownFunctions = map[string]functionSpec{
 	// roster with the roles the upstream named.
 	"each":   {minArgs: 2, maxArgs: 2},
 	"record": {minArgs: 1, maxArgs: 0},
+	// The decoding primitives: a page that hides its payload in a script
+	// assignment or a base64 query needs to be read out before it can be
+	// mapped, and each of these stays a pure text transform.
+	"regex":        {minArgs: 2, maxArgs: 3},
+	"replace":      {minArgs: 3, maxArgs: 3},
+	"base64Decode": {minArgs: 1, maxArgs: 1},
+	"base64Encode": {minArgs: 1, maxArgs: 1},
+	"urlDecode":    {minArgs: 1, maxArgs: 1},
+	"urlEncode":    {minArgs: 1, maxArgs: 1},
 }
 
 // FunctionKnown reports whether name is part of the function table.
@@ -437,7 +447,20 @@ func validateRequest(label string, req Request, vars map[string]bool) error {
 		return fmt.Errorf("%s: unsupported method %q", label, req.Method)
 	}
 	switch req.Response {
-	case "", ResponseJSON, ResponseRouterData:
+	case "", ResponseJSON, ResponseRouterData, ResponseRaw:
+		if req.Extract != "" {
+			return fmt.Errorf("%s: extract needs response \"extract\"", label)
+		}
+	case ResponseExtract:
+		if req.Extract == "" {
+			return fmt.Errorf("%s: extract pattern is required", label)
+		}
+		if _, err := regexp.Compile(req.Extract); err != nil {
+			return fmt.Errorf("%s: extract pattern is invalid: %w", label, err)
+		}
+		if pattern, err := regexp.Compile(req.Extract); err == nil && pattern.NumSubexp() == 0 {
+			return fmt.Errorf("%s: extract pattern must capture a group", label)
+		}
 	default:
 		return fmt.Errorf("%s: unsupported response %q", label, req.Response)
 	}
@@ -664,6 +687,9 @@ func validateResolve(block *ResolveBlock) error {
 	if kind := lines.PreferURLKind; kind != "" && kind != "mp4" && kind != "hls" {
 		return fmt.Errorf("resolve.lines.preferUrlKind: %q is not mp4 or hls", kind)
 	}
+	if err := validatePlaybackHeaders(lines.PlaybackHeaders, declared); err != nil {
+		return err
+	}
 	if lines.Exchange == nil {
 		return validateParse(lines.Parse, declared)
 	}
@@ -685,6 +711,33 @@ func validateResolve(block *ResolveBlock) error {
 		}
 	}
 	return validateParse(lines.Parse, declared)
+}
+
+// validatePlaybackHeaders checks the headers a resolved address is fetched
+// with. They are rendered once per line, so they may read the line itself
+// through `item`, `index` and `ticket` on top of the variables the resolve
+// steps bound.
+func validatePlaybackHeaders(headers []Header, declared map[string]bool) error {
+	if len(headers) == 0 {
+		return nil
+	}
+	scope := copySet(declared)
+	for _, name := range []string{"item", "index", "ticket"} {
+		scope[name] = true
+	}
+	for index, header := range headers {
+		label := fmt.Sprintf("resolve.lines.playbackHeaders[%d]", index)
+		if strings.TrimSpace(header.Name) == "" {
+			return fmt.Errorf("%s: header name is required", label)
+		}
+		if strings.TrimSpace(header.Value) == "" {
+			return fmt.Errorf("%s: value is required", label)
+		}
+		if err := checkTemplate(label, header.Value, scope); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // validateParse checks the parse interface block. Its steps see the variables

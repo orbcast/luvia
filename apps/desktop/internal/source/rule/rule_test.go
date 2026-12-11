@@ -37,6 +37,28 @@ func decodeString(t *testing.T, text string) *Rule {
 	return parsed
 }
 
+func TestValidateAcceptsPlaybackHeadersThatReadTheLine(t *testing.T) {
+	parsed := decodeString(t, `{
+		"schemaVersion": 1, "id": "sample", "name": "Sample", "baseURL": "https://sample.test",
+		"resolve": {
+			"steps": [{"op": "request", "as": "res", "path": "/play/{payload}"}],
+			"lines": {
+				"from": "res.lines[*]",
+				"fields": {"id": "id", "label": "label", "url": "url"},
+				"playbackHeaders": [
+					{"name": "Referer", "value": "{item.referer}"},
+					{"name": "X-Line", "value": "{index}"},
+					{"name": "X-Ticket", "value": "{ticket}"},
+					{"name": "X-Id", "value": "{payload}"}
+				]
+			}
+		}
+	}`)
+	if err := parsed.Validate(); err != nil {
+		t.Fatalf("validate: %v", err)
+	}
+}
+
 func TestDecodeAppliesSignAndLinesDefaults(t *testing.T) {
 	parsed := decodeString(t, validRule)
 	if parsed.Sign.TimestampUnit != "ms" || parsed.Sign.NonceBytes != 16 {
@@ -144,49 +166,52 @@ func TestValidateRejectsEachBrokenArea(t *testing.T) {
 		"output": {"from": "res.sections[*]", "fields": {"id": "id", "title": "title"},
 			"cards": {"from": "cards[*]", "fields": {"id": "id", "title": "title"}}}`
 	cases = map[string]string{
-		"schema version":   `{"schemaVersion": 2, "id": "sample", "name": "Sample", "baseURL": "https://sample.test"}`,
-		"id":               `{"schemaVersion": 1, "id": "not a name", "name": "Sample", "baseURL": "https://sample.test"}`,
-		"name":             `{"schemaVersion": 1, "id": "sample", "name": " ", "baseURL": "https://sample.test"}`,
-		"no blocks":        base(`"schemaVersion": 1`)[:0] + `{"schemaVersion": 1, "id": "sample", "name": "Sample", "baseURL": "https://sample.test"}`,
-		"sign message":     base(`"sign": {"secret": "s", "message": "{bogus}", "headers": [{"name": "a", "value": "b"}]}, "home": {` + steps + `}`),
-		"sign secret":      base(`"sign": {"message": "{method}{path}{timestamp}{nonce}", "headers": [{"name": "a", "value": "b"}]}, "home": {` + steps + `}`),
-		"sign header":      base(`"sign": {"secret": "s", "message": "{method}{path}{timestamp}{nonce}", "headers": [{"name": "a", "value": "{bogus}"}]}, "home": {` + steps + `}`),
-		"sign headers":     base(`"sign": {"secret": "s", "message": "{method}{path}{timestamp}{nonce}"}, "home": {` + steps + `}`),
-		"sign unit":        base(`"sign": {"secret": "s", "message": "{method}{path}{timestamp}{nonce}", "timestampUnit": "min", "headers": [{"name": "a", "value": "b"}]}, "home": {` + steps + `}`),
-		"sign nonce":       base(`"sign": {"secret": "s", "message": "{method}{path}{timestamp}{nonce}", "nonceBytes": 65, "headers": [{"name": "a", "value": "b"}]}, "home": {` + steps + `}`),
-		"kind value":       base(`"list": {"kindValues": {"cartoon": "x"}, ` + steps + `}`),
-		"list fields":      base(`"list": {"steps": [{"op": "request", "as": "res", "path": "/v1/list"}], "output": {"from": "res", "fields": {"id": "id"}, "cards": {"from": "cards[*]", "fields": {"id": "id", "title": "t"}}}}`),
-		"list no cards":    base(`"list": {"steps": [{"op": "request", "as": "res", "path": "/v1/list"}], "output": {"from": "res"}}`),
-		"detail cards":     base(`"detail": {"steps": [{"op": "request", "as": "res", "path": "/v1/d/{id}"}], "output": {"from": "res", "fields": {"title": "title"}, "cards": {"from": "a[*]", "fields": {"id": "id", "title": "t"}}}}`),
-		"detail title":     base(`"detail": {"steps": [{"op": "request", "as": "res", "path": "/v1/d/{id}"}], "output": {"from": "res", "fields": {"id": "id"}}}`),
-		"output from":      base(`"home": {"steps": [{"op": "request", "as": "res", "path": "/v1/home"}], "output": {"from": "nope.sections[*]", "fields": {"id": "id", "title": "title"}, "cards": {"from": "cards[*]", "fields": {"id": "id", "title": "t"}}}}`),
-		"field name":       base(`"home": {"steps": [{"op": "request", "as": "res", "path": "/v1/home"}], "output": {"from": "res.sections[*]", "fields": {"bogus": "id", "title": "title"}, "cards": {"from": "cards[*]", "fields": {"id": "id", "title": "t"}}}}`),
-		"section title":    base(`"home": {"steps": [{"op": "request", "as": "res", "path": "/v1/home"}], "output": {"from": "res.sections[*]", "fields": {"id": "id"}, "cards": {"from": "cards[*]", "fields": {"id": "id", "title": "t"}}}}`),
-		"section page":     base(`"home": {"steps": [{"op": "request", "as": "res", "path": "/v1/home"}], "output": {"from": "res.sections[*]", "fields": {"id": "id", "title": "title"}, "page": "res.page", "cards": {"from": "cards[*]", "fields": {"id": "id", "title": "t"}}}}`),
-		"shape fields":     base(`"home": {"steps": [{"op": "request", "as": "res", "path": "/v1/home"}], "output": {"from": "res.sections[*]", "fields": {"id": "id", "title": "title"}, "cards": {"from": "cards[*]", "fields": {"id": "id"}}}}`),
-		"step op":          base(`"home": {"steps": [{"op": "jump", "as": "res", "path": "/v1/home"}], "output": {"from": "res.sections[*]", "fields": {"id": "id", "title": "title"}, "cards": {"from": "cards[*]", "fields": {"id": "id", "title": "t"}}}}`),
-		"step as":          base(`"home": {"steps": [{"op": "request", "as": "not name", "path": "/v1/home"}], "output": {"from": "res.sections[*]", "fields": {"id": "id", "title": "title"}, "cards": {"from": "cards[*]", "fields": {"id": "id", "title": "t"}}}}`),
-		"rebound":          base(`"home": {"steps": [{"op": "request", "as": "res", "path": "/v1/home"}, {"op": "request", "as": "res", "path": "/v1/more"}], "output": {"from": "res.sections[*]", "fields": {"id": "id", "title": "title"}, "cards": {"from": "cards[*]", "fields": {"id": "id", "title": "t"}}}}`),
-		"no steps":         base(`"home": {"steps": [], "output": {"from": "res.sections[*]", "fields": {"id": "id", "title": "title"}, "cards": {"from": "cards[*]", "fields": {"id": "id", "title": "t"}}}}`),
-		"method":           base(`"home": {"steps": [{"op": "request", "as": "res", "method": "TRACE", "path": "/v1/home"}], "output": {"from": "res.sections[*]", "fields": {"id": "id", "title": "title"}, "cards": {"from": "cards[*]", "fields": {"id": "id", "title": "t"}}}}`),
-		"path":             base(`"home": {"steps": [{"op": "request", "as": "res", "path": "v1/home"}], "output": {"from": "res.sections[*]", "fields": {"id": "id", "title": "title"}, "cards": {"from": "cards[*]", "fields": {"id": "id", "title": "t"}}}}`),
-		"query key":        base(`"home": {"steps": [{"op": "request", "as": "res", "path": "/v1/home", "query": [{"key": "", "value": "x"}]}], "output": {"from": "res.sections[*]", "fields": {"id": "id", "title": "title"}, "cards": {"from": "cards[*]", "fields": {"id": "id", "title": "t"}}}}`),
-		"query value":      base(`"home": {"steps": [{"op": "request", "as": "res", "path": "/v1/home", "query": [{"key": "q", "value": ""}]}], "output": {"from": "res.sections[*]", "fields": {"id": "id", "title": "title"}, "cards": {"from": "cards[*]", "fields": {"id": "id", "title": "t"}}}}`),
-		"query var":        base(`"home": {"steps": [{"op": "request", "as": "res", "path": "/v1/home", "query": [{"key": "q", "value": "{bogus}"}]}], "output": {"from": "res.sections[*]", "fields": {"id": "id", "title": "title"}, "cards": {"from": "cards[*]", "fields": {"id": "id", "title": "t"}}}}`),
-		"header var":       base(`"home": {"steps": [{"op": "request", "as": "res", "path": "/v1/home", "headers": [{"name": "x", "value": "{bogus}"}]}], "output": {"from": "res.sections[*]", "fields": {"id": "id", "title": "title"}, "cards": {"from": "cards[*]", "fields": {"id": "id", "title": "t"}}}}`),
-		"body var":         base(`"home": {"steps": [{"op": "request", "as": "res", "path": "/v1/home", "body": {"q": "bogus"}}], "output": {"from": "res.sections[*]", "fields": {"id": "id", "title": "title"}, "cards": {"from": "cards[*]", "fields": {"id": "id", "title": "t"}}}}`),
-		"paginate mode":    base(`"episodes": {"steps": [{"op": "paginate", "as": "pages", "mode": "cursor", "size": 1, "maxPages": 1, "items": "list[*]", "path": "/v1/e/{id}"}], "output": {"from": "pages[*]", "fields": {"title": "title"}}}`),
-		"paginate items":   base(`"episodes": {"steps": [{"op": "paginate", "as": "pages", "mode": "page", "size": 1, "maxPages": 1, "path": "/v1/e/{id}"}], "output": {"from": "pages[*]", "fields": {"title": "title"}}}`),
-		"episode field":    base(`"episodes": {"steps": [{"op": "paginate", "as": "pages", "mode": "page", "size": 1, "maxPages": 1, "items": "list[*]", "path": "/v1/e/{id}"}], "output": {"from": "pages[*]", "fields": {"url": "url"}}}`),
-		"resolve no url":   base(`"resolve": {"steps": [{"op": "request", "as": "res", "path": "/play/{payload}"}], "lines": {"from": "res.lines[*]", "fields": {"id": "id"}}}`),
-		"resolve id":       base(`"resolve": {"steps": [{"op": "request", "as": "res", "path": "/play/{payload}"}], "lines": {"from": "res.lines[*]", "fields": {"url": "url"}}}`),
-		"resolve prefer":   base(`"resolve": {"steps": [{"op": "request", "as": "res", "path": "/play/{payload}"}], "lines": {"from": "res.lines[*]", "fields": {"id": "id", "url": "url"}, "preferUrlKind": "flv"}}`),
-		"resolve attempts": base(`"resolve": {"steps": [{"op": "request", "as": "res", "path": "/play/{payload}"}], "lines": {"from": "res.lines[*]", "fields": {"id": "id", "url": "url"}, "maxAttempts": -1}}`),
-		"exchange url":     base(`"resolve": {"steps": [{"op": "request", "as": "res", "path": "/play/{payload}"}], "lines": {"from": "res.lines[*]", "fields": {"id": "id", "url": "url"}, "exchange": {"ticket": "ticket", "request": {"path": "/line", "body": {"ticket": "ticket"}}}}}`),
-		"response":         base(`"home": {"steps": [{"op": "request", "as": "res", "path": "/v1/home", "response": "xml"}], "output": {"from": "res.sections[*]", "fields": {"id": "id", "title": "title"}, "cards": {"from": "cards[*]", "fields": {"id": "id", "title": "t"}}}}`),
-		"when var":         base(`"home": {"steps": [{"op": "request", "as": "res", "path": "/v1/home", "when": {"template": "{bogus}"}}], "output": {"from": "res.sections[*]", "fields": {"id": "id", "title": "title"}, "cards": {"from": "cards[*]", "fields": {"id": "id", "title": "t"}}}}`),
-		"from candidate":   base(`"home": {"steps": [{"op": "request", "as": "res", "path": "/v1/home"}], "output": {"from": "res.sections[*]|", "fields": {"id": "id", "title": "title"}, "cards": {"from": "cards[*]", "fields": {"id": "id", "title": "t"}}}}`),
-		"cards candidate":  base(`"home": {"steps": [{"op": "request", "as": "res", "path": "/v1/home"}], "output": {"from": "res.sections[*]", "fields": {"id": "id", "title": "title"}, "cards": {"from": "cards[*]|", "fields": {"id": "id", "title": "t"}}}}`),
+		"schema version":        `{"schemaVersion": 2, "id": "sample", "name": "Sample", "baseURL": "https://sample.test"}`,
+		"id":                    `{"schemaVersion": 1, "id": "not a name", "name": "Sample", "baseURL": "https://sample.test"}`,
+		"name":                  `{"schemaVersion": 1, "id": "sample", "name": " ", "baseURL": "https://sample.test"}`,
+		"no blocks":             base(`"schemaVersion": 1`)[:0] + `{"schemaVersion": 1, "id": "sample", "name": "Sample", "baseURL": "https://sample.test"}`,
+		"sign message":          base(`"sign": {"secret": "s", "message": "{bogus}", "headers": [{"name": "a", "value": "b"}]}, "home": {` + steps + `}`),
+		"sign secret":           base(`"sign": {"message": "{method}{path}{timestamp}{nonce}", "headers": [{"name": "a", "value": "b"}]}, "home": {` + steps + `}`),
+		"sign header":           base(`"sign": {"secret": "s", "message": "{method}{path}{timestamp}{nonce}", "headers": [{"name": "a", "value": "{bogus}"}]}, "home": {` + steps + `}`),
+		"sign headers":          base(`"sign": {"secret": "s", "message": "{method}{path}{timestamp}{nonce}"}, "home": {` + steps + `}`),
+		"sign unit":             base(`"sign": {"secret": "s", "message": "{method}{path}{timestamp}{nonce}", "timestampUnit": "min", "headers": [{"name": "a", "value": "b"}]}, "home": {` + steps + `}`),
+		"sign nonce":            base(`"sign": {"secret": "s", "message": "{method}{path}{timestamp}{nonce}", "nonceBytes": 65, "headers": [{"name": "a", "value": "b"}]}, "home": {` + steps + `}`),
+		"kind value":            base(`"list": {"kindValues": {"cartoon": "x"}, ` + steps + `}`),
+		"list fields":           base(`"list": {"steps": [{"op": "request", "as": "res", "path": "/v1/list"}], "output": {"from": "res", "fields": {"id": "id"}, "cards": {"from": "cards[*]", "fields": {"id": "id", "title": "t"}}}}`),
+		"list no cards":         base(`"list": {"steps": [{"op": "request", "as": "res", "path": "/v1/list"}], "output": {"from": "res"}}`),
+		"detail cards":          base(`"detail": {"steps": [{"op": "request", "as": "res", "path": "/v1/d/{id}"}], "output": {"from": "res", "fields": {"title": "title"}, "cards": {"from": "a[*]", "fields": {"id": "id", "title": "t"}}}}`),
+		"detail title":          base(`"detail": {"steps": [{"op": "request", "as": "res", "path": "/v1/d/{id}"}], "output": {"from": "res", "fields": {"id": "id"}}}`),
+		"output from":           base(`"home": {"steps": [{"op": "request", "as": "res", "path": "/v1/home"}], "output": {"from": "nope.sections[*]", "fields": {"id": "id", "title": "title"}, "cards": {"from": "cards[*]", "fields": {"id": "id", "title": "t"}}}}`),
+		"field name":            base(`"home": {"steps": [{"op": "request", "as": "res", "path": "/v1/home"}], "output": {"from": "res.sections[*]", "fields": {"bogus": "id", "title": "title"}, "cards": {"from": "cards[*]", "fields": {"id": "id", "title": "t"}}}}`),
+		"section title":         base(`"home": {"steps": [{"op": "request", "as": "res", "path": "/v1/home"}], "output": {"from": "res.sections[*]", "fields": {"id": "id"}, "cards": {"from": "cards[*]", "fields": {"id": "id", "title": "t"}}}}`),
+		"section page":          base(`"home": {"steps": [{"op": "request", "as": "res", "path": "/v1/home"}], "output": {"from": "res.sections[*]", "fields": {"id": "id", "title": "title"}, "page": "res.page", "cards": {"from": "cards[*]", "fields": {"id": "id", "title": "t"}}}}`),
+		"shape fields":          base(`"home": {"steps": [{"op": "request", "as": "res", "path": "/v1/home"}], "output": {"from": "res.sections[*]", "fields": {"id": "id", "title": "title"}, "cards": {"from": "cards[*]", "fields": {"id": "id"}}}}`),
+		"step op":               base(`"home": {"steps": [{"op": "jump", "as": "res", "path": "/v1/home"}], "output": {"from": "res.sections[*]", "fields": {"id": "id", "title": "title"}, "cards": {"from": "cards[*]", "fields": {"id": "id", "title": "t"}}}}`),
+		"step as":               base(`"home": {"steps": [{"op": "request", "as": "not name", "path": "/v1/home"}], "output": {"from": "res.sections[*]", "fields": {"id": "id", "title": "title"}, "cards": {"from": "cards[*]", "fields": {"id": "id", "title": "t"}}}}`),
+		"rebound":               base(`"home": {"steps": [{"op": "request", "as": "res", "path": "/v1/home"}, {"op": "request", "as": "res", "path": "/v1/more"}], "output": {"from": "res.sections[*]", "fields": {"id": "id", "title": "title"}, "cards": {"from": "cards[*]", "fields": {"id": "id", "title": "t"}}}}`),
+		"no steps":              base(`"home": {"steps": [], "output": {"from": "res.sections[*]", "fields": {"id": "id", "title": "title"}, "cards": {"from": "cards[*]", "fields": {"id": "id", "title": "t"}}}}`),
+		"method":                base(`"home": {"steps": [{"op": "request", "as": "res", "method": "TRACE", "path": "/v1/home"}], "output": {"from": "res.sections[*]", "fields": {"id": "id", "title": "title"}, "cards": {"from": "cards[*]", "fields": {"id": "id", "title": "t"}}}}`),
+		"path":                  base(`"home": {"steps": [{"op": "request", "as": "res", "path": "v1/home"}], "output": {"from": "res.sections[*]", "fields": {"id": "id", "title": "title"}, "cards": {"from": "cards[*]", "fields": {"id": "id", "title": "t"}}}}`),
+		"query key":             base(`"home": {"steps": [{"op": "request", "as": "res", "path": "/v1/home", "query": [{"key": "", "value": "x"}]}], "output": {"from": "res.sections[*]", "fields": {"id": "id", "title": "title"}, "cards": {"from": "cards[*]", "fields": {"id": "id", "title": "t"}}}}`),
+		"query value":           base(`"home": {"steps": [{"op": "request", "as": "res", "path": "/v1/home", "query": [{"key": "q", "value": ""}]}], "output": {"from": "res.sections[*]", "fields": {"id": "id", "title": "title"}, "cards": {"from": "cards[*]", "fields": {"id": "id", "title": "t"}}}}`),
+		"query var":             base(`"home": {"steps": [{"op": "request", "as": "res", "path": "/v1/home", "query": [{"key": "q", "value": "{bogus}"}]}], "output": {"from": "res.sections[*]", "fields": {"id": "id", "title": "title"}, "cards": {"from": "cards[*]", "fields": {"id": "id", "title": "t"}}}}`),
+		"header var":            base(`"home": {"steps": [{"op": "request", "as": "res", "path": "/v1/home", "headers": [{"name": "x", "value": "{bogus}"}]}], "output": {"from": "res.sections[*]", "fields": {"id": "id", "title": "title"}, "cards": {"from": "cards[*]", "fields": {"id": "id", "title": "t"}}}}`),
+		"body var":              base(`"home": {"steps": [{"op": "request", "as": "res", "path": "/v1/home", "body": {"q": "bogus"}}], "output": {"from": "res.sections[*]", "fields": {"id": "id", "title": "title"}, "cards": {"from": "cards[*]", "fields": {"id": "id", "title": "t"}}}}`),
+		"paginate mode":         base(`"episodes": {"steps": [{"op": "paginate", "as": "pages", "mode": "cursor", "size": 1, "maxPages": 1, "items": "list[*]", "path": "/v1/e/{id}"}], "output": {"from": "pages[*]", "fields": {"title": "title"}}}`),
+		"paginate items":        base(`"episodes": {"steps": [{"op": "paginate", "as": "pages", "mode": "page", "size": 1, "maxPages": 1, "path": "/v1/e/{id}"}], "output": {"from": "pages[*]", "fields": {"title": "title"}}}`),
+		"episode field":         base(`"episodes": {"steps": [{"op": "paginate", "as": "pages", "mode": "page", "size": 1, "maxPages": 1, "items": "list[*]", "path": "/v1/e/{id}"}], "output": {"from": "pages[*]", "fields": {"url": "url"}}}`),
+		"resolve no url":        base(`"resolve": {"steps": [{"op": "request", "as": "res", "path": "/play/{payload}"}], "lines": {"from": "res.lines[*]", "fields": {"id": "id"}}}`),
+		"resolve id":            base(`"resolve": {"steps": [{"op": "request", "as": "res", "path": "/play/{payload}"}], "lines": {"from": "res.lines[*]", "fields": {"url": "url"}}}`),
+		"resolve prefer":        base(`"resolve": {"steps": [{"op": "request", "as": "res", "path": "/play/{payload}"}], "lines": {"from": "res.lines[*]", "fields": {"id": "id", "url": "url"}, "preferUrlKind": "flv"}}`),
+		"resolve attempts":      base(`"resolve": {"steps": [{"op": "request", "as": "res", "path": "/play/{payload}"}], "lines": {"from": "res.lines[*]", "fields": {"id": "id", "url": "url"}, "maxAttempts": -1}}`),
+		"playback header name":  base(`"resolve": {"steps": [{"op": "request", "as": "res", "path": "/play/{payload}"}], "lines": {"from": "res.lines[*]", "fields": {"id": "id", "url": "url"}, "playbackHeaders": [{"name": " ", "value": "x"}]}}`),
+		"playback header value": base(`"resolve": {"steps": [{"op": "request", "as": "res", "path": "/play/{payload}"}], "lines": {"from": "res.lines[*]", "fields": {"id": "id", "url": "url"}, "playbackHeaders": [{"name": "Referer", "value": " "}]}}`),
+		"playback header var":   base(`"resolve": {"steps": [{"op": "request", "as": "res", "path": "/play/{payload}"}], "lines": {"from": "res.lines[*]", "fields": {"id": "id", "url": "url"}, "playbackHeaders": [{"name": "Referer", "value": "{bogus}"}]}}`),
+		"exchange url":          base(`"resolve": {"steps": [{"op": "request", "as": "res", "path": "/play/{payload}"}], "lines": {"from": "res.lines[*]", "fields": {"id": "id", "url": "url"}, "exchange": {"ticket": "ticket", "request": {"path": "/line", "body": {"ticket": "ticket"}}}}}`),
+		"response":              base(`"home": {"steps": [{"op": "request", "as": "res", "path": "/v1/home", "response": "xml"}], "output": {"from": "res.sections[*]", "fields": {"id": "id", "title": "title"}, "cards": {"from": "cards[*]", "fields": {"id": "id", "title": "t"}}}}`),
+		"when var":              base(`"home": {"steps": [{"op": "request", "as": "res", "path": "/v1/home", "when": {"template": "{bogus}"}}], "output": {"from": "res.sections[*]", "fields": {"id": "id", "title": "title"}, "cards": {"from": "cards[*]", "fields": {"id": "id", "title": "t"}}}}`),
+		"from candidate":        base(`"home": {"steps": [{"op": "request", "as": "res", "path": "/v1/home"}], "output": {"from": "res.sections[*]|", "fields": {"id": "id", "title": "title"}, "cards": {"from": "cards[*]", "fields": {"id": "id", "title": "t"}}}}`),
+		"cards candidate":       base(`"home": {"steps": [{"op": "request", "as": "res", "path": "/v1/home"}], "output": {"from": "res.sections[*]", "fields": {"id": "id", "title": "title"}, "cards": {"from": "cards[*]|", "fields": {"id": "id", "title": "t"}}}}`),
 	}
 	for name, text := range cases {
 		parsed, err := Decode([]byte(text))

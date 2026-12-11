@@ -185,7 +185,10 @@ func TestRequestSendsSignedBodyAndHeaders(t *testing.T) {
 	}
 }
 
-func TestSignedRequestWithoutSecretIsUnauthorized(t *testing.T) {
+// A rule that names a secret the machine has no value for fails as a missing
+// credential, not as a refusal from upstream: the reader can fix it, so the app
+// says which key to fill in instead of blaming the site.
+func TestSignedRequestWithoutSecretIsAMissingCredential(t *testing.T) {
 	t.Setenv("LUVIA_TEST_SIGN_SECRET", "")
 	os.Unsetenv("LUVIA_TEST_SIGN_SECRET")
 	sent := false
@@ -205,7 +208,7 @@ func TestSignedRequestWithoutSecretIsUnauthorized(t *testing.T) {
 	}`
 	built := buildSource(t, text, client)
 	_, err := built.Home(context.Background())
-	if kind, ok := source.KindOf(err); !ok || kind != source.ErrUnauthorized {
+	if kind, ok := source.KindOf(err); !ok || kind != source.ErrMissingCredential {
 		t.Fatalf("missing secret kind = %v (%v)", kind, err)
 	}
 	if !strings.Contains(err.Error(), "LUVIA_TEST_SIGN_SECRET") {
