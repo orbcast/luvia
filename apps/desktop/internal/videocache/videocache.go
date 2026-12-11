@@ -103,6 +103,14 @@ type Cache struct {
 	now      func() time.Time
 	inflight map[string]*call
 
+	// headerMu guards headers and headerOrder, which hold the request headers
+	// each upstream object has to be fetched with. Bounded so a long binge
+	// session across many HLS segments does not grow the map without limit.
+	headerMu    sync.RWMutex
+	headers     map[string]map[string]string
+	headerOrder []string
+	maxHeaders  int
+
 	// unwatched holds the keys stored ahead of need and not read since. Those
 	// bytes are evicted before anything a playback asked for, so scrubbing back
 	// into what was just watched does not have to download it again.
@@ -126,7 +134,8 @@ func New(dir string, opts Options) (*Cache, error) {
 	c := &Cache{
 		dir: dir, maxBytes: opts.MaxBytes,
 		client: opts.Client, inflight: map[string]*call{},
-		unwatched: map[string]struct{}{}, now: time.Now,
+		unwatched: map[string]struct{}{}, headers: map[string]map[string]string{},
+		maxHeaders: maxHeaderEntries, now: time.Now,
 	}
 	c.ctx, c.cancel = context.WithCancel(context.Background())
 	if c.maxBytes <= 0 {
@@ -152,6 +161,17 @@ func New(dir string, opts Options) (*Cache, error) {
 // ProxyURL returns the local proxy URL for an http(s) address, or the address
 // unchanged when it is not a remote URL the proxy can fetch.
 func (c *Cache) ProxyURL(raw string) string {
+	return c.ProxyURLWithHeaders(raw, nil)
+}
+
+// ProxyURLWithHeaders returns the local proxy URL for an http(s) address and
+// remembers the headers that address has to be fetched with. The player opens
+// the returned address, so the cache is the only party that can carry a
+// Referer to a CDN that requires one; an address registered without headers is
+// fetched the way an anonymous request would be. The headers of a rewritten
+// playlist are handed to every reference it names, so its variants, segments
+// and keys inherit them.
+func (c *Cache) ProxyURLWithHeaders(raw string, headers map[string]string) string {
 	if c == nil || c.baseURL == "" {
 		return raw
 	}
@@ -159,7 +179,90 @@ func (c *Cache) ProxyURL(raw string) string {
 	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
 		return raw
 	}
+	c.remember(raw, headers)
 	return c.baseURL + "/media?u=" + url.QueryEscape(raw)
+}
+
+// maxHeaderEntries caps how many URL -> header mappings are retained in memory.
+const maxHeaderEntries = 2048
+
+// remember stores the headers raw is fetched with, if any.
+func (c *Cache) remember(raw string, headers map[string]string) {
+	c.storeHeaders(raw, headers, true)
+}
+
+// inherit hands the headers of a playlist to a reference it names, unless the
+// source already said what that reference needs: a variant on another host may
+// want a Referer of its own, and the source is the only party that knows.
+func (c *Cache) inherit(raw string, headers map[string]string) {
+	c.storeHeaders(raw, headers, false)
+}
+
+func (c *Cache) storeHeaders(raw string, headers map[string]string, overwrite bool) {
+	if len(headers) == 0 {
+		return
+	}
+	copied := make(map[string]string, len(headers))
+	for name, value := range headers {
+		if value != "" {
+			copied[name] = value
+		}
+	}
+	if len(copied) == 0 {
+		return
+	}
+	c.headerMu.Lock()
+	defer c.headerMu.Unlock()
+	if _, known := c.headers[raw]; known {
+		if overwrite {
+			c.headers[raw] = copied
+		}
+		return
+	}
+	limit := c.maxHeaders
+	if limit <= 0 {
+		limit = maxHeaderEntries
+	}
+	for len(c.headers) >= limit && len(c.headerOrder) > 0 {
+		oldest := c.headerOrder[0]
+		c.headerOrder = c.headerOrder[1:]
+		delete(c.headers, oldest)
+	}
+	c.headers[raw] = copied
+	c.headerOrder = append(c.headerOrder, raw)
+}
+
+// headersFor is what a request for raw carries upstream. An object with none of
+// its own inherits nothing: a CDN that needs a Referer needs it named by the
+// source, and guessing one would send a header the site never sends.
+func (c *Cache) headersFor(raw string) map[string]string {
+	c.headerMu.RLock()
+	defer c.headerMu.RUnlock()
+	return c.headers[raw]
+}
+
+// setHeaders puts what raw has to be fetched with onto an upstream request. The
+// cache's own User-Agent is the fallback, so an address registered without
+// headers is still fetched as a client rather than as an anonymous one.
+func (c *Cache) setHeaders(request *http.Request, raw string) {
+	headers := c.headersFor(raw)
+	if headers == nil {
+		request.Header.Set("User-Agent", defaultUserAgent)
+		request.Header.Set("Accept", "*/*")
+		return
+	}
+	for name, value := range headers {
+		if value == "" || strings.EqualFold(name, "Host") || strings.EqualFold(name, "Content-Length") {
+			continue
+		}
+		request.Header.Set(name, value)
+	}
+	if request.Header.Get("User-Agent") == "" {
+		request.Header.Set("User-Agent", defaultUserAgent)
+	}
+	if request.Header.Get("Accept") == "" {
+		request.Header.Set("Accept", "*/*")
+	}
 }
 
 // Close stops the proxy and abandons the prefetches still running.
@@ -178,12 +281,19 @@ func (c *Cache) Close() error {
 // bytes an episode opens on, while a single media address does not, so fetching
 // one would download a whole film the viewer may never watch.
 func (c *Cache) Prefetch(raw string) {
+	c.PrefetchWithHeaders(raw, nil)
+}
+
+// PrefetchWithHeaders is Prefetch for an address that has to be fetched with
+// headers, which the warmed playlist and everything it names inherit.
+func (c *Cache) PrefetchWithHeaders(raw string, headers map[string]string) {
 	if c == nil || c.ctx == nil || !isPlaylistAddress(raw) {
 		return
 	}
 	if parsed, err := url.Parse(raw); err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
 		return
 	}
+	c.remember(raw, headers)
 	go c.prefetchPlaylist(raw, prefetchHops)
 }
 
@@ -212,6 +322,7 @@ func (c *Cache) prefetchPlaylist(raw string, hops int) {
 		return
 	}
 	refs := playlistRefs(string(body))
+	headers := c.headersFor(raw)
 	for _, ref := range refs[:min(prefetchSegments, len(refs))] {
 		// A stored playlist has been rewritten to point at this proxy, so its
 		// references are proxy addresses; the transfer has to be opened
@@ -226,6 +337,9 @@ func (c *Cache) prefetchPlaylist(raw string, hops int) {
 		if target.Scheme != "http" && target.Scheme != "https" {
 			continue
 		}
+		// A warmed segment sits behind the same CDN the playlist came from, so
+		// it is fetched the same way the playback would fetch it.
+		c.inherit(target.String(), headers)
 		if c.ctx.Err() != nil {
 			return
 		}
@@ -482,8 +596,7 @@ func (c *Cache) fetchWhole(ctx context.Context, raw string, parsed *url.URL, fil
 	if err != nil {
 		return err
 	}
-	request.Header.Set("User-Agent", defaultUserAgent)
-	request.Header.Set("Accept", "*/*")
+	c.setHeaders(request, raw)
 	response, err := c.client.Do(request)
 	if err != nil {
 		return err
@@ -504,8 +617,7 @@ func (c *Cache) fetchPart(ctx context.Context, raw string, parsed *url.URL, part
 	if err != nil {
 		return err
 	}
-	request.Header.Set("User-Agent", defaultUserAgent)
-	request.Header.Set("Accept", "*/*")
+	c.setHeaders(request, raw)
 	if have > 0 {
 		request.Header.Set("Range", fmt.Sprintf("bytes=%d-", have))
 	}
@@ -553,7 +665,7 @@ func (c *Cache) store(response *http.Response, parsed *url.URL, raw, file string
 		if readErr != nil {
 			return readErr
 		}
-		rewritten := c.rewritePlaylist(body, parsed)
+		rewritten := c.rewritePlaylist(body, parsed, c.headersFor(raw))
 		if writeErr := os.WriteFile(file, rewritten, 0o644); writeErr != nil {
 			return writeErr
 		}
@@ -571,7 +683,7 @@ func (c *Cache) remoteSize(ctx context.Context, raw string) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
-	request.Header.Set("User-Agent", defaultUserAgent)
+	c.setHeaders(request, raw)
 	request.Header.Set("Range", "bytes=0-0")
 	response, err := c.client.Do(request)
 	if err != nil {
@@ -670,7 +782,7 @@ func (c *Cache) headSize(ctx context.Context, raw string) int64 {
 	if err != nil {
 		return -1
 	}
-	request.Header.Set("User-Agent", defaultUserAgent)
+	c.setHeaders(request, raw)
 	response, err := c.client.Do(request)
 	if err != nil {
 		return -1
@@ -690,8 +802,7 @@ func (c *Cache) passthrough(w http.ResponseWriter, r *http.Request, raw string) 
 		c.fail(w, err)
 		return
 	}
-	request.Header.Set("User-Agent", defaultUserAgent)
-	request.Header.Set("Accept", "*/*")
+	c.setHeaders(request, raw)
 	for _, name := range []string{"Range", "If-Range"} {
 		if value := r.Header.Get(name); value != "" {
 			request.Header.Set(name, value)
@@ -733,8 +844,11 @@ func (c *Cache) serveFile(w http.ResponseWriter, r *http.Request, path, raw stri
 var uriAttr = regexp.MustCompile(`URI="([^"]*)"`)
 
 // rewritePlaylist points every URI in an HLS playlist at the proxy, resolving
-// relative references against the playlist's own address.
-func (c *Cache) rewritePlaylist(body []byte, base *url.URL) []byte {
+// relative references against the playlist's own address. The headers the
+// playlist was fetched with are handed to every reference it names: a variant,
+// a segment and a key sit behind the same CDN that asked for the Referer, and
+// the player asks the proxy for them without any header of its own.
+func (c *Cache) rewritePlaylist(body []byte, base *url.URL, headers map[string]string) []byte {
 	lines := strings.Split(string(body), "\n")
 	for i, line := range lines {
 		trimmed := strings.TrimSpace(line)
@@ -747,16 +861,18 @@ func (c *Cache) rewritePlaylist(body []byte, base *url.URL) []byte {
 				if len(parts) < 2 {
 					return match
 				}
-				return `URI="` + c.proxyRef(base, parts[1]) + `"`
+				return `URI="` + c.proxyRef(base, parts[1], headers) + `"`
 			})
 			continue
 		}
-		lines[i] = c.proxyRef(base, trimmed)
+		lines[i] = c.proxyRef(base, trimmed, headers)
 	}
 	return []byte(strings.Join(lines, "\n"))
 }
 
-func (c *Cache) proxyRef(base *url.URL, ref string) string {
+// proxyRef routes one playlist reference through the proxy, carrying the
+// playlist's headers to it.
+func (c *Cache) proxyRef(base *url.URL, ref string, headers map[string]string) string {
 	parsed, err := url.Parse(ref)
 	if err != nil {
 		return ref
@@ -765,6 +881,7 @@ func (c *Cache) proxyRef(base *url.URL, ref string) string {
 	if !parsed.IsAbs() {
 		absolute = base.ResolveReference(parsed)
 	}
+	c.inherit(absolute.String(), headers)
 	return c.ProxyURL(absolute.String())
 }
 
