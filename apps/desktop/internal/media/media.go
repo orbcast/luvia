@@ -32,6 +32,9 @@ const (
 	// renderer uploads are not counted, so the real footprint is a multiple of
 	// this: a poster decodes to a few megabytes and this holds dozens of them.
 	defaultMemoryBytes = 96 << 20
+	// defaultMaxSide caps the longest edge of a decoded bitmap so multi-megapixel
+	// upstream posters do not blow through the memory budget or stall the UI.
+	defaultMaxSide = 960
 
 	// cacheSuffix names the artwork files. Only these take part in the disk
 	// budget: the temporary file a write goes through is renamed away.
@@ -58,6 +61,9 @@ type Options struct {
 	// MemoryBytes bounds the decoded bitmaps kept in memory. Zero takes the
 	// default and a negative value keeps none.
 	MemoryBytes int64
+	// MaxSide caps the longest edge of decoded bitmaps in pixels. Zero takes
+	// the default (960) and a negative value keeps the original size.
+	MaxSide int
 }
 
 // Loader downloads artwork, decodes it on the main thread and remembers both
@@ -72,6 +78,7 @@ type Loader struct {
 	changed     func()
 	maxBytes    int64
 	memoryBytes int64
+	maxSide     int
 	// disk counts the cache files, held counts the decoded bitmaps.
 	disk int64
 	held int64
@@ -91,10 +98,14 @@ func New(dir string, opts Options) *Loader {
 	if memoryBytes == 0 {
 		memoryBytes = defaultMemoryBytes
 	}
+	maxSide := opts.MaxSide
+	if maxSide == 0 {
+		maxSide = defaultMaxSide
+	}
 	l := &Loader{
 		client: client, dir: dir, run: mygo.RunOnMain,
 		entries: map[string]*entry{}, sem: make(chan struct{}, parallelism),
-		maxBytes: maxBytes, memoryBytes: memoryBytes,
+		maxBytes: maxBytes, memoryBytes: memoryBytes, maxSide: maxSide,
 	}
 	if dir != "" && maxBytes > 0 {
 		l.mu.Lock()
@@ -160,18 +171,22 @@ func (l *Loader) load(url string, e *entry) {
 		l.finish(e, nil, err)
 		return
 	}
+	var bitmap *ui.Bitmap
+	if l.maxSide > 0 {
+		bitmap, err = ui.DecodeBitmapScaled(data, l.maxSide)
+	} else {
+		bitmap, err = ui.DecodeBitmap(data)
+	}
 	l.mu.Lock()
 	run := l.run
 	l.mu.Unlock()
-	decode := func() {
-		bitmap, err := ui.DecodeBitmap(data)
-		l.finish(e, bitmap, err)
-	}
 	if run == nil {
-		decode()
+		l.finish(e, bitmap, err)
 		return
 	}
-	run(decode)
+	run(func() {
+		l.finish(e, bitmap, err)
+	})
 }
 
 func (l *Loader) bytes(url string) ([]byte, error) {

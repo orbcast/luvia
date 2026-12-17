@@ -346,3 +346,25 @@ func TestNegativeDiskBudgetKeepsNothing(t *testing.T) {
 		t.Fatalf("cache files written with no budget: %d", len(files))
 	}
 }
+
+func TestBitmapScalesDownLargeArtwork(t *testing.T) {
+	img := image.NewRGBA(image.Rect(0, 0, 1200, 1800))
+	var buffer bytes.Buffer
+	if err := png.Encode(&buffer, img); err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewServer(&counting{body: buffer.Bytes()})
+	defer server.Close()
+	loader, changed := newLoader(t, t.TempDir(), server.Client())
+
+	loader.Prefetch(server.URL + "/tall.png")
+	wait(t, changed)
+	bitmap := loader.Bitmap(server.URL + "/tall.png")
+	if bitmap == nil {
+		t.Fatal("large artwork did not load")
+	}
+	width, height := bitmap.Size()
+	if width != 640 || height != defaultMaxSide {
+		t.Fatalf("scaled size = %dx%d, want 640x%d", width, height, defaultMaxSide)
+	}
+}
