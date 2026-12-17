@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"luvia/apps/desktop/internal/source"
@@ -28,17 +29,25 @@ type Options struct {
 }
 
 type sourceImpl struct {
-	rule    *rule.Rule
-	client  *http.Client
-	sem     chan struct{}
-	retries int
-	timeout time.Duration
+	rule        *rule.Rule
+	client      *http.Client
+	sem         chan struct{}
+	retries     int
+	timeout     time.Duration
+	minInterval time.Duration
 	// retryWhen is the rule's own list of answers worth another try, copied
 	// out of the rule so a request does not walk a slice it cannot own.
 	retryWhen []rule.RetryWhen
 	// session holds the claimed identity a rule that declares one sends with
 	// every request. It is nil when the rule declares no session.
 	session *sessionStore
+
+	paceMu        sync.Mutex
+	nextRequestAt time.Time
+
+	clockMu       sync.RWMutex
+	clockOffsetMs int64
+	clockSyncedAt time.Time
 }
 
 // New validates the rule and builds a Source. A rule that fails validation is
@@ -60,12 +69,13 @@ func New(parsed *rule.Rule, opts Options) (source.Source, error) {
 		concurrency = 1
 	}
 	impl := &sourceImpl{
-		rule:      parsed,
-		client:    client,
-		sem:       make(chan struct{}, concurrency),
-		retries:   retries,
-		timeout:   time.Duration(parsed.HTTP.TimeoutMs) * time.Millisecond,
-		retryWhen: parsed.HTTP.RetryWhen,
+		rule:        parsed,
+		client:      client,
+		sem:         make(chan struct{}, concurrency),
+		retries:     retries,
+		timeout:     time.Duration(parsed.HTTP.TimeoutMs) * time.Millisecond,
+		minInterval: time.Duration(parsed.HTTP.MinIntervalMs) * time.Millisecond,
+		retryWhen:   parsed.HTTP.RetryWhen,
 	}
 	impl.session = newSessionStore(parsed.Session, impl, opts.SessionsDir)
 	return impl, nil

@@ -3,9 +3,12 @@ package engine
 import (
 	"bytes"
 	"context"
+	"crypto/aes"
+	"crypto/cipher"
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -50,6 +53,15 @@ func (s *sourceImpl) fetch(ctx context.Context, site callSite, req rule.Request,
 	if len(bytes.TrimSpace(body)) == 0 {
 		return nil, nil
 	}
+	if req.Decrypt != nil {
+		body, err = s.decryptBody(site, body, req.Decrypt)
+		if err != nil {
+			return nil, err
+		}
+		if len(bytes.TrimSpace(body)) == 0 {
+			return nil, nil
+		}
+	}
 	return decodeResponse(site, body, req.Response, req.Extract, s.fail)
 }
 
@@ -76,18 +88,23 @@ func (s *sourceImpl) sendBody(ctx context.Context, site callSite, req rule.Reque
 	// signature covers even when the request itself goes elsewhere: a
 	// catalogue signs its own route, not the file server's absolute URL.
 	base := strings.TrimRight(s.rule.BaseURL, "/")
-	target := ""
+	bases := []string{base}
 	ownPath := false
 	switch {
 	case strings.HasPrefix(path, "/"):
 		ownPath = true
-		target = base + path
+		for _, fb := range s.rule.FallbackBaseURLs {
+			trimmed := strings.TrimRight(fb, "/")
+			if trimmed != "" && trimmed != base {
+				bases = append(bases, trimmed)
+			}
+		}
 	case isAbsoluteURL(path):
 		// A step may name an address well outside the catalogue's own host,
 		// such as the file server an upstream hands out for its comments. The
 		// baseURL is the catalogue's address and does not own those files.
 		ownPath = strings.HasPrefix(path, base+"/")
-		target = path
+		bases = []string{""}
 	default:
 		return nil, wireResponse{}, s.fail(site, source.ErrInvalidRule,
 			fmt.Sprintf("path %q is neither rooted at the baseURL nor absolute", path), nil)
@@ -121,7 +138,6 @@ func (s *sourceImpl) sendBody(ctx context.Context, site callSite, req rule.Reque
 	pathWithQuery := path
 	if encoded := values.Encode(); encoded != "" {
 		pathWithQuery += "?" + encoded
-		target += "?" + encoded
 	}
 
 	// Signing covers the catalogue's own paths. A file server outside it must
@@ -151,15 +167,6 @@ func (s *sourceImpl) sendBody(ctx context.Context, site callSite, req rule.Reque
 			headers[header.Name] = rendered
 		}
 	}
-	if wantSign {
-		signed, err := s.signHeaders(site, method, pathWithQuery)
-		if err != nil {
-			return nil, wireResponse{}, err
-		}
-		for name, value := range signed {
-			headers[name] = value
-		}
-	}
 	// The session is attached here rather than inside every send, because this
 	// is where the rule has already said whether the request wants it.
 	if wantSession && s.session != nil && ownPath && (req.Cookie == nil || *req.Cookie) {
@@ -172,27 +179,50 @@ func (s *sourceImpl) sendBody(ctx context.Context, site callSite, req rule.Reque
 		}
 	}
 
-	answer, wire, err := s.send(ctx, site, method, target, payload, headers)
-	if err != nil {
-		// A session the upstream no longer accepts is worth one replacement:
-		// the ticket is still good, the identity expired early. Only a request
-		// that actually carried the session retries, and only once — a loop
-		// here would turn a rate limit into an outage.
-		if s.session != nil && headers["Cookie"] != "" && source.IsKind(err, source.ErrUnauthorized) {
+	var answer []byte
+	var wire wireResponse
+	var sendErr error
+	for idx, candidateBase := range bases {
+		attemptHeaders := headers
+		if wantSign {
+			signed, serr := s.signHeaders(site, method, pathWithQuery)
+			if serr != nil {
+				return nil, wireResponse{}, serr
+			}
+			attemptHeaders = make(map[string]string, len(headers)+len(signed))
+			for name, value := range headers {
+				attemptHeaders[name] = value
+			}
+			for name, value := range signed {
+				attemptHeaders[name] = value
+			}
+		}
+		target := pathWithQuery
+		if candidateBase != "" {
+			target = candidateBase + pathWithQuery
+		}
+		answer, wire, sendErr = s.send(ctx, site, method, target, payload, attemptHeaders)
+		if sendErr == nil {
+			return answer, wire, nil
+		}
+		if s.session != nil && attemptHeaders["Cookie"] != "" && source.IsKind(sendErr, source.ErrUnauthorized) {
 			cookie, claimErr := s.session.reclaim(ctx, site)
 			if claimErr != nil {
 				return nil, wireResponse{}, claimErr
 			}
-			fresh := make(map[string]string, len(headers))
-			for name, value := range headers {
+			fresh := make(map[string]string, len(attemptHeaders))
+			for name, value := range attemptHeaders {
 				fresh[name] = value
 			}
 			fresh["Cookie"] = s.session.spec.Cookie + "=" + cookie
 			return s.send(ctx, site, method, target, payload, fresh)
 		}
-		return nil, wire, err
+		if idx+1 < len(bases) && (source.IsKind(sendErr, source.ErrNetwork) || source.IsKind(sendErr, source.ErrTimeout)) {
+			continue
+		}
+		return nil, wire, sendErr
 	}
-	return answer, wire, nil
+	return nil, wire, sendErr
 }
 
 // wireResponse is what the transport saw beyond the body. A rule describes a
@@ -350,10 +380,10 @@ func (s *sourceImpl) encodeBody(fields map[string]rule.Value, sc scope, site cal
 // signHeaders computes the HMAC-SHA256 signature and the headers that carry it.
 func (s *sourceImpl) signHeaders(site callSite, method, pathWithQuery string) (map[string]string, error) {
 	sign := s.rule.Sign
-	now := time.Now()
-	timestamp := now.UnixMilli()
+	nowMs := s.adjustedTimestampMs()
+	timestamp := nowMs
 	if sign.TimestampUnit == "s" {
-		timestamp = now.Unix()
+		timestamp = nowMs / 1000
 	}
 	nonceBytes := make([]byte, sign.NonceBytes)
 	if _, err := rand.Read(nonceBytes); err != nil {
@@ -361,9 +391,13 @@ func (s *sourceImpl) signHeaders(site callSite, method, pathWithQuery string) (m
 	}
 	stamp := strconv.FormatInt(timestamp, 10)
 	nonce := hex.EncodeToString(nonceBytes)
+	signedPath := pathWithQuery
+	if sign.SortQuery {
+		signedPath = sortQueryInPath(pathWithQuery)
+	}
 	vars := map[string]any{
 		"method":    method,
-		"path":      pathWithQuery,
+		"path":      signedPath,
 		"timestamp": stamp,
 		"nonce":     nonce,
 	}
@@ -381,7 +415,11 @@ func (s *sourceImpl) signHeaders(site callSite, method, pathWithQuery string) (m
 	}
 	mac := hmac.New(sha256.New, []byte(secret))
 	mac.Write([]byte(message))
-	signature := hex.EncodeToString(mac.Sum(nil))
+	sum := mac.Sum(nil)
+	signature := hex.EncodeToString(sum)
+	if sign.Encoding == "base64" {
+		signature = base64.StdEncoding.EncodeToString(sum)
+	}
 
 	headers := make(map[string]string, len(sign.Headers))
 	for _, header := range sign.Headers {
@@ -410,6 +448,10 @@ func (s *sourceImpl) send(ctx context.Context, site callSite, method, target str
 		defer func() { <-s.sem }()
 	case <-ctx.Done():
 		return nil, wireResponse{}, s.ctxError(site, ctx.Err())
+	}
+
+	if err := s.waitRateSlot(ctx, site); err != nil {
+		return nil, wireResponse{}, err
 	}
 
 	retryable := method == http.MethodGet || method == http.MethodHead
@@ -473,6 +515,7 @@ func (s *sourceImpl) attempt(ctx context.Context, site callSite, method, target 
 	// The headers are read before the body so a session claim can see the
 	// identity the upstream issues in a Set-Cookie the body never mentions.
 	wire := wireResponse{setCookie: resp.Header.Values("Set-Cookie")}
+	s.recordClockOffset(resp.Header)
 	body, readErr := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes))
 	if readErr != nil {
 		return nil, wireResponse{}, true, s.fail(site, source.ErrNetwork, "response read failed", readErr)
@@ -495,7 +538,7 @@ func (s *sourceImpl) attempt(ctx context.Context, site callSite, method, target 
 	case resp.StatusCode == http.StatusNotFound:
 		return nil, wire, false, s.fail(site, source.ErrNotFound, detail, nil)
 	case resp.StatusCode == http.StatusTooManyRequests:
-		return nil, wire, false, s.fail(site, source.ErrRateLimited, detail, nil)
+		return nil, wire, true, s.fail(site, source.ErrRateLimited, detail, nil)
 	case resp.StatusCode >= 500:
 		return nil, wire, true, s.fail(site, source.ErrNetwork, detail, nil)
 	default:
@@ -578,4 +621,153 @@ func expandEnvStrict(text string) (string, bool) {
 		}
 		text = text[:start] + replacement + text[end+1:]
 	}
+}
+
+const clockOffsetTTL = 5 * time.Minute
+
+func (s *sourceImpl) waitRateSlot(ctx context.Context, site callSite) error {
+	if s.minInterval <= 0 {
+		return nil
+	}
+	s.paceMu.Lock()
+	now := time.Now()
+	var wait time.Duration
+	if now.Before(s.nextRequestAt) {
+		wait = s.nextRequestAt.Sub(now)
+		s.nextRequestAt = s.nextRequestAt.Add(s.minInterval)
+	} else {
+		s.nextRequestAt = now.Add(s.minInterval)
+	}
+	s.paceMu.Unlock()
+	if wait <= 0 {
+		return nil
+	}
+	timer := time.NewTimer(wait)
+	defer timer.Stop()
+	select {
+	case <-timer.C:
+		return nil
+	case <-ctx.Done():
+		return s.ctxError(site, ctx.Err())
+	}
+}
+
+func (s *sourceImpl) adjustedTimestampMs() int64 {
+	now := time.Now()
+	s.clockMu.RLock()
+	offset := s.clockOffsetMs
+	synced := s.clockSyncedAt
+	s.clockMu.RUnlock()
+	if !synced.IsZero() && now.Sub(synced) < clockOffsetTTL {
+		return now.UnixMilli() + offset
+	}
+	return now.UnixMilli()
+}
+
+func (s *sourceImpl) recordClockOffset(hdr http.Header) {
+	if s.rule.Sign == nil || strings.TrimSpace(s.rule.Sign.ClockHeader) == "" {
+		return
+	}
+	raw := strings.TrimSpace(hdr.Get(s.rule.Sign.ClockHeader))
+	if raw == "" {
+		return
+	}
+	serverMs, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil || serverMs <= 0 {
+		return
+	}
+	now := time.Now()
+	s.clockMu.Lock()
+	s.clockOffsetMs = serverMs - now.UnixMilli()
+	s.clockSyncedAt = now
+	s.clockMu.Unlock()
+}
+
+func sortQueryInPath(pathWithQuery string) string {
+	path, rawQuery, hasQuery := strings.Cut(pathWithQuery, "?")
+	if !hasQuery || rawQuery == "" {
+		return pathWithQuery
+	}
+	parsed, err := url.ParseQuery(rawQuery)
+	if err != nil || len(parsed) == 0 {
+		return pathWithQuery
+	}
+	return path + "?" + parsed.Encode()
+}
+
+func (s *sourceImpl) decryptBody(site callSite, body []byte, cfg *rule.ResponseDecrypt) ([]byte, error) {
+	trimmed := strings.TrimSpace(string(body))
+	if trimmed == "" || strings.HasPrefix(trimmed, "{") || strings.HasPrefix(trimmed, "[") {
+		return body, nil
+	}
+	key, ok := expandEnvStrict(cfg.Key)
+	if !ok {
+		return nil, s.fail(site, source.ErrMissingCredential,
+			fmt.Sprintf("decrypt.key %q is not set in the environment", cfg.Key), nil)
+	}
+	iv := ""
+	if cfg.IV != "" {
+		iv, ok = expandEnvStrict(cfg.IV)
+		if !ok {
+			return nil, s.fail(site, source.ErrMissingCredential,
+				fmt.Sprintf("decrypt.iv %q is not set in the environment", cfg.IV), nil)
+		}
+	}
+	cleaned := strings.Trim(trimmed, `"`)
+	plain, err := decryptAESBase64(cleaned, key, iv, cfg.Mode)
+	if err != nil {
+		return nil, s.fail(site, source.ErrInvalidResponse, "response decryption failed", err)
+	}
+	return plain, nil
+}
+
+// decryptAESBase64 decodes a Base64-encoded ciphertext and decrypts it with
+// AES-ECB or AES-CBC using PKCS7 unpadding.
+func decryptAESBase64(raw, key, iv, mode string) ([]byte, error) {
+	cleaned := strings.NewReplacer("\r", "", "\n", "", " ", "", "\t", "").Replace(strings.TrimSpace(raw))
+	ct, err := base64.StdEncoding.DecodeString(cleaned)
+	if err != nil {
+		ct, err = base64.RawStdEncoding.DecodeString(cleaned)
+		if err != nil {
+			return nil, fmt.Errorf("decode base64 ciphertext: %w", err)
+		}
+	}
+	if len(ct) == 0 || len(ct)%aes.BlockSize != 0 {
+		return nil, fmt.Errorf("invalid ciphertext length %d", len(ct))
+	}
+	block, err := aes.NewCipher([]byte(key))
+	if err != nil {
+		return nil, fmt.Errorf("invalid aes key: %w", err)
+	}
+	out := make([]byte, len(ct))
+	switch strings.ToLower(strings.TrimSpace(mode)) {
+	case "", "cbc", "aes-128-cbc":
+		if len(iv) != aes.BlockSize {
+			return nil, fmt.Errorf("invalid aes cbc iv length %d", len(iv))
+		}
+		cipher.NewCBCDecrypter(block, []byte(iv)).CryptBlocks(out, ct)
+	case "ecb", "aes-128-ecb":
+		for i := 0; i < len(ct); i += aes.BlockSize {
+			block.Decrypt(out[i:i+aes.BlockSize], ct[i:i+aes.BlockSize])
+		}
+	default:
+		return nil, fmt.Errorf("unsupported aes mode %q", mode)
+	}
+	return pkcs7Unpad(out)
+}
+
+func pkcs7Unpad(b []byte) ([]byte, error) {
+	if len(b) == 0 || len(b)%aes.BlockSize != 0 {
+		return nil, errors.New("invalid pkcs7 block length")
+	}
+	pad := int(b[len(b)-1])
+	if pad < 1 || pad > aes.BlockSize || pad > len(b) {
+		return nil, fmt.Errorf("invalid pkcs7 padding %d", pad)
+	}
+	for i := len(b) - pad; i < len(b); i++ {
+		if int(b[i]) != pad {
+			return nil, errors.New("corrupted pkcs7 padding")
+		}
+	}
+	return b[:len(b)-pad], nil
 }

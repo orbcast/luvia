@@ -42,10 +42,12 @@ var KnownFunctions = map[string]functionSpec{
 	// mapped, and each of these stays a pure text transform.
 	"regex":        {minArgs: 2, maxArgs: 3},
 	"replace":      {minArgs: 3, maxArgs: 3},
+	"substr":       {minArgs: 2, maxArgs: 3},
 	"base64Decode": {minArgs: 1, maxArgs: 1},
 	"base64Encode": {minArgs: 1, maxArgs: 1},
 	"urlDecode":    {minArgs: 1, maxArgs: 1},
 	"urlEncode":    {minArgs: 1, maxArgs: 1},
+	"aesDecrypt":   {minArgs: 3, maxArgs: 4},
 }
 
 // FunctionKnown reports whether name is part of the function table.
@@ -122,6 +124,14 @@ func (r *Rule) Validate() error {
 	}
 	if err := validateBaseURL(r.BaseURL); err != nil {
 		return err
+	}
+	for _, fallback := range r.FallbackBaseURLs {
+		if err := validateBaseURL(fallback); err != nil {
+			return fmt.Errorf("fallbackBaseURLs: %w", err)
+		}
+	}
+	if r.HTTP.MinIntervalMs < 0 {
+		return fmt.Errorf("http.minIntervalMs must be >= 0, got %d", r.HTTP.MinIntervalMs)
 	}
 	if r.Sign != nil {
 		if err := validateSign(r.Sign); err != nil {
@@ -314,6 +324,9 @@ func validateSign(sign *Sign) error {
 	if sign.TimestampUnit != "ms" && sign.TimestampUnit != "s" {
 		return fmt.Errorf("sign.timestampUnit must be ms or s, got %q", sign.TimestampUnit)
 	}
+	if sign.Encoding != "hex" && sign.Encoding != "base64" {
+		return fmt.Errorf("sign.encoding must be hex or base64, got %q", sign.Encoding)
+	}
 	if sign.NonceBytes < 1 || sign.NonceBytes > 64 {
 		return fmt.Errorf("sign.nonceBytes must be between 1 and 64, got %d", sign.NonceBytes)
 	}
@@ -328,6 +341,22 @@ func validateSign(sign *Sign) error {
 		if err := checkTemplate("sign.headers."+header.Name, header.Value, signHeaderVars); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+func validateResponseDecrypt(label string, d *ResponseDecrypt) error {
+	switch strings.ToLower(strings.TrimSpace(d.Mode)) {
+	case "aes-128-ecb":
+	case "aes-128-cbc":
+		if strings.TrimSpace(d.IV) == "" {
+			return fmt.Errorf("%s.iv is required for aes-128-cbc", label)
+		}
+	default:
+		return fmt.Errorf("%s.mode must be aes-128-ecb or aes-128-cbc, got %q", label, d.Mode)
+	}
+	if strings.TrimSpace(d.Key) == "" {
+		return fmt.Errorf("%s.key is required", label)
 	}
 	return nil
 }
@@ -463,6 +492,11 @@ func validateRequest(label string, req Request, vars map[string]bool) error {
 		}
 	default:
 		return fmt.Errorf("%s: unsupported response %q", label, req.Response)
+	}
+	if req.Decrypt != nil {
+		if err := validateResponseDecrypt(label+".decrypt", req.Decrypt); err != nil {
+			return err
+		}
 	}
 	if err := checkTemplate(label+".path", req.Path, vars); err != nil {
 		return err

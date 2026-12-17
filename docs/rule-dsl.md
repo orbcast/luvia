@@ -51,12 +51,14 @@ apps/luvia-rules/
   "id": "example",
   "name": "示例源",
   "baseURL": "https://example.test",
-  "http": {"timeoutMs": 30000, "retries": 2, "concurrency": 4, "maxPages": 20,
+  "fallbackBaseURLs": ["https://backup.example.test"],
+  "http": {"timeoutMs": 30000, "retries": 2, "concurrency": 4, "maxPages": 20, "minIntervalMs": 0,
            "retryWhen": [{"status": 503, "contains": "project_auth_unavailable"},
                           {"status": 200, "empty": true}],
            "headers": [{"name": "Accept", "value": "application/json"}]},
   "sign": {"secret": "...", "message": "{method}\n{path}\n{timestamp}\n{nonce}",
-           "timestampUnit": "ms", "nonceBytes": 16,
+           "encoding": "hex", "timestampUnit": "ms", "nonceBytes": 16,
+           "sortQuery": false, "clockHeader": "",
            "headers": [{"name": "x-signature", "value": "{signature}"}]},
   "session": {"request": {"method": "POST", "path": "/v1/users/anonymous",
                         "body": {"anonymous_id": {"fn": "anonId"}}},
@@ -72,11 +74,13 @@ apps/luvia-rules/
 
 顶层键只有这些（`session` 见下文「上游会话」一节）；`schemaVersion` 必填且当前为 `1`，未知键导致整条规则被拒绝（严格解码）。`id` 必须等于目录名。`baseURL` 必须是 http/https、带主机、无 query 与 fragment。
 
-`http`、`sign` 与 `session` 可选。`http` 缺省值：超时 30 秒、重试 2 次、并发上限 4、翻页上限 20。`timeoutMs` 是单次尝试的上限；重试只对幂等方法（GET / HEAD）在传输错误与 5xx 时进行，退避 200 ms × 2ⁿ。
+`http`、`sign`、`fallbackBaseURLs` 与 `session` 可选。`fallbackBaseURLs` 声明备用根地址，主地址遇网络错误、超时或 5xx 耗尽重试后按序切换。`http` 缺省值：超时 30 秒、重试 2 次、并发上限 4、翻页上限 20；`minIntervalMs` 可选，限制同一源两次请求的最小间隔以防风控。`timeoutMs` 是单次尝试的上限；重试在传输错误、429 限流与 5xx 时按退避 200 ms × 2ⁿ 进行。
 
 `retryWhen` 让规则自己点名哪些“看起来成功”或“上游自称临时不可用”的响应值得重试，花的是同一份重试预算、走同一套退避：`status` 是该响应的 HTTP 状态（省略表示任何状态），`contains` 按原文子串匹配响应体，`empty` 要求响应体除空白外为空。每项至少要写 `contains` 或 `empty`，否则会重试每一个响应、连好的也重试，加载规则时直接报错。常见用法是 `{"status": 503, "contains": "project_auth_unavailable"}`——上游鉴权服务短暂不可用时它既回 503 带这个标记，也可能回一个空页；`{"status": 200, "empty": true}` 同时兜住后者。重试耗尽后按其状态归类：5xx 与 `retryWhen` 命中都算 `network`。
 
-“sign” 存在时，除显式写 “sign”: false 的步骤外，所有请求都带签名头：{method}、{path}（含 query）、{timestamp}、{nonce} 四个变量供 message 模板使用，{signature} 供头模板使用。timestampUnit 取 ms 或 s；nonceBytes 是随机字节数，十六进制编码后使用。sign.secret 支持 `${env:NAME}`，取值在发请求前从环境变量替换；变量缺失时不发送请求，直接按 unauthorized 失败（Detail 里带缺失的变量名），不拿占位符去签名。
+`sign` 存在时，除显式写 `"sign": false` 的步骤外，所有请求都带签名头：`{method}`、`{path}`（含 query）、`{timestamp}`、`{nonce}` 四个变量供 `message` 模板使用，`{signature}` 供头模板使用。`encoding` 支持 `"hex"`（默认）或 `"base64"`；`sortQuery` 为 `true` 时对 query 按键字典序重排后再参与签名；`clockHeader` 可指定响应头名（如 `servertimestamp`）以校准本地与服务端时钟偏移（TTL 5 分钟）。`timestampUnit` 取 `ms` 或 `s`；`nonceBytes` 是随机字节数，十六进制编码后使用。`sign.secret` 支持 `${env:NAME}`，取值在发请求前从环境变量替换；变量缺失时不发送请求，直接按 `unauthorized` 失败（Detail 里带缺失的变量名），不拿占位符去签名。
+
+`request` 还可声明可选的 `decrypt`（`{"mode": "aes-128-ecb" | "aes-128-cbc", "key": "...", "iv": "..."}`），用于在 `response` 解码前对 Base64 密文响应体执行 AES 解密并去除 PKCS7 填充（明文 `{` / `[` 开头时自动透传），`key` 与 `iv` 同样支持 `${env:NAME}`。
 
 ## 上游会话（`session`）
 
@@ -205,10 +209,12 @@ query 的 `value` 是模板，常量也要写成普通文本（`"24"`、`"latest
 | `not` | 1 | 布尔取反，参数取不到时不解析 |
 | `regex` | 2–3 | 用第 2 个参数（正则文本）匹配第 1 个参数，返回第 3 个参数指定的捕获组（缺省 1）；不匹配、组号越界、该组未参与匹配都不解析 |
 | `replace` | 3 | 把第 1 个参数里所有第 2 个参数替换成第 3 个参数 |
+| `substr` | 2–3 | 按 `[start, end)`（缺省至末尾）截取字符串；越界时不解析 |
 | `base64Decode` | 1 | 解 base64，兼容标准与 URL-safe 字母表、有无 `=` 补齐 |
 | `base64Encode` | 1 | 编 base64（标准字母表） |
 | `urlDecode` | 1 | 解百分号编码，`%` 后不是合法转义时不解析 |
 | `urlEncode` | 1 | 百分号编码（query 风格，空格编成 `+`） |
+| `aesDecrypt` | 3–4 | 对 Base64 密文执行 AES 解密（参数：`cipher, key, iv[, mode]`，`mode` 默认 `cbc`，支持 `cbc`/`ecb`，明文 `http(s)://` 透传） |
 
 `regex`、`replace`、`base64*`、`url*` 是纯文本变换，参数取不到就不解析；它们让规则能读 `raw` 拿到的页面、解开上游放进 query 的编码参数，不需要为每个站点写一个专用函数。正则文本本身是常量，写成裸字符串会被当成选择器解析，因此要包成 `{"literal": "..."}`：`{"fn": "regex", "args": ["html", {"literal": "src=\"([^\"]+)\""}]}`。
 

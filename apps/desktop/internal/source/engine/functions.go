@@ -337,6 +337,34 @@ func callFunction(name string, args []any, found []bool, keys []string) (any, bo
 			return nil, false
 		}
 		return strings.ReplaceAll(value, old, fresh), true
+	case "substr":
+		value, ok := stringArgs(args, found, 0)
+		if !ok || len(args) < 2 || !found[1] {
+			return nil, false
+		}
+		startRaw, ok := toInt(args[1])
+		if !ok {
+			return nil, false
+		}
+		start := startRaw.(int)
+		if start < 0 || start > len(value) {
+			return nil, false
+		}
+		if len(args) == 2 {
+			return value[start:], true
+		}
+		if !found[2] {
+			return nil, false
+		}
+		endRaw, ok := toInt(args[2])
+		if !ok {
+			return nil, false
+		}
+		end := endRaw.(int)
+		if end < start || end > len(value) {
+			return nil, false
+		}
+		return value[start:end], true
 	case "base64Decode":
 		value, ok := stringArgs(args, found, 0)
 		if !ok {
@@ -365,6 +393,37 @@ func callFunction(name string, args []any, found []bool, keys []string) (any, bo
 			return nil, false
 		}
 		return url.QueryEscape(value), true
+	case "aesDecrypt":
+		value, ok := stringArgs(args, found, 0)
+		if !ok {
+			return nil, false
+		}
+		trimmed := strings.TrimSpace(value)
+		if trimmed == "" {
+			return "", true
+		}
+		if strings.HasPrefix(trimmed, "http://") || strings.HasPrefix(trimmed, "https://") {
+			return trimmed, true
+		}
+		key, ok := stringArgs(args, found, 1)
+		if !ok || key == "" {
+			return nil, false
+		}
+		iv, ok := stringArgs(args, found, 2)
+		if !ok {
+			iv = ""
+		}
+		mode := "cbc"
+		if len(args) == 4 {
+			if m, mok := stringArgs(args, found, 3); mok && m != "" {
+				mode = m
+			}
+		}
+		plain, err := decryptAESBase64(trimmed, expandEnv(key), expandEnv(iv), mode)
+		if err != nil {
+			return nil, false
+		}
+		return strings.TrimSpace(string(plain)), true
 	default:
 		return nil, false
 	}

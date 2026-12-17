@@ -9,12 +9,13 @@ const SchemaVersion = 1
 
 // Rule is one upstream described as data.
 type Rule struct {
-	SchemaVersion int    `json:"schemaVersion"`
-	ID            string `json:"id"`
-	Name          string `json:"name"`
-	BaseURL       string `json:"baseURL"`
-	HTTP          HTTP   `json:"http,omitempty"`
-	Sign          *Sign  `json:"sign,omitempty"`
+	SchemaVersion    int      `json:"schemaVersion"`
+	ID               string   `json:"id"`
+	Name             string   `json:"name"`
+	BaseURL          string   `json:"baseURL"`
+	FallbackBaseURLs []string `json:"fallbackBaseURLs,omitempty"`
+	HTTP             HTTP     `json:"http,omitempty"`
+	Sign             *Sign    `json:"sign,omitempty"`
 	// Session describes how the engine obtains the anonymous identity some
 	// upstreams want before they hand out a playable address. A rule without
 	// one sends no session cookie at all.
@@ -40,11 +41,12 @@ type Rule struct {
 // HTTP holds transport policy. Zero values are replaced by engine defaults
 // during decoding; a rule only overrides what it needs.
 type HTTP struct {
-	TimeoutMs   int      `json:"timeoutMs,omitempty"`
-	Retries     *int     `json:"retries,omitempty"`
-	Concurrency int      `json:"concurrency,omitempty"`
-	MaxPages    int      `json:"maxPages,omitempty"`
-	Headers     []Header `json:"headers,omitempty"`
+	TimeoutMs     int      `json:"timeoutMs,omitempty"`
+	Retries       *int     `json:"retries,omitempty"`
+	Concurrency   int      `json:"concurrency,omitempty"`
+	MaxPages      int      `json:"maxPages,omitempty"`
+	MinIntervalMs int      `json:"minIntervalMs,omitempty"`
+	Headers       []Header `json:"headers,omitempty"`
 	// RetryWhen names failures the upstream reports inside a response that
 	// looks successful or merely unavailable: an outage it answers as 503
 	// with a marker of its own, or a 200 carrying an empty result for a page
@@ -89,8 +91,11 @@ type Header struct {
 type Sign struct {
 	Secret        string   `json:"secret"`
 	Message       string   `json:"message"`
+	Encoding      string   `json:"encoding,omitempty"`
 	TimestampUnit string   `json:"timestampUnit,omitempty"`
 	NonceBytes    int      `json:"nonceBytes,omitempty"`
+	SortQuery     bool     `json:"sortQuery,omitempty"`
+	ClockHeader   string   `json:"clockHeader,omitempty"`
 	Headers       []Header `json:"headers"`
 }
 
@@ -268,6 +273,16 @@ type Request struct {
 	// `"response": "extract"`: a pattern that silently did nothing would make
 	// a rule look like it read a document it never touched.
 	Extract string `json:"extract,omitempty"`
+	// Decrypt unwraps an encrypted response body (e.g. Base64-encoded
+	// AES-128-ECB/CBC ciphertext) before JSON or extract decoding runs.
+	Decrypt *ResponseDecrypt `json:"decrypt,omitempty"`
+}
+
+// ResponseDecrypt configures symmetric decryption for encrypted API bodies.
+type ResponseDecrypt struct {
+	Mode string `json:"mode"`
+	Key  string `json:"key"`
+	IV   string `json:"iv,omitempty"`
 }
 
 // Response shapes a request may declare.

@@ -60,6 +60,9 @@ func (r *Rule) applyDefaults() {
 		if r.Sign.TimestampUnit == "" {
 			r.Sign.TimestampUnit = "ms"
 		}
+		if r.Sign.Encoding == "" {
+			r.Sign.Encoding = "hex"
+		}
 	}
 	if r.Resolve != nil && r.Resolve.Lines.MaxAttempts == 0 {
 		r.Resolve.Lines.MaxAttempts = DefaultMaxAttempts

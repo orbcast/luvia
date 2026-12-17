@@ -7,10 +7,12 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -500,5 +502,97 @@ func TestHomeRetriesAnEmptyPageTheRuleNames(t *testing.T) {
 	}
 	if attempts != 2 {
 		t.Fatalf("attempts = %d, want 2", attempts)
+	}
+}
+
+func TestFallbackBaseURLAndResponseDecryptAndSignOptions(t *testing.T) {
+	ecbKey := "3b744389882a4067"
+	cbcIV := "b1da7878016e4e2b"
+	newSign := "xxxx0123456789abcdefzzzz"
+	playURL := "https://cdn.example.com/stream.m3u8"
+	encPlay := encryptBase64ForTest(t, []byte(playURL), newSign[4:20], cbcIV, "cbc")
+	encBody := encryptBase64ForTest(t, []byte(fmt.Sprintf(`{"lines":[{"id":"default","label":"HD","url":%q}],"newSign":%q}`, encPlay, newSign)), ecbKey, "", "ecb")
+
+	ruleText := fmt.Sprintf(`{
+		"schemaVersion": 1, "id": "sample", "name": "Sample",
+		"baseURL": "https://primary.test",
+		"fallbackBaseURLs": ["https://fallback.test"],
+		"http": {"retries": 1, "minIntervalMs": 20},
+		"sign": {
+			"secret": "test-secret",
+			"message": "{method}\n{path}\n{timestamp}",
+			"encoding": "base64",
+			"sortQuery": true,
+			"clockHeader": "servertimestamp",
+			"headers": [
+				{"name": "t", "value": "{timestamp}"},
+				{"name": "x-ca-sign", "value": "{signature}"}
+			]
+		},
+		"resolve": {
+			"steps": [{
+				"op": "request", "as": "res", "path": "/play",
+				"query": [{"key": "z", "value": "2"}, {"key": "a", "value": "1"}],
+				"decrypt": {"mode": "aes-128-ecb", "key": %q}
+			}],
+			"lines": {
+				"from": "res.lines[*]",
+				"fields": {
+					"id": "id",
+					"label": "label",
+					"url": {"fn": "aesDecrypt", "args": ["url", {"fn": "substr", "args": ["res.newSign", {"literal": 4}, {"literal": 20}]}, {"literal": %q}, {"literal": "cbc"}]}
+				}
+			}
+		}
+	}`, ecbKey, cbcIV)
+
+	var seenHosts []string
+	var seenQueries []string
+	var seenTimestamps []int64
+	attempts := 0
+	client := &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		attempts++
+		seenHosts = append(seenHosts, r.URL.Host)
+		seenQueries = append(seenQueries, r.URL.RawQuery)
+		ts, _ := strconv.ParseInt(r.Header.Get("t"), 10, 64)
+		seenTimestamps = append(seenTimestamps, ts)
+		// First call on primary hits 429, second call on primary hits 503, then fallback succeeds.
+		if r.URL.Host == "primary.test" {
+			if attempts == 1 {
+				resp := reply(http.StatusTooManyRequests, "rate limit")
+				resp.Header.Set("servertimestamp", strconv.FormatInt(time.Now().UnixMilli()+60000, 10))
+				return resp, nil
+			}
+			return reply(http.StatusServiceUnavailable, "down"), nil
+		}
+		return reply(http.StatusOK, `"`+encBody+`"`), nil
+	})}
+
+	built := buildSource(t, ruleText, client)
+	start := time.Now()
+	pb, err := built.Resolve(context.Background(), source.Episode{ID: "ep1", Media: source.Ref{ID: "m1"}}, "")
+	if err != nil {
+		t.Fatalf("resolve with fallback & decrypt: %v", err)
+	}
+	if pb.URL != playURL {
+		t.Fatalf("pb.URL = %q, want %q", pb.URL, playURL)
+	}
+	if len(seenHosts) != 3 || seenHosts[0] != "primary.test" || seenHosts[1] != "primary.test" || seenHosts[2] != "fallback.test" {
+		t.Fatalf("seenHosts = %v", seenHosts)
+	}
+	if seenQueries[0] != "a=1&z=2" {
+		t.Fatalf("query = %q, want sorted a=1&z=2", seenQueries[0])
+	}
+	// Fallback attempt (index 2) should pick up the +60000ms server clock offset.
+	if seenTimestamps[2]-seenTimestamps[0] < 50000 {
+		t.Fatalf("clock offset not applied: %v", seenTimestamps)
+	}
+
+	// Second call must respect minIntervalMs (20ms).
+	if _, err := built.Resolve(context.Background(), source.Episode{ID: "ep2", Media: source.Ref{ID: "m1"}}, ""); err != nil {
+		t.Fatalf("second resolve: %v", err)
+	}
+	if elapsed := time.Since(start); elapsed < 20*time.Millisecond {
+		t.Fatalf("minIntervalMs not respected: elapsed %v", elapsed)
 	}
 }

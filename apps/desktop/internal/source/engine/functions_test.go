@@ -1,6 +1,10 @@
 package engine
 
 import (
+	"bytes"
+	"crypto/aes"
+	"crypto/cipher"
+	"encoding/base64"
 	"encoding/json"
 	"testing"
 
@@ -384,4 +388,57 @@ func TestEvalIndexesAPackedComment(t *testing.T) {
 	} else if items, ok := got.([]any); !ok || len(items) != 0 {
 		t.Fatalf("vars path = %#v", got)
 	}
+}
+
+func TestEvalSubstrAndAESDecrypt(t *testing.T) {
+	impl := &sourceImpl{}
+	plainURL := "https://cdn.example.com/video/playlist.m3u8?auth_key=1790000000-0-0-abc"
+	newSign := "abcd1234567890abcdef9999"
+	key := newSign[4:20]
+	iv := "b1da7878016e4e2b"
+
+	cbcCipher := encryptBase64ForTest(t, []byte(plainURL), key, iv, "cbc")
+	ecbCipher := encryptBase64ForTest(t, []byte(`{"ok":true}`), "3b744389882a4067", "", "ecb")
+
+	sc := scope{vars: map[string]any{
+		"newSign": newSign,
+		"encUrl":  cbcCipher,
+		"ecbText": ecbCipher,
+		"plain":   plainURL,
+	}}
+
+	if got := impl.evalString(value(t, `{"fn": "substr", "args": ["newSign", {"literal": 4}, {"literal": 20}]}`), sc); got != key {
+		t.Fatalf("substr(4,20) = %q, want %q", got, key)
+	}
+	if got := impl.evalString(value(t, `{"fn": "substr", "args": ["newSign", {"literal": 20}]}`), sc); got != "9999" {
+		t.Fatalf("substr(20) = %q, want 9999", got)
+	}
+	if got := impl.evalString(value(t, `{"fn": "aesDecrypt", "args": ["encUrl", {"fn": "substr", "args": ["newSign", {"literal": 4}, {"literal": 20}]}, {"literal": "`+iv+`"}, {"literal": "cbc"}]}`), sc); got != plainURL {
+		t.Fatalf("aesDecrypt cbc = %q, want %q", got, plainURL)
+	}
+	if got := impl.evalString(value(t, `{"fn": "aesDecrypt", "args": ["ecbText", {"literal": "3b744389882a4067"}, {"literal": ""}, {"literal": "ecb"}]}`), sc); got != `{"ok":true}` {
+		t.Fatalf("aesDecrypt ecb = %q", got)
+	}
+	if got := impl.evalString(value(t, `{"fn": "aesDecrypt", "args": ["plain", {"fn": "substr", "args": ["newSign", {"literal": 4}, {"literal": 20}]}, {"literal": "`+iv+`"}]}`), sc); got != plainURL {
+		t.Fatalf("aesDecrypt plain passthrough = %q, want %q", got, plainURL)
+	}
+}
+
+func encryptBase64ForTest(t *testing.T, plain []byte, key, iv, mode string) string {
+	t.Helper()
+	pad := aes.BlockSize - len(plain)%aes.BlockSize
+	padded := append(append([]byte(nil), plain...), bytes.Repeat([]byte{byte(pad)}, pad)...)
+	block, err := aes.NewCipher([]byte(key))
+	if err != nil {
+		t.Fatalf("new cipher: %v", err)
+	}
+	out := make([]byte, len(padded))
+	if mode == "ecb" {
+		for i := 0; i < len(padded); i += aes.BlockSize {
+			block.Encrypt(out[i:i+aes.BlockSize], padded[i:i+aes.BlockSize])
+		}
+	} else {
+		cipher.NewCBCEncrypter(block, []byte(iv)).CryptBlocks(out, padded)
+	}
+	return base64.StdEncoding.EncodeToString(out)
 }

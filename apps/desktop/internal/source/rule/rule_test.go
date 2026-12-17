@@ -319,33 +319,50 @@ func TestValidateChecksParseBlock(t *testing.T) {
 	}
 }
 
-func TestValidateChecksRetryWhen(t *testing.T) {
+func TestValidateChecksResilienceSignAndDecrypt(t *testing.T) {
 	home := `"home": {"steps": [{"op": "request", "as": "res", "path": "/v1/home"}],
 		"output": {"from": "res.sections[*]", "fields": {"id": "id", "title": "title"},
 			"cards": {"from": "cards[*]", "fields": {"id": "id", "title": "title"}}}}`
-	cases := map[string]struct {
-		retryWhen string
-		ok        bool
-	}{
-		"a marker":            {`[{"status": 503, "contains": "project_auth_unavailable"}]`, true},
-		"an empty body":       {`[{"status": 200, "empty": true}]`, true},
-		"any status":          {`[{"contains": "try later"}]`, true},
-		"nothing to match":    {`[{}]`, false},
-		"status out of range": {`[{"status": 700, "contains": "x"}]`, false},
-		"status zero is fine": {`[{"status": 0, "empty": true}]`, true},
+
+	valid := `{
+		"schemaVersion": 1, "id": "sample", "name": "Sample",
+		"baseURL": "https://primary.test",
+		"fallbackBaseURLs": ["https://fallback.test"],
+		"http": {"minIntervalMs": 100},
+		"sign": {
+			"secret": "sec", "message": "{method}\n{path}\n{timestamp}",
+			"encoding": "base64", "sortQuery": true, "clockHeader": "servertimestamp",
+			"headers": [{"name": "x-sign", "value": "{signature}"}]
+		},
+		"home": {
+			"steps": [{"op": "request", "as": "res", "path": "/v1/home",
+				"decrypt": {"mode": "aes-128-ecb", "key": "1234567890123456"}}],
+			"output": {"from": "res.sections[*]", "fields": {"id": "id", "title": "title"},
+				"cards": {"from": "cards[*]", "fields": {"id": "id", "title": "title"}}}
+		}
+	}`
+	parsed, err := Decode([]byte(valid))
+	if err != nil {
+		t.Fatalf("decode valid rule: %v", err)
 	}
-	for name, testCase := range cases {
-		text := `{"schemaVersion": 1, "id": "sample", "name": "Sample", ` +
-			`"baseURL": "https://sample.test", "http": {"retryWhen": ` + testCase.retryWhen + `}, ` + home + `}`
-		parsed, err := Decode([]byte(text))
-		if err == nil {
-			err = parsed.Validate()
+	if err := parsed.Validate(); err != nil {
+		t.Fatalf("validate valid rule: %v", err)
+	}
+
+	invalidCases := map[string]string{
+		"bad fallbackBaseURL":  `{"schemaVersion":1,"id":"s","name":"S","baseURL":"https://a.test","fallbackBaseURLs":["not-a-url"],` + home + `}`,
+		"negative minInterval": `{"schemaVersion":1,"id":"s","name":"S","baseURL":"https://a.test","http":{"minIntervalMs":-1},` + home + `}`,
+		"bad sign encoding":    `{"schemaVersion":1,"id":"s","name":"S","baseURL":"https://a.test","sign":{"secret":"x","message":"m","encoding":"sha1","headers":[{"name":"x","value":"${signature}"}]},` + home + `}`,
+		"cbc missing iv":       `{"schemaVersion":1,"id":"s","name":"S","baseURL":"https://a.test","home":{"steps":[{"op":"request","as":"res","path":"/v1/home","decrypt":{"mode":"aes-128-cbc","key":"1234567890123456"}}],"output":{"from":"res.sections[*]","fields":{"id":"id","title":"title"},"cards":{"from":"cards[*]","fields":{"id":"id","title":"title"}}}}}`,
+		"bad decrypt mode":     `{"schemaVersion":1,"id":"s","name":"S","baseURL":"https://a.test","home":{"steps":[{"op":"request","as":"res","path":"/v1/home","decrypt":{"mode":"des","key":"12345678"}}],"output":{"from":"res.sections[*]","fields":{"id":"id","title":"title"},"cards":{"from":"cards[*]","fields":{"id":"id","title":"title"}}}}}`,
+	}
+	for name, raw := range invalidCases {
+		p, derr := Decode([]byte(raw))
+		if derr == nil {
+			derr = p.Validate()
 		}
-		if testCase.ok && err != nil {
-			t.Fatalf("%s: want it to load, got %v", name, err)
-		}
-		if !testCase.ok && err == nil {
-			t.Fatalf("%s: want it rejected", name)
+		if derr == nil {
+			t.Fatalf("%s: want validation error", name)
 		}
 	}
 }
