@@ -461,4 +461,14 @@ func TestCatalogLongTitleDoesNotOverlapNextCard(t *testing.T) {
 	if first.X+first.W > second.X {
 		t.Fatalf("long title overlaps next card: first=(x=%.1f,w=%.1f) second=(x=%.1f,w=%.1f)", first.X, first.W, second.X, second.W)
 	}
+	hasTooltip := false
+	for _, acc := range tt.AccessAll() {
+		if acc.Name == longTitle && acc.Description == longTitle {
+			hasTooltip = true
+			break
+		}
+	}
+	if !hasTooltip {
+		t.Fatalf("expected long title button to expose full title tooltip %q", longTitle)
+	}
 }

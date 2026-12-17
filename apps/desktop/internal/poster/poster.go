@@ -305,7 +305,7 @@ func (d Deps) playDisc(c *ui.Context) {
 func (d Deps) title(c *ui.Context, t *ui.Theme, card Card, actions Actions) {
 	ui.Column(c).FillWidth().Height(titleHeight).Children(func() {
 		button := ui.ButtonBase(c).FillWidth().Height(titleHeight).Radius(4).
-			Label(card.Title).Background(ui.Transparent).Shrink(0)
+			Label(card.Title).Tooltip(card.Title).Background(ui.Transparent).Shrink(0)
 		if button.Hovered() {
 			button.Background(t.SurfaceHover)
 		}
