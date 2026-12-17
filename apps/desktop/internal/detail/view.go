@@ -18,11 +18,8 @@ import (
 )
 
 const (
-	posterRatio    = 1.5
-	railWidth      = 340
-	episodeRatio   = 1.55
-	minEpisodeWide = 96
 	backButtonSize = 40
+	heroMaxCopyW   = 720
 )
 
 // View builds the title page on top of a blurred copy of its own artwork.
@@ -101,77 +98,69 @@ func (p *Page) scroll(c *ui.Context, t *ui.Theme, m locales.Messages, width floa
 	top := design.ChromeTop(barBottom) + float32(backButtonSize) + design.PageTop
 	scroll := ui.Scroll(c).Fill().ScrollbarAxes(false, true)
 	scroll.Children(func() {
-		ui.Column(c).FillWidth().Padding(top, inset, 48+design.BottomClearance(width), inset).
-			Gap(26).Children(func() {
+		ui.Column(c).FillWidth().Padding(top, inset, 64+design.BottomClearance(width), inset).
+			Gap(32).Children(func() {
 			p.hero(c, t, m, width)
-			p.mainAndRail(c, t, m, width)
+			p.mainContent(c, t, m, width-2*inset)
 		})
 	})
 }
 
-// hero is the poster beside the title block.
+// hero lays out the Apple TV-style top block over the full-bleed backdrop:
+// title, a single borderless metadata line, concise synopsis, and primary actions.
 func (p *Page) hero(c *ui.Context, t *ui.Theme, m locales.Messages, width float32) {
-	posterW := clamp(width*0.26, 200, 320)
-	if design.Docked(width) {
-		posterW = clamp(width*0.55, 160, 240)
-		ui.Column(c).FillWidth().Gap(22).Children(func() {
-			p.poster(c, t, posterW)
-			p.titleBlock(c, t, m, width, false)
-		})
-		return
+	copyW := width - 2*pageInset(width)
+	if copyW > heroMaxCopyW {
+		copyW = heroMaxCopyW
 	}
-	ui.Row(c).FillWidth().AlignItems(ui.Start).Gap(34).Children(func() {
-		p.poster(c, t, posterW)
-		p.titleBlock(c, t, m, width, true)
-	})
-}
-
-func (p *Page) poster(c *ui.Context, t *ui.Theme, w float32) {
-	frame := ui.Box(c).Width(w).Height(w*posterRatio).Radius(16).Clip().
-		Background(t.Surface).Shadow(0, 20, 44, 0, design.PosterShadow())
-	frame.Children(func() {
-		if p.deps.Images != nil {
-			if bitmap := p.deps.Images.Bitmap(p.detail.PosterURL); bitmap != nil {
-				ui.Image(c, bitmap).Fill().Fit(ui.Cover)
-			}
-		}
-	})
-}
-
-func (p *Page) titleBlock(c *ui.Context, t *ui.Theme, m locales.Messages, width float32, grow bool) {
-	s := design.DetailSurfaces(t)
-	column := ui.Column(c).Gap(14)
-	if grow {
-		column.Grow(1)
-	} else {
-		column.FillWidth()
-	}
-	column.Children(func() {
-		p.tagRow(c, t, s, p.detail.Tags, 6)
-
-		titleSize := clamp(width*0.032, 30, 48)
+	ui.Column(c).Width(copyW).Gap(14).Children(func() {
+		titleSize := clamp(width*0.036, 28, 46)
 		ui.Text(c, p.detail.Title).FontSize(titleSize).Bold().TextColor(t.Text).MaxLines(2)
 
-		p.metaChips(c, t, m, s)
+		p.metaLine(c, t, m)
 
 		if p.detail.Overview != "" {
-			// The synopsis is cut to a few lines here, and the switch that gives
-			// the rest sits at the end of the copy it expands, so the reader
-			// never has to hunt for it further down the page.
 			ui.Column(c).FillWidth().Gap(4).Children(func() {
-				overview := ui.Text(c, p.detail.Overview).FillWidth().FontSize(13.5).LineHeight(1.7).
+				overview := ui.Text(c, p.detail.Overview).FillWidth().FontSize(14).LineHeight(1.65).
 					TextColor(t.TextMuted)
 				if !p.expanded {
 					overview.MaxLines(3)
 				}
-				// The switch sits on the copy's own line, at its left, so it
-				// reads as the end of the text instead of a link pushed aside.
 				p.expandToggle(c, t, m)
 			})
 		}
 
 		p.actions(c, t, m)
 	})
+}
+
+// metaLine joins the title's key facts into one quiet borderless line.
+func (p *Page) metaLine(c *ui.Context, t *ui.Theme, m locales.Messages) {
+	var parts []string
+	if p.detail.Year > 0 {
+		parts = append(parts, strconv.Itoa(p.detail.Year))
+	}
+	if label := kindLabel(m, p.detail.Kind); label != "" {
+		parts = append(parts, label)
+	}
+	if p.detail.Area != "" {
+		parts = append(parts, p.detail.Area)
+	}
+	if p.detail.Remarks != "" {
+		parts = append(parts, p.detail.Remarks)
+	} else if p.detail.EpisodeCount > 0 {
+		parts = append(parts, m.EpisodeCount(p.detail.EpisodeCount))
+	}
+	for i, tag := range p.detail.Tags {
+		if i >= 3 {
+			break
+		}
+		parts = append(parts, tag)
+	}
+	if len(parts) == 0 {
+		return
+	}
+	ui.Text(c, strings.Join(parts, m.ListSeparator())).FontSize(13).TextColor(t.TextMuted).MaxLines(2)
 }
 
 // expandToggle shows the rest of the synopsis, or puts it away again. It reads
@@ -194,56 +183,6 @@ func (p *Page) expandToggle(c *ui.Context, t *ui.Theme, m locales.Messages) {
 	if toggle.Clicked() {
 		p.ToggleExpanded()
 	}
-}
-
-// tagRow lays the leading tags out as outlined pills.
-func (p *Page) tagRow(c *ui.Context, t *ui.Theme, s design.Surfaces, tags []string, limit int) {
-	if len(tags) == 0 {
-		return
-	}
-	if limit > 0 && len(tags) > limit {
-		tags = tags[:limit]
-	}
-	ui.Row(c).FillWidth().Wrap().Gap(8).Children(func() {
-		for _, tag := range tags {
-			ui.Row(c).Radius(7).Padding(4, 11).Background(s.TagBg).Border(1, s.TagBorder).Children(func() {
-				ui.Text(c, tag).FontSize(12).TextColor(s.TagInk)
-			})
-		}
-	})
-}
-
-// metaChips are the quiet metric pills under the title.
-func (p *Page) metaChips(c *ui.Context, t *ui.Theme, m locales.Messages, s design.Surfaces) {
-	type metric struct{ icon, text string }
-	var items []metric
-	if p.detail.Year > 0 {
-		items = append(items, metric{"calendar-linear", strconv.Itoa(p.detail.Year)})
-	}
-	if label := kindLabel(m, p.detail.Kind); label != "" {
-		items = append(items, metric{"clapperboard-linear", label})
-	}
-	if p.detail.Area != "" {
-		items = append(items, metric{"map-point-linear", p.detail.Area})
-	}
-	if p.detail.Remarks != "" {
-		items = append(items, metric{"fire-linear", p.detail.Remarks})
-	}
-	if p.detail.EpisodeCount > 0 && p.detail.Remarks == "" {
-		items = append(items, metric{"playlist-linear", m.EpisodeCount(p.detail.EpisodeCount)})
-	}
-	if len(items) == 0 {
-		return
-	}
-	ui.Row(c).FillWidth().Wrap().Gap(10).Children(func() {
-		for _, item := range items {
-			ui.Row(c).AlignItems(ui.Center).Gap(6).Radius(8).Padding(5, 11).
-				Background(s.Chip).Border(1, s.ChipBorder).Children(func() {
-				ui.Icon(c, icons.Parse(item.icon)).Size(14, 14).TextColor(s.ChipInk)
-				ui.Text(c, item.text).FontSize(12).TextColor(s.ChipInk)
-			})
-		}
-	})
 }
 
 func (p *Page) actions(c *ui.Context, t *ui.Theme, m locales.Messages) {
@@ -315,51 +254,35 @@ func (p *Page) tabRail(c *ui.Context, t *ui.Theme, m locales.Messages) {
 	})
 }
 
-func (p *Page) mainAndRail(c *ui.Context, t *ui.Theme, m locales.Messages, width float32) {
-	content := width - 2*pageInset(width)
-	if design.Docked(width) {
-		ui.Column(c).FillWidth().Gap(28).Children(func() {
-			p.leftColumn(c, t, m, content)
-			p.rail(c, t, m, 0)
-		})
-		return
-	}
-	ui.Row(c).FillWidth().AlignItems(ui.Start).Gap(32).Children(func() {
-		left := ui.Column(c).Grow(1).Gap(28)
-		left.Children(func() { p.leftColumn(c, t, m, content-railWidth-32) })
-		p.rail(c, t, m, railWidth)
-	})
-}
-
-// leftColumn is the watching half of the page: the episodes, then the tab rail
-// and the body it switches. The rail sits at the foot of the episode grid and
-// touches the body, so a switch changes the text immediately below it instead of
-// far above it.
-func (p *Page) leftColumn(c *ui.Context, t *ui.Theme, m locales.Messages, width float32) {
-	ui.Column(c).FillWidth().Gap(22).Children(func() {
-		p.watchSection(c, t, m, width)
+// mainContent lays the full-width episode picker, tab rail and borderless about
+// footer below the hero.
+func (p *Page) mainContent(c *ui.Context, t *ui.Theme, m locales.Messages, contentW float32) {
+	ui.Column(c).FillWidth().Gap(28).Children(func() {
+		p.watchSection(c, t, m, contentW)
 		p.tabRail(c, t, m)
 		p.tabContent(c, t, m)
+		p.aboutFooter(c, t, m)
 	})
 }
 
-// watchSection is the episodes and the one line that says where they come
-// from. The source is named once, here, beside the episodes it serves; the copy
-// above the episodes no longer repeats it.
+// watchSection is the episodes and the source serving them, with sort and
+// filter controls tailored to series/anime vs variety.
 func (p *Page) watchSection(c *ui.Context, t *ui.Theme, m locales.Messages, width float32) {
+	s := design.DetailSurfaces(t)
 	ui.Column(c).FillWidth().Gap(16).Children(func() {
-		ui.Row(c).FillWidth().AlignItems(ui.End).Children(func() {
-			ui.Column(c).Gap(3).Children(func() {
-				ui.Text(c, m.WatchEyebrow()).FontSize(10).LetterSpacing(2).TextColor(t.TextMuted)
-				ui.Text(c, m.EpisodesTitle()).FontSize(20).Bold().TextColor(t.Text)
-			})
-			ui.Spacer(c)
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Wrap().Gap(12).Children(func() {
+			ui.Text(c, m.EpisodesTitle()).FontSize(20).Bold().TextColor(t.Text)
 			if n := len(p.episodes); n > 0 {
 				ui.Text(c, m.EpisodeCount(n)).FontSize(12).TextColor(t.TextMuted)
 			}
+			ui.Row(c).Radius(8).Padding(4, 10).Background(s.Chip).Border(1, s.ChipBorder).Children(func() {
+				ui.Text(c, sourceName(p.deps.Source)).FontSize(11.5).Bold().TextColor(t.Text)
+			})
+			ui.Spacer(c)
+			if len(p.episodes) > 1 {
+				p.sortToggle(c, t, m, s)
+			}
 		})
-
-		p.sourceRow(c, t, m)
 
 		if len(p.episodes) == 0 {
 			ui.Text(c, m.EmptyTab()).FontSize(13).TextColor(t.TextMuted)
@@ -369,18 +292,23 @@ func (p *Page) watchSection(c *ui.Context, t *ui.Theme, m locales.Messages, widt
 	})
 }
 
-// sourceRow names the source serving these episodes and, under it, the title
-// the player would open. It is the page's only source line, so the name and its
-// caption read as one statement about the episode grid beside them.
-func (p *Page) sourceRow(c *ui.Context, t *ui.Theme, m locales.Messages) {
-	s := design.DetailSurfaces(t)
-	ui.Row(c).FillWidth().Wrap().AlignItems(ui.Center).Gap(10).Children(func() {
-		ui.Text(c, m.PlaybackSource()).FontSize(12).TextColor(t.TextMuted)
-		ui.Row(c).Radius(8).Padding(5, 12).Background(s.Chip).Border(1, s.ChipBorder).Children(func() {
-			ui.Text(c, sourceName(p.deps.Source)).FontSize(12).Bold().TextColor(t.Text)
-		})
-		ui.Text(c, m.CurrentPlaying(p.detail.Title)).FontSize(12).TextColor(t.TextMuted)
+func (p *Page) sortToggle(c *ui.Context, t *ui.Theme, m locales.Messages, s design.Surfaces) {
+	label := m.FilterDefaultSort()
+	if p.epDesc {
+		label = m.SortLatest()
+	}
+	btn := ui.ButtonBase(c).Key("detail-ep-sort").Height(30).Radius(8).PaddingX(10).
+		Background(s.Chip).Border(1, s.ChipBorder).Label(label)
+	if btn.Hovered() {
+		btn.Background(t.SurfaceHover)
+	}
+	btn.Children(func() {
+		ui.Text(c, label).FontSize(11.5).TextColor(t.TextMuted)
 	})
+	if btn.Clicked() {
+		p.epDesc = !p.epDesc
+		p.invalidate()
+	}
 }
 
 // episodeDay is one day of the title's videos: the issue the day belongs to,
@@ -432,24 +360,34 @@ func episodeDays(items []episodes.Item) []episodeDay {
 // a grid; a cell grows into its sixth of the row rather than taking a computed
 // width, so the matrix follows the window instead of guessing at it.
 const (
-	gridColumns            = 6
-	gridCellHeight float32 = 34
-	gridGap        float32 = 6
+	gridCellHeight float32 = 38
+	gridGap        float32 = 8
 )
 
-// episodeGrid is the list of a title's videos, in the shape the title itself
-// calls for. A variety show hangs several videos off each issue, so it gets one
-// band per issue with the days under it; everything else is a season that counts
-// up one video per number, which reads as a matrix of numbers. A series is never
-// put in bands, whether or not its names happen to carry dates: the issue and the
-// day have nothing to tell apart there, and every band would print the same word.
+func matrixColumns(width float32) int {
+	if width < 420 {
+		return 4
+	}
+	return 6
+}
+
+// episodeGrid lays out episodes as a segmented number matrix for series/anime,
+// or as kind-filtered issue bands for variety shows.
 func (p *Page) episodeGrid(c *ui.Context, t *ui.Theme, m locales.Messages, width float32) {
 	items := episodes.Parse(p.episodes)
 	if p.readsAsMatrix(items) {
 		p.episodeMatrix(c, t, m, items, width)
 		return
 	}
-	issues := groupByIssue(episodeDays(items))
+	p.varietyFilterBar(c, t, m, items)
+	filtered := p.filterByKind(items)
+	days := episodeDays(filtered)
+	if p.epDesc {
+		for i, j := 0, len(days)-1; i < j; i, j = i+1, j-1 {
+			days[i], days[j] = days[j], days[i]
+		}
+	}
+	issues := groupByIssue(days)
 	ui.Column(c).FillWidth().Gap(22).Children(func() {
 		for _, issue := range issues {
 			p.issueBand(c, t, m, issue)
@@ -457,11 +395,72 @@ func (p *Page) episodeGrid(c *ui.Context, t *ui.Theme, m locales.Messages, width
 	})
 }
 
+func (p *Page) varietyFilterBar(c *ui.Context, t *ui.Theme, m locales.Messages, items []episodes.Item) {
+	present := map[episodes.Kind]bool{}
+	for _, it := range items {
+		present[it.Kind] = true
+	}
+	if len(present) < 2 {
+		return
+	}
+	s := design.DetailSurfaces(t)
+	type opt struct {
+		kind  int
+		label string
+	}
+	opts := []opt{{-1, m.CategoryAll()}}
+	for _, k := range []episodes.Kind{
+		episodes.KindMain, episodes.KindPure, episodes.KindExtra,
+		episodes.KindTrailer, episodes.KindBehind,
+	} {
+		if present[k] {
+			label := videoKindLabel(m, k)
+			if k == episodes.KindMain {
+				label = m.PanelKindMain()
+			}
+			opts = append(opts, opt{int(k), label})
+		}
+	}
+	ui.Row(c).FillWidth().Wrap().Gap(8).Children(func() {
+		for _, o := range opts {
+			active := p.kindFilter == o.kind
+			btn := ui.ButtonBase(c).Key("detail-kind:" + strconv.Itoa(o.kind)).Height(30).Radius(999).
+				PaddingX(12).Label(o.label)
+			if active {
+				btn.Background(t.Accent).TextColor(t.AccentText)
+			} else {
+				btn.Background(s.TagBg).Border(1, s.TagBorder).TextColor(t.TextMuted)
+			}
+			btn.Children(func() {
+				ink := t.TextMuted
+				if active {
+					ink = t.AccentText
+				}
+				ui.Text(c, o.label).FontSize(12).TextColor(ink)
+			})
+			if btn.Clicked() {
+				p.kindFilter = o.kind
+				p.invalidate()
+			}
+		}
+	})
+}
+
+func (p *Page) filterByKind(items []episodes.Item) []episodes.Item {
+	if p.kindFilter < 0 {
+		return items
+	}
+	out := make([]episodes.Item, 0, len(items))
+	for _, it := range items {
+		if int(it.Kind) == p.kindFilter {
+			out = append(out, it)
+		}
+	}
+	return out
+}
+
 // readsAsMatrix is whether this title's videos are a line of numbers rather than
-// a set of issues. The media kind settles it where the source states one, since
-// the bands exist for the variety show and nothing else is shaped that way; where
-// the source states no kind, or a kind this page has no opinion on, the items
-// themselves are asked whether they count up.
+// a set of issues.
 func (p *Page) readsAsMatrix(items []episodes.Item) bool {
 	switch p.detail.Kind {
 	case source.Variety:
@@ -472,28 +471,48 @@ func (p *Page) readsAsMatrix(items []episodes.Item) bool {
 	return episodes.Runs(items)
 }
 
-// matrixCellWidth is one cell's width in a grid of gridColumns: the width the
-// grid is laid out in, less the gaps between the columns, split evenly. The width
-// is computed here rather than given to the cells as a percentage, because a
-// wrapping row does not break where a percentage says: it breaks on the size the
-// cells measure at, and a percentage basis is not part of that size, so a season
-// of six would put five cells on the first line and the sixth alone on the next.
-func matrixCellWidth(width float32) float32 {
-	return (width - gridGap*(gridColumns-1)) / gridColumns
+func matrixCellWidth(width float32, cols int) float32 {
+	return (width - gridGap*float32(cols-1)) / float32(cols)
 }
 
-// episodeMatrix is the season as a matrix of numbers. A video numbered off the
-// run (a special the source tagged 0) is not an episode and has no cell of its
-// own: it sits under the matrix as a row, named by what it is.
+// episodeMatrix is the season as a segmented matrix of numbers with watched
+// indicators and specials separated underneath.
 func (p *Page) episodeMatrix(c *ui.Context, t *ui.Theme, m locales.Messages, items []episodes.Item, width float32) {
 	numbered := episodes.Numbered(items)
-	cellW := matrixCellWidth(width)
+	maxEP := 0
+	for _, it := range numbered {
+		if it.EP > maxEP {
+			maxEP = it.EP
+		}
+	}
+	segments := episodes.Segments(maxEP)
+	if len(segments) > 1 {
+		if p.segment < 0 || p.segment >= len(segments) {
+			p.segment = 0
+		}
+		p.segmentRail(c, t, segments)
+		seg := segments[p.segment]
+		kept := make([]episodes.Item, 0, len(numbered))
+		for _, it := range numbered {
+			if it.EP >= seg.From && it.EP <= seg.To {
+				kept = append(kept, it)
+			}
+		}
+		numbered = kept
+	}
+	if p.epDesc {
+		for i, j := 0, len(numbered)-1; i < j; i, j = i+1, j-1 {
+			numbered[i], numbered[j] = numbered[j], numbered[i]
+		}
+	}
+	cols := matrixColumns(width)
+	cellW := matrixCellWidth(width, cols)
 	ui.Row(c).FillWidth().Wrap().Gap(gridGap).Children(func() {
 		for _, item := range numbered {
 			p.episodeCell(c, t, m, item, cellW)
 		}
 	})
-	specials := make([]episodes.Item, 0, len(items)-len(numbered))
+	specials := make([]episodes.Item, 0)
 	for _, item := range items {
 		if item.EP <= 0 {
 			specials = append(specials, item)
@@ -502,7 +521,7 @@ func (p *Page) episodeMatrix(c *ui.Context, t *ui.Theme, m locales.Messages, ite
 	if len(specials) == 0 {
 		return
 	}
-	ui.Column(c).FillWidth().Gap(2).Children(func() {
+	ui.Column(c).FillWidth().Gap(4).Children(func() {
 		ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
 			ui.Text(c, m.PanelSpecials()).FontSize(13).TextColor(t.Text).NoWrap()
 			ui.Text(c, m.PanelIssueVideos(strconv.Itoa(len(specials)))).FontSize(11).
@@ -514,21 +533,69 @@ func (p *Page) episodeMatrix(c *ui.Context, t *ui.Theme, m locales.Messages, ite
 	})
 }
 
-// episodeCell is one number in the season: the number alone is what a viewer
-// counts by, so the name and the cut stay reachable from the tooltip instead of
-// crowding the cell.
+func (p *Page) segmentRail(c *ui.Context, t *ui.Theme, segments []episodes.Segment) {
+	s := design.DetailSurfaces(t)
+	ui.Row(c).FillWidth().Wrap().Gap(8).Children(func() {
+		for i, seg := range segments {
+			index := i
+			label := strconv.Itoa(seg.From) + "-" + strconv.Itoa(seg.To)
+			on := index == p.segment
+			btn := ui.ButtonBase(c).Key("detail-seg:" + strconv.Itoa(index)).Height(30).Radius(8).
+				PaddingX(12).Label(label)
+			if on {
+				btn.Background(t.Accent).TextColor(t.AccentText)
+			} else {
+				btn.Background(s.Chip).Border(1, s.ChipBorder).TextColor(t.TextMuted)
+			}
+			btn.Children(func() {
+				ink := t.TextMuted
+				if on {
+					ink = t.AccentText
+				}
+				ui.Text(c, label).FontSize(12).TextColor(ink).NoWrap()
+			})
+			if btn.Clicked() {
+				p.segment = index
+				p.invalidate()
+			}
+		}
+	})
+}
+
+func (p *Page) seenEpisode(item episodes.Item) bool {
+	if p.deps.Library == nil || p.ref.IsZero() {
+		return false
+	}
+	progress, ok := p.deps.Library.ProgressOf(p.ref)
+	if !ok {
+		return false
+	}
+	return (item.EP > 0 && progress.Episode.Number > item.EP) ||
+		(progress.Episode.ID == item.Episode.ID && progress.Duration > 0 && progress.Position >= progress.Duration)
+}
+
+// episodeCell is one number in the season, showing selected and watched states.
 func (p *Page) episodeCell(c *ui.Context, t *ui.Theme, m locales.Messages, item episodes.Item, width float32) {
 	selected := item.Index == p.selected
+	seen := p.seenEpisode(item)
 	bg, border, ink := design.EpisodeChip(t, selected)
 	button := ui.ButtonBase(c).Key("episode:"+item.Episode.ID).
-		Width(width).Height(gridCellHeight).Radius(6).
+		Width(width).Height(gridCellHeight).Radius(8).
 		Background(bg).Border(1, border).
 		Label(m.EpisodeNumber(strconv.Itoa(item.EP))).Tooltip(item.Raw)
 	if selected {
-		button.Border(1, design.PlayerPanelSeat(t))
+		button.Background(t.Accent).Border(0, ui.Transparent)
+		ink = t.AccentText
+	} else if seen {
+		ink = design.PlayerPanelQuiet(t)
 	}
 	button.Children(func() {
-		ui.Text(c, strconv.Itoa(item.EP)).FontSize(13).TextColor(ink).LineHeight(1)
+		ui.Row(c).AlignItems(ui.Center).Gap(4).Children(func() {
+			ui.Text(c, strconv.Itoa(item.EP)).FontSize(13).TextColor(ink).LineHeight(1)
+			if seen && !selected {
+				ui.Icon(c, icons.Parse("check-linear")).Size(10, 10).TextColor(ink)
+			}
+		})
 	})
 	if button.Clicked() {
 		p.Play(item.Index)
@@ -826,96 +893,36 @@ func (p *Page) roster(c *ui.Context, t *ui.Theme, m locales.Messages, title stri
 	})
 }
 
-// rail is the right-hand collection, profile and tag cards.
-func (p *Page) rail(c *ui.Context, t *ui.Theme, m locales.Messages, w float32) {
-	column := ui.Column(c).Gap(18)
-	if w > 0 {
-		column.Width(w)
-	} else {
-		column.FillWidth()
-	}
-	column.Children(func() {
-		p.collectionCard(c, t, m)
-		p.profileCard(c, t, m)
-		p.tagCard(c, t, m)
-	})
-}
-
-func (p *Page) card(c *ui.Context, t *ui.Theme) ui.Element {
+// aboutFooter lays out the title's full metadata and tags as a quiet borderless
+// footer under the tabs, replacing the heavy right-hand card rail.
+func (p *Page) aboutFooter(c *ui.Context, t *ui.Theme, m locales.Messages) {
 	s := design.DetailSurfaces(t)
-	box := ui.Column(c).FillWidth().Gap(12).Radius(16).Padding(18).
-		Background(s.Card).Border(1, s.CardBorder)
-	return box
-}
-
-// collectionCard is the rail's account of the title in the viewer's own
-// collection: how many episodes it has and where they left off. Following is
-// the page's decision, taken once in the action row above, so this card does
-// not offer it a second time.
-func (p *Page) collectionCard(c *ui.Context, t *ui.Theme, m locales.Messages) {
-	p.card(c, t).Children(func() {
-		ui.Text(c, m.Collection()).FontSize(14).Bold().TextColor(t.Text)
-		if n := p.videoCount(); n > 0 {
-			p.fieldRow(c, t, m.FieldEpisodes(), strconv.Itoa(n))
-		}
-		if p.deps.Library != nil {
-			if progress, ok := p.deps.Library.ProgressOf(p.ref); ok && progress.Episode.Number > 0 {
-				p.fieldRow(c, t, m.TabOverview(), m.EpisodeNumber(strconv.Itoa(progress.Episode.Number)))
-				if left := progress.Remaining(); left > 0 {
-					p.fieldRow(c, t, m.CollectionLeft(), clock(m, left))
-				}
-				return
+	ui.Column(c).FillWidth().Padding(18, 0, 0, 0).Gap(12).Children(func() {
+		ui.Box(c).FillWidth().Height(1).Background(s.CardBorder)
+		ui.Row(c).FillWidth().Wrap().Gap(24).Children(func() {
+			if len(p.detail.Directors) > 0 {
+				p.fieldRow(c, t, m.FieldDirectors(), strings.Join(p.detail.Directors, m.ListSeparator()))
 			}
-		}
-		ui.Text(c, m.CollectionNothing()).FontSize(12).TextColor(t.TextMuted)
-	})
-}
-
-func (p *Page) profileCard(c *ui.Context, t *ui.Theme, m locales.Messages) {
-	p.card(c, t).Children(func() {
-		ui.Text(c, m.ProfileInfo()).FontSize(14).Bold().TextColor(t.Text)
-		if label := kindLabel(m, p.detail.Kind); label != "" {
-			p.fieldRow(c, t, m.FieldType(), label)
-		}
-		if p.detail.Area != "" {
-			p.fieldRow(c, t, m.FieldArea(), p.detail.Area)
-		}
-		if p.detail.Year > 0 {
-			p.fieldRow(c, t, m.FieldYear(), strconv.Itoa(p.detail.Year))
-		}
-		if p.detail.Remarks != "" {
-			p.fieldRow(c, t, m.FieldStatus(), p.detail.Remarks)
-		}
-		if len(p.detail.Directors) > 0 {
-			p.fieldRow(c, t, m.FieldDirectors(), strings.Join(p.detail.Directors, m.ListSeparator()))
-		}
-		if len(p.detail.Actors) > 0 {
-			p.fieldRow(c, t, m.FieldActors(), strings.Join(p.detail.Actors, m.ListSeparator()))
-		}
-	})
-}
-
-func (p *Page) tagCard(c *ui.Context, t *ui.Theme, m locales.Messages) {
-	if len(p.detail.Tags) == 0 {
-		return
-	}
-	s := design.DetailSurfaces(t)
-	p.card(c, t).Children(func() {
-		ui.Text(c, m.TagsLabel()).FontSize(14).Bold().TextColor(t.Text)
-		ui.Row(c).FillWidth().Wrap().Gap(8).Children(func() {
-			for _, tag := range p.detail.Tags {
-				ui.Row(c).Radius(999).Padding(4, 11).Background(s.TagBg).Border(1, s.TagBorder).Children(func() {
-					ui.Text(c, tag).FontSize(11.5).TextColor(s.TagInk)
-				})
+			if len(p.detail.Actors) > 0 {
+				p.fieldRow(c, t, m.FieldActors(), strings.Join(p.detail.Actors, m.ListSeparator()))
 			}
 		})
+		if len(p.detail.Tags) > 0 {
+			ui.Row(c).FillWidth().Wrap().Gap(8).Children(func() {
+				for _, tag := range p.detail.Tags {
+					ui.Row(c).Radius(999).Padding(4, 11).Background(s.TagBg).Border(1, s.TagBorder).Children(func() {
+						ui.Text(c, tag).FontSize(11.5).TextColor(s.TagInk)
+					})
+				}
+			})
+		}
 	})
 }
 
 func (p *Page) fieldRow(c *ui.Context, t *ui.Theme, label, value string) {
-	ui.Row(c).FillWidth().AlignItems(ui.Start).Gap(12).Children(func() {
-		ui.Text(c, label).FontSize(12).TextColor(t.TextMuted).Width(64)
-		ui.Text(c, value).FontSize(12.5).TextColor(t.Text).Grow(1)
+	ui.Row(c).AlignItems(ui.Start).Gap(10).Children(func() {
+		ui.Text(c, label).FontSize(12).TextColor(t.TextMuted)
+		ui.Text(c, value).FontSize(12.5).TextColor(t.Text)
 	})
 }
 

@@ -428,11 +428,10 @@ func TestDetailNumbersASeriesAsAMatrix(t *testing.T) {
 			t.Fatalf("the matrix lost %q: %v", episode, tt.Texts())
 		}
 	}
-	// The number is the whole of a cell. The title is on the page twice because
-	// the copy says it too — the heading and "Now:" line — so a season of
-	// twelve episodes would print it fourteen times if every cell repeated it.
-	if n := strings.Count(names, "失物招领处"); n != 2 {
-		t.Fatalf("the cells repeat the episode name: it appears %d times, want the page's two: %v", n, tt.Texts())
+	// The number is the whole of a cell, and the page no longer repeats the
+	// title in a second "Now:" line.
+	if n := strings.Count(names, "失物招领处"); n != 1 {
+		t.Fatalf("the cells repeat the episode name: it appears %d times, want 1: %v", n, tt.Texts())
 	}
 }
 
