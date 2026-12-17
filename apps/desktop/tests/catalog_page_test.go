@@ -3,6 +3,7 @@ package tests
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"testing"
 	"time"
@@ -561,5 +562,56 @@ func TestCatalogLoadsMorePagesAndShowsLoadedCount(t *testing.T) {
 	}
 	if tt.HasText(english.LoadMore()) {
 		t.Fatalf("load more button remained after hasMore became false in %v", tt.Texts())
+	}
+}
+
+// TestCatalogVirtualizesOffscreenRows verifies that offscreen poster rows are
+// skipped during rendering so loading dozens or hundreds of titles does not
+// mount every card or thrash the image cache.
+func TestCatalogVirtualizesOffscreenRows(t *testing.T) {
+	cards := make([]source.Card, 60)
+	for i := range cards {
+		cards[i] = source.Card{
+			Ref:   source.Ref{Source: "fake", ID: string(rune('a'+i%26)) + "-" + string(rune('0'+i/26))},
+			Title: fmt.Sprintf("Show %02d", i+1),
+			Year:  2025,
+			Kind:  "series",
+		}
+	}
+	store, err := library.Open("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := make(chan func(), 8)
+	page := catalog.New(catalog.Deps{
+		Source:  &catalogSource{cards: cards},
+		Library: store,
+		Run:     func(fn func()) { run <- fn },
+	})
+	page.Start()
+	apply(t, run)
+
+	tt := ui.NewTester(func(c *ui.Context) {
+		theme := design.Theme(ui.DarkTheme())
+		c.SetTheme(&theme)
+		page.View(c)
+	}, 1100, 720)
+	tt.SetLocale("en")
+	tt.Frame()
+
+	if !tt.HasText("Show 01") {
+		t.Fatalf("expected top card to be mounted in %v", tt.Texts())
+	}
+	if tt.HasText("Show 60") {
+		t.Fatalf("expected offscreen bottom card not to be mounted at scroll top")
+	}
+
+	tt.Scroll(550, 400, 0, 2500)
+	tt.Frame()
+	if !tt.HasText("Show 60") {
+		t.Fatalf("expected bottom card to mount after scrolling down in %v", tt.Texts())
+	}
+	if tt.HasText("Show 01") {
+		t.Fatalf("expected offscreen top card to unmount after scrolling down")
 	}
 }

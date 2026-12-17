@@ -22,6 +22,14 @@ const (
 	minPosterWidth  = 128
 	maxColumns      = 6
 	posterGap       = 20
+	// scrollOverscan keeps a couple of rows above and below the viewport alive so
+	// fast scrolling stays seamless while offscreen posters stay unmounted.
+	scrollOverscan = 480
+	// headerReserve accounts for the page header, tabs and filters above the
+	// results when converting scroll.Y into grid/list coordinates.
+	headerReserve = 260
+	// listRowHeight matches the 44x66 thumbnail plus 8px vertical padding.
+	listRowHeight = 82
 	// tabColsDocked lays the six category pills three to a row on a narrow
 	// window, so they wrap into two even rows instead of running off the edge.
 	tabColsDocked = 3
@@ -363,11 +371,83 @@ func (p *Page) gridView(c *ui.Context, t *ui.Theme, m locales.Messages, width fl
 	// A hair under the exact share keeps floating rounding from pushing the
 	// last column of a full row onto the next line.
 	cardW := (available-gap*float32(columns-1))/float32(columns) - 0.5
-	ui.Row(c).FillWidth().Wrap().Gap(gap).AlignItems(ui.Start).Children(func() {
-		for i, card := range cards {
-			p.posterCard(c, t, m, card, cardW, i)
+	rows := (len(cards) + columns - 1) / columns
+	rowH := func(r int) float32 {
+		hasSub := false
+		start := r * columns
+		end := min(start+columns, len(cards))
+		for _, card := range cards[start:end] {
+			if p.metaLine(m, card) != "" {
+				hasSub = true
+				break
+			}
+		}
+		return poster.Height(cardW, hasSub)
+	}
+	startRow, endRow, topSpacer, bottomSpacer := p.visibleWindow(c, rows, gap, rowH)
+	ui.Column(c).FillWidth().Gap(gap).Children(func() {
+		if topSpacer > 0 {
+			ui.Box(c).FillWidth().Height(topSpacer)
+		}
+		for r := startRow; r < endRow; r++ {
+			rowIdx := r
+			start := rowIdx * columns
+			end := min(start+columns, len(cards))
+			ui.Row(c).Key("grid-row:" + strconv.Itoa(rowIdx)).FillWidth().Gap(gap).AlignItems(ui.Start).Children(func() {
+				for i, card := range cards[start:end] {
+					p.posterCard(c, t, m, card, cardW, start+i)
+				}
+			})
+		}
+		if bottomSpacer > 0 {
+			ui.Box(c).FillWidth().Height(bottomSpacer)
 		}
 	})
+}
+
+func (p *Page) visibleWindow(c *ui.Context, rows int, gap float32, rowHeight func(int) float32) (start, end int, topSpacer, bottomSpacer float32) {
+	if rows == 0 {
+		return 0, 0, 0, 0
+	}
+	_, viewH := c.Size()
+	if viewH <= 0 {
+		return 0, rows, 0, 0
+	}
+	viewTop := p.scroll.Y - headerReserve - scrollOverscan
+	if viewTop < 0 {
+		viewTop = 0
+	}
+	viewBottom := p.scroll.Y + viewH + scrollOverscan
+
+	offsets := make([]float32, rows+1)
+	for r := 0; r < rows; r++ {
+		offsets[r+1] = offsets[r] + rowHeight(r) + gap
+	}
+	totalHeight := offsets[rows] - gap
+
+	start = rows
+	end = rows
+	for r := 0; r < rows; r++ {
+		rowBottom := offsets[r] + rowHeight(r)
+		if start == rows && rowBottom >= viewTop {
+			start = r
+		}
+		if offsets[r] > viewBottom {
+			end = r
+			break
+		}
+	}
+	if start >= end {
+		start = max(rows-1, 0)
+		end = rows
+	}
+	if start > 0 {
+		topSpacer = max(offsets[start]-gap, 0)
+	}
+	if end < rows {
+		bottomSpacer = max(totalHeight-offsets[end], 0)
+	}
+	return start, end, topSpacer, bottomSpacer
 }
 
 // posterCard is one 2:3 poster: the shared card from the poster package, with
@@ -429,9 +509,19 @@ func (p *Page) posterPlaceholder(c *ui.Context, t *ui.Theme) {
 
 // listView draws the compact rows the list toggle chooses.
 func (p *Page) listView(c *ui.Context, t *ui.Theme, m locales.Messages, cards []source.Card) {
-	ui.Column(c).FillWidth().Gap(8).Children(func() {
-		for i, card := range cards {
-			p.listRow(c, t, m, card, i)
+	const gap = float32(8)
+	start, end, topSpacer, bottomSpacer := p.visibleWindow(c, len(cards), gap, func(int) float32 {
+		return listRowHeight
+	})
+	ui.Column(c).FillWidth().Gap(gap).Children(func() {
+		if topSpacer > 0 {
+			ui.Box(c).FillWidth().Height(topSpacer)
+		}
+		for i := start; i < end; i++ {
+			p.listRow(c, t, m, cards[i], i)
+		}
+		if bottomSpacer > 0 {
+			ui.Box(c).FillWidth().Height(bottomSpacer)
 		}
 	})
 }

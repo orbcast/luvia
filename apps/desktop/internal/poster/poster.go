@@ -135,6 +135,15 @@ func FrameKey(ref source.Ref) string { return "poster:" + ref.String() }
 // FollowKey is the key of the follow switch inside a card.
 func FollowKey(ref source.Ref) string { return "mark:" + ref.String() }
 
+// Height returns the layout height of one poster card at width w.
+func Height(w float32, hasSubtitle bool) float32 {
+	h := w*Ratio + gap + titleHeight
+	if hasSubtitle {
+		h += gap + metaHeight
+	}
+	return h
+}
+
 // View lays one card at width w: the poster above, the title and the subtitle
 // under it.
 func (d Deps) View(c *ui.Context, t *ui.Theme, m locales.Messages, card Card, w float32, index int, actions Actions) {
