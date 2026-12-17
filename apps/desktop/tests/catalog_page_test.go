@@ -3,6 +3,7 @@ package tests
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -470,5 +471,95 @@ func TestCatalogLongTitleDoesNotOverlapNextCard(t *testing.T) {
 	}
 	if !hasTooltip {
 		t.Fatalf("expected long title button to expose full title tooltip %q", longTitle)
+	}
+}
+
+type pagedCatalogSource struct {
+	catalogSource
+	pages map[int]source.Page
+	errs  map[int]error
+	seen  []int
+}
+
+func (s *pagedCatalogSource) List(_ context.Context, q source.ListQuery) (source.Page, error) {
+	page := q.Page
+	if page < 1 {
+		page = 1
+	}
+	s.seen = append(s.seen, page)
+	if err := s.errs[page]; err != nil {
+		return source.Page{}, err
+	}
+	return s.pages[page], nil
+}
+
+// TestCatalogLoadsMorePagesAndShowsLoadedCount covers pagination: while more
+// pages remain, the header shows loaded count instead of a misleading total,
+// Load more appends unique cards for page 2, and a failed page fetch can retry
+// without losing already loaded cards.
+func TestCatalogLoadsMorePagesAndShowsLoadedCount(t *testing.T) {
+	card1 := source.Card{Ref: source.Ref{Source: "fake", ID: "1"}, Title: "First Show", Year: 2025, Kind: "series"}
+	card2 := source.Card{Ref: source.Ref{Source: "fake", ID: "2"}, Title: "Second Show", Year: 2025, Kind: "series"}
+	card3 := source.Card{Ref: source.Ref{Source: "fake", ID: "3"}, Title: "Third Show", Year: 2025, Kind: "series"}
+	src := &pagedCatalogSource{
+		pages: map[int]source.Page{
+			1: {Cards: []source.Card{card1, card2}, Page: 1, HasMore: true},
+			2: {Cards: []source.Card{card2, card3}, Page: 2, HasMore: false},
+		},
+		errs: map[int]error{
+			2: errors.New("page 2 timeout"),
+		},
+	}
+	store, err := library.Open("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := make(chan func(), 16)
+	page := catalog.New(catalog.Deps{
+		Source:  src,
+		Library: store,
+		Run:     func(fn func()) { run <- fn },
+	})
+	page.Start()
+	apply(t, run)
+
+	tt := ui.NewTester(func(c *ui.Context) {
+		theme := design.Theme(ui.DarkTheme())
+		c.SetTheme(&theme)
+		page.View(c)
+	}, 1100, 720)
+	tt.SetLocale("en")
+	tt.Frame()
+
+	if !tt.HasText(english.LibraryLoadedCount(2)) {
+		t.Fatalf("expected loaded count %q while more pages remain in %v", english.LibraryLoadedCount(2), tt.Texts())
+	}
+	if slices.Contains(tt.Texts(), english.LibraryCount(2)) {
+		t.Fatalf("header showed misleading total %q while hasMore=true in %v", english.LibraryCount(2), tt.Texts())
+	}
+	if err := tt.Click(english.LoadMore()); err != nil {
+		t.Fatalf("click load more: %v", err)
+	}
+	apply(t, run)
+	tt.Frame()
+
+	if !tt.HasText("First Show") || !tt.HasText(english.Retry()) {
+		t.Fatalf("expected existing cards preserved with Retry on page 2 failure in %v", tt.Texts())
+	}
+	delete(src.errs, 2)
+	if err := tt.Click(english.Retry()); err != nil {
+		t.Fatalf("click retry load more: %v", err)
+	}
+	apply(t, run)
+	tt.Frame()
+
+	if !tt.HasText("Third Show") {
+		t.Fatalf("expected page 2 card appended in %v", tt.Texts())
+	}
+	if !tt.HasText(english.LibraryCount(3)) {
+		t.Fatalf("expected final deduplicated count %q in %v", english.LibraryCount(3), tt.Texts())
+	}
+	if tt.HasText(english.LoadMore()) {
+		t.Fatalf("load more button remained after hasMore became false in %v", tt.Texts())
 	}
 }

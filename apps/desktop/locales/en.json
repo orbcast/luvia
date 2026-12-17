@@ -243,6 +243,23 @@
       }
     }
   },
+  "libraryLoadedCount": "{count, plural, one {# title loaded} other {# titles loaded}}",
+  "@libraryLoadedCount": {
+    "description": "Number of titles loaded so far while more pages remain",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "loadMore": "Load more",
+  "@loadMore": {
+    "description": "Button label to fetch the next page of catalog results"
+  },
+  "loadingMore": "Loading more...",
+  "@loadingMore": {
+    "description": "Status text shown while the next catalog page is loading"
+  },
   "searchLibrary": "Search the library",
   "@searchLibrary": {
     "description": "Placeholder of the resource library search box"

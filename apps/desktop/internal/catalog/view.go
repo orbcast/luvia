@@ -61,7 +61,7 @@ func (p *Page) View(c *ui.Context) ui.Element {
 	width, _ := c.Size()
 	left, right := margins(width)
 
-	scroll := ui.Scroll(c).Fill().Background(t.Background).ScrollbarAxes(false, true)
+	scroll := ui.Scroll(c).Fill().Background(t.Background).ScrollbarAxes(false, true).TrackScroll(&p.scroll)
 	scroll.Children(func() {
 		ui.Column(c).FillWidth().
 			Padding(design.PageTopInset(c.TitleBar().Bottom), right, 64+design.BottomClearance(width), left).
@@ -70,8 +70,12 @@ func (p *Page) View(c *ui.Context) ui.Element {
 			p.tabs(c, t, m, width)
 			p.filters(c, t, m, width)
 			p.results(c, t, m, width)
+			p.moreFooter(c, t, m)
 		})
 	})
+	if p.scroll.MaxY > 0 && p.scroll.Y >= p.scroll.MaxY-240 {
+		p.scheduleLoadMore()
+	}
 	return scroll
 }
 
@@ -84,7 +88,13 @@ func (p *Page) header(c *ui.Context, t *ui.Theme, m locales.Messages, width floa
 	}
 	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(10).Children(func() {
 		ui.Text(c, m.Library()).FontSize(titleSize).Bold().TextColor(t.Text)
-		ui.Text(c, m.LibraryCount(len(p.cards))).FontSize(13).TextColor(t.TextMuted)
+		if !p.loading || len(p.cards) > 0 {
+			countText := m.LibraryCount(len(p.cards))
+			if p.hasMore {
+				countText = m.LibraryLoadedCount(len(p.cards))
+			}
+			ui.Text(c, countText).FontSize(13).TextColor(t.TextMuted)
+		}
 	})
 }
 
@@ -538,6 +548,55 @@ func (p *Page) errorView(c *ui.Context, t *ui.Theme, m locales.Messages) {
 		})
 		if retry.Clicked() {
 			p.Retry()
+		}
+	})
+}
+
+// moreFooter renders pagination controls below the catalog results: a live
+// spinner while fetching the next page, an inline retry when a page fetch
+// fails, or an explicit load-more button while more pages remain.
+func (p *Page) moreFooter(c *ui.Context, t *ui.Theme, m locales.Messages) {
+	if p.loading || p.err != nil || len(p.cards) == 0 {
+		return
+	}
+	if p.loadingMore {
+		ui.Row(c).FillWidth().Padding(16, 0).Justify(ui.Center).AlignItems(ui.Center).Gap(8).Children(func() {
+			ui.Spinner(c).Size(14, 14).TextColor(t.TextMuted)
+			ui.Text(c, m.LoadingMore()).FontSize(12.5).TextColor(t.TextMuted)
+		})
+		return
+	}
+	if p.moreErr != nil {
+		ui.Row(c).FillWidth().Padding(16, 0).Justify(ui.Center).AlignItems(ui.Center).Gap(10).Children(func() {
+			ui.Text(c, p.moreErr.Error()).FontSize(12).TextColor(t.TextMuted).MaxLines(1)
+			retry := ui.ButtonBase(c).Height(30).Radius(8).PaddingX(12).Label(m.Retry()).
+				Background(t.Surface).Border(1, t.Border)
+			if retry.Hovered() {
+				retry.Background(t.SurfaceHover)
+			}
+			retry.Children(func() {
+				ui.Text(c, m.Retry()).FontSize(12).TextColor(t.Text)
+			})
+			if retry.Clicked() {
+				p.loadMore()
+			}
+		})
+		return
+	}
+	if !p.hasMore {
+		return
+	}
+	ui.Row(c).FillWidth().Padding(16, 0).Justify(ui.Center).Children(func() {
+		more := ui.ButtonBase(c).Height(34).Radius(10).PaddingX(18).Label(m.LoadMore()).
+			Background(t.Surface).Border(1, t.Border)
+		if more.Hovered() {
+			more.Background(t.SurfaceHover)
+		}
+		more.Children(func() {
+			ui.Text(c, m.LoadMore()).FontSize(12.5).TextColor(t.Text)
+		})
+		if more.Clicked() {
+			p.loadMore()
 		}
 	})
 }

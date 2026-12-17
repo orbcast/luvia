@@ -834,6 +834,48 @@ func (msgs Messages) LibraryCount(count int) string {
 	return Catalog.Format(msgs.locale, "libraryCount", map[string]any{"count": count})
 }
 
+// LibraryLoadedCount says "{count, plural, one {# title loaded} other {# titles loaded}}"
+// in the language the app shows.
+//
+// Number of titles loaded so far while more pages remain
+func LibraryLoadedCount(count int) string { return In(i18n.Locale()).LibraryLoadedCount(count) }
+
+// LibraryLoadedCount says "{count, plural, one {# title loaded} other {# titles loaded}}"
+// in the language of msgs.
+//
+// Number of titles loaded so far while more pages remain
+func (msgs Messages) LibraryLoadedCount(count int) string {
+	return Catalog.Format(msgs.locale, "libraryLoadedCount", map[string]any{"count": count})
+}
+
+// LoadMore says "Load more"
+// in the language the app shows.
+//
+// Button label to fetch the next page of catalog results
+func LoadMore() string { return In(i18n.Locale()).LoadMore() }
+
+// LoadMore says "Load more"
+// in the language of msgs.
+//
+// Button label to fetch the next page of catalog results
+func (msgs Messages) LoadMore() string {
+	return Catalog.Format(msgs.locale, "loadMore", nil)
+}
+
+// LoadingMore says "Loading more..."
+// in the language the app shows.
+//
+// Status text shown while the next catalog page is loading
+func LoadingMore() string { return In(i18n.Locale()).LoadingMore() }
+
+// LoadingMore says "Loading more..."
+// in the language of msgs.
+//
+// Status text shown while the next catalog page is loading
+func (msgs Messages) LoadingMore() string {
+	return Catalog.Format(msgs.locale, "loadingMore", nil)
+}
+
 // SearchLibrary says "Search the library"
 // in the language the app shows.
 //

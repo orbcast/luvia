@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
 
 	"luvia/apps/desktop/internal/library"
 	"luvia/apps/desktop/internal/media"
@@ -64,11 +65,17 @@ type Page struct {
 	// filters below narrow it at draw time so they cost no extra request.
 	cards []source.Card
 
-	loading bool
-	err     error
-	started bool
-	gen     uint64 // bumped per request so a late answer can be dropped
-	redraw  func()
+	page        int
+	hasMore     bool
+	loading     bool
+	loadingMore bool
+	moreQueued  bool
+	err         error
+	moreErr     error
+	started     bool
+	gen         uint64 // bumped per request so a late answer can be dropped
+	redraw      func()
+	scroll      ui.ScrollState
 	// poster draws every wall of titles on the page: one card shared with
 	// Discover, Following and the search results.
 	poster poster.Deps
@@ -113,6 +120,9 @@ func (p *Page) reload() {
 	kind := categoryKind(p.category)
 	src := p.deps.Source
 	p.loading, p.err = true, nil
+	p.loadingMore, p.moreErr, p.moreQueued = false, nil, false
+	p.page, p.hasMore = 0, false
+	p.scroll.Y = 0
 	p.invalidate()
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), requestTimeout)
@@ -128,10 +138,87 @@ func (p *Page) reload() {
 				p.cards = nil
 			} else {
 				p.cards = found.Cards
+				p.page = max(found.Page, 1)
+				p.hasMore = found.HasMore
 			}
 			p.invalidate()
 		})
 	}()
+}
+
+// scheduleLoadMore defers fetching the next page onto the main runner so a
+// scroll frame never starts a goroutine synchronously inside View.
+func (p *Page) scheduleLoadMore() {
+	if p.moreQueued || p.loading || p.loadingMore || !p.hasMore || p.moreErr != nil || p.deps.Source == nil {
+		return
+	}
+	p.moreQueued = true
+	p.deps.Run(func() {
+		p.loadMore()
+	})
+}
+
+// loadMore fetches the next page of cards for the active category and appends
+// unseen entries while preserving earlier pages if the request fails.
+func (p *Page) loadMore() {
+	p.moreQueued = false
+	if p.loading || p.loadingMore || !p.hasMore || p.deps.Source == nil {
+		return
+	}
+	gen := p.gen
+	keyword := p.query
+	kind := categoryKind(p.category)
+	nextPage := p.page + 1
+	if nextPage < 2 {
+		nextPage = 2
+	}
+	src := p.deps.Source
+	p.loadingMore, p.moreErr = true, nil
+	p.invalidate()
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), requestTimeout)
+		defer cancel()
+		found, err := src.List(ctx, source.ListQuery{Keyword: keyword, Kind: kind, Page: nextPage})
+		p.deps.Run(func() {
+			if gen != p.gen {
+				return
+			}
+			p.loadingMore = false
+			if err != nil {
+				p.moreErr = err
+			} else {
+				p.cards = appendUniqueCards(p.cards, found.Cards)
+				if found.Page > p.page {
+					p.page = found.Page
+				} else {
+					p.page = nextPage
+				}
+				p.hasMore = found.HasMore
+			}
+			p.invalidate()
+		})
+	}()
+}
+
+func appendUniqueCards(existing, incoming []source.Card) []source.Card {
+	if len(incoming) == 0 {
+		return existing
+	}
+	seen := make(map[string]struct{}, len(existing))
+	for _, card := range existing {
+		seen[card.Ref.String()] = struct{}{}
+	}
+	out := make([]source.Card, len(existing), len(existing)+len(incoming))
+	copy(out, existing)
+	for _, card := range incoming {
+		key := card.Ref.String()
+		if _, ok := seen[key]; ok {
+			continue
+		}
+		seen[key] = struct{}{}
+		out = append(out, card)
+	}
+	return out
 }
 
 // selectCategory switches tabs and loads that category's first page.
