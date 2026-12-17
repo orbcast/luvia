@@ -421,3 +421,44 @@ func TestCatalogFavoritesAndFilters(t *testing.T) {
 		t.Fatalf("latest sort lost title in %v", tt.Texts())
 	}
 }
+
+// TestCatalogLongTitleDoesNotOverlapNextCard verifies that an overly long
+// show title is constrained to its own card width and does not extend into the
+// neighbouring card.
+func TestCatalogLongTitleDoesNotOverlapNextCard(t *testing.T) {
+	longTitle := "重生后小辣椒用空间搬空老公全家而且名字还特别特别长"
+	nextTitle := "重生后我逆转了生死绝境"
+	cards := []source.Card{
+		{Ref: source.Ref{Source: "fake", ID: "1"}, Title: longTitle, Year: 2025, Kind: "series"},
+		{Ref: source.Ref{Source: "fake", ID: "2"}, Title: nextTitle, Year: 2025, Kind: "series"},
+	}
+	store, err := library.Open("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := make(chan func(), 8)
+	page := catalog.New(catalog.Deps{
+		Source:  &catalogSource{cards: cards},
+		Library: store,
+		Run:     func(fn func()) { run <- fn },
+	})
+	page.Start()
+	apply(t, run)
+
+	tt := ui.NewTester(func(c *ui.Context) {
+		theme := design.Theme(ui.DarkTheme())
+		c.SetTheme(&theme)
+		page.View(c)
+	}, 1100, 720)
+	tt.SetLocale("en")
+	tt.Frame()
+
+	first, ok1 := tt.Find(longTitle)
+	second, ok2 := tt.Find(nextTitle)
+	if !ok1 || !ok2 {
+		t.Fatalf("missing card titles: ok1=%v ok2=%v texts=%v", ok1, ok2, tt.Texts())
+	}
+	if first.X+first.W > second.X {
+		t.Fatalf("long title overlaps next card: first=(x=%.1f,w=%.1f) second=(x=%.1f,w=%.1f)", first.X, first.W, second.X, second.W)
+	}
+}

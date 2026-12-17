@@ -313,14 +313,23 @@ func (d Deps) title(c *ui.Context, t *ui.Theme, card Card, actions Actions) {
 			actions.Open()
 		}
 		button.Children(func() {
-			ui.Row(c).FillWidth().Children(func() {
-				for _, run := range titleRuns(card) {
+			ui.Row(c).FillWidth().Clip().Children(func() {
+				runs := titleRuns(card)
+				if len(runs) == 1 && !runs[0].Match {
+					ui.Text(c, runs[0].Text).FontSize(15).FontWeight(600).
+						TextColor(t.Text).SingleLine().Grow(1).MinWidth(0)
+					return
+				}
+				for _, run := range runs {
 					ink := t.Text
 					if run.Match {
 						ink = t.Accent
 					}
-					ui.Text(c, run.Text).FontSize(15).FontWeight(600).
-						TextColor(ink).MaxLines(1).Shrink(0)
+					text := ui.Text(c, run.Text).FontSize(15).FontWeight(600).
+						TextColor(ink).SingleLine()
+					if !run.Match {
+						text.MinWidth(0)
+					}
 				}
 			})
 		})
