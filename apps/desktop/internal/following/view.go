@@ -29,8 +29,8 @@ const (
 	// get, and maxColumns caps a wide window's row so a poster keeps its
 	// weight instead of shrinking to a stamp.
 	posterGap    = 20
-	minPoster    = 120
-	maxColumns   = 7
+	minPoster    = 128
+	maxColumns   = 6
 	continueWide = 3
 	// continueRatio is a continue card's frame: an episode still, not a poster.
 	continueRatio = 9.0 / 16.0

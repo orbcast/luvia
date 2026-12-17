@@ -16,10 +16,10 @@ import (
 )
 
 const (
-	tabHeight       = 52
-	tabHeightDocked = 44
-	tabGap          = 12
-	minPosterWidth  = 120
+	tabHeight       = 40
+	tabHeightDocked = 36
+	tabGap          = 10
+	minPosterWidth  = 128
 	maxColumns      = 6
 	posterGap       = 20
 	// tabColsDocked lays the six category pills three to a row on a narrow
@@ -302,7 +302,6 @@ func (p *Page) results(c *ui.Context, t *ui.Theme, m locales.Messages, width flo
 		return
 	}
 	cards := p.visible()
-	p.sectionRow(c, t, m, len(cards))
 	if len(cards) == 0 {
 		p.stateText(c, t, m.LibraryEmpty(), 14)
 		return

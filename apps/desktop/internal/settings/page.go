@@ -202,20 +202,23 @@ func (p *Page) View(c *ui.Context) ui.Element {
 	}
 
 	width, _ := c.Size()
-	inset := design.Inset(width)
+	left, right := design.Inset(width), float32(design.PageGutter)
+	if design.Docked(width) {
+		left, right = design.NarrowGutter, design.NarrowGutter
+	}
 	card := design.SettingCardSpec(&theme)
 	// The page scrolls like the other navigation pages: the groups share one
 	// ordinary window, and a shorter one still reaches the last row by wheel
 	// or by dragging instead of hiding it.
 	scroll := ui.Scroll(c).Fill().Background(theme.Background).ScrollbarAxes(false, true)
 	scroll.Children(func() {
-		ui.Column(c).FillWidth().
-			Padding(design.PageTopInset(c.TitleBar().Bottom), inset, 32+design.BottomClearance(width), inset).
+		ui.Column(c).FillWidth().AlignItems(ui.Center).
+			Padding(design.PageTopInset(c.TitleBar().Bottom), right, 32+design.BottomClearance(width), left).
 			Gap(18).Children(func() {
-			ui.Column(c).MaxWidth(560).Gap(14).Children(func() {
+			ui.Column(c).FillWidth().MaxWidth(600).Gap(14).Children(func() {
 				ui.Text(c, m.Settings()).FontSize(26).Bold().TextColor(theme.Text)
 				ui.Column(c).FillWidth().Radius(card.Radius).Background(card.Fill).Border(1, card.Border).
-					Padding(20, 20, 10, 20).Gap(2).Children(func() {
+					Padding(20).Gap(2).Children(func() {
 					p.group(c, &theme, m.AppearanceAndLanguage(), func() {
 						p.row(c, &theme, m.Appearance(), []string{m.FollowSystem(), m.Light(), m.Dark()}, &p.theme)
 						p.rule(c, &theme)
@@ -228,7 +231,7 @@ func (p *Page) View(c *ui.Context) ui.Element {
 				names, stored := p.visibleSecrets()
 				if len(ids) > 1 || len(names) > 0 {
 					ui.Column(c).FillWidth().Radius(card.Radius).Background(card.Fill).Border(1, card.Border).
-						Padding(20, 20, 10, 20).Gap(2).Children(func() {
+						Padding(20).Gap(2).Children(func() {
 						title := m.DataSourceAndKeys()
 						if len(names) == 0 {
 							title = m.DataSource()
@@ -248,7 +251,7 @@ func (p *Page) View(c *ui.Context) ui.Element {
 				}
 				if p.deps.AutomaticChecks != nil {
 					ui.Column(c).FillWidth().Radius(card.Radius).Background(card.Fill).Border(1, card.Border).
-						Padding(20, 20, 10, 20).Gap(2).Children(func() {
+						Padding(20).Gap(2).Children(func() {
 						p.group(c, &theme, m.UpdateSettings(), func() {
 							p.updateRows(c, &theme, m)
 						})
