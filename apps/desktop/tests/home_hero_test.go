@@ -190,15 +190,10 @@ func TestHeroBlendsIntoThePage(t *testing.T) {
 	}
 }
 
-// coverEdgeGap is how far a sampled pixel sits from the cover card's edge: a
-// column on the border itself is the card's own hairline, not a gap.
-const coverEdgeGap = 2
-
-// TestHeroCoverLeadsWithThePoster checks the banner's two layers: the poster
-// keeps its own colors in the cover card at the left of the copy, while the
-// ground behind is the backdrop, not a sharp copy of that poster. Different
-// flat colors tell the two apart whatever scrims sit on top.
-func TestHeroCoverLeadsWithThePoster(t *testing.T) {
+// TestHeroShowsFullBleedBackdrop checks that the Apple TV-style banner paints
+// the title's backdrop across the full hero stage rather than placing a separate
+// poster card beside the copy.
+func TestHeroShowsFullBleedBackdrop(t *testing.T) {
 	const width, height = 1200, 800
 	const posterURL, backdropURL = "https://cdn.example/doctor.jpg", "https://cdn.example/doctor-wide.jpg"
 	posterInk := color.RGBA{R: 220, A: 255}
@@ -237,62 +232,18 @@ func TestHeroCoverLeadsWithThePoster(t *testing.T) {
 				t.Fatal("no image")
 			}
 
-			// The banner is 55% of the window and the cover hangs from the chrome
-			// line, so mid-height still sits in the part of the backdrop the mask
-			// keeps opaque.
 			inset := int(design.Inset(width))
-			y := int(0.5 * 0.55 * height)
-			cover := sampleAt(t, canvas, inset+24, y)
-			if !(cover[0] > 140 && cover[2] < 110) {
-				t.Fatalf("cover at x=%d is %v, want the poster's red", inset+24, cover)
-			}
-			// The cover's top edge shares the AppShell's own line, so its
-			// colors are already there just below where the column starts.
-			top := sampleAt(t, canvas, inset+24, int(design.ChromeTop(0))+4)
-			if !(top[0] > 140 && top[2] < 110) {
-				t.Fatalf("cover top is %v at the chrome line, want the poster's red", top)
-			}
-			// The ground is the backdrop itself, still blue behind the copy: the
-			// side scrim's own ramp ends at SideEnd and the small colour left
-			// out there is the page fade's business, which TestHeroBlendsIntoThePage
-			// measures along the banner's foot.
-			ground := sampleAt(t, canvas, width-int(design.Inset(width))+24, y)
+			y := int(0.25 * height)
+			ground := sampleAt(t, canvas, width-int(design.PageGutter)-24, y)
 			if ground[2] < 90 || ground[2] < ground[0]+60 {
 				t.Fatalf("banner ground is %v, want the backdrop's blue", ground)
 			}
-
 			title, ok := tt.Find("Doctor X")
 			if !ok {
 				t.Fatalf("no hero title in %v", tt.Texts())
 			}
-			// The copy starts after the poster's own edge, never on top of it. A
-			// run of poster colour counts only once it is wider than a glyph: the
-			// title's antialiasing over the backdrop's blue throws single red
-			// pixels well to its right, which a bare per-column test would call
-			// poster.
-			right := inset
-			for x := inset; x < width/2; x++ {
-				c := sampleAt(nil, canvas, x, y)
-				if c[0] > 140 && c[2] < 110 {
-					right = x
-				}
-				if run := x - right; run >= 16 {
-					break
-				}
-			}
-			if title.X < float32(right)+8 {
-				t.Fatalf("title starts at %v, inside the cover that reaches %d", title.X, right)
-			}
-
-			// The cover card is a solid block while the copy beside it is not, so
-			// every column between the card and the title stays clear of poster
-			// colour. One scan stop cannot prove that on its own: a pixel of the
-			// title's own antialiasing over the backdrop's blue passes the colour
-			// test and would carry the reach forward by tens of pixels.
-			for x := right + coverEdgeGap; x < int(title.X); x++ {
-				if c := sampleAt(nil, canvas, x, y); c[0] > 140 && c[2] < 110 {
-					t.Fatalf("column %d is %v, poster colour inside the gap before the copy at %v", x, c, title.X)
-				}
+			if int(title.X) < inset-2 || int(title.X) > inset+4 {
+				t.Fatalf("title starts at %v, want left inset %d", title.X, inset)
 			}
 		})
 	}

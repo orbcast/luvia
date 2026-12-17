@@ -22,24 +22,16 @@ const (
 	// narrows; the column count follows from it.
 	minCardWidth  = 150
 	heroMinHeight = 320
-	heroMaxHeight = 430
-	// heroCoverShare is how much of the window's height the banner's cover
-	// takes in the wide layout, and heroBreath the room the banner leaves below
-	// the cover and its copy. A docked page sizes its banner by heroDockedShare
-	// instead, because its copy sits beside a smaller cover.
-	heroCoverShare  = 0.36
-	heroBreath      = 40
-	heroDockedShare = 0.48
-	// heroShortHeight is the window height under which the banner stops
-	// following the window and moves to its floor, because a banner that
-	// tracks a 400-pixel window would push its own copy off the bottom.
-	heroShortHeight = 560
-	captionWidth    = 760
+	heroMaxHeight = 460
+	// heroWideShare is the share of the window's height the full-bleed hero
+	// takes in the wide layout; a docked page uses heroDockedShare so copy
+	// and actions stay comfortable above the fold.
+	heroWideShare   = 0.50
+	heroDockedShare = 0.46
+	captionWidth    = 580
 	actionHeight    = 46
 	sectionGap      = 40
-	cardGap         = 12
-	slideWidth      = 66
-	slideHeight     = 38
+	cardGap         = 14
 	posterGap       = 14
 
 	// dayPosterRows caps what one day shows: two rows of posters, which is six
@@ -48,13 +40,6 @@ const (
 	// dayPosterMinWidth is the narrowest artwork a title stays recognizable
 	// at, and what decides how many columns a day's row takes.
 	dayPosterMinWidth = 110
-
-	// coverGap separates the banner's cover from its copy, coverRadius rounds
-	// that cover, and coverRatio is a poster's height over its width, so the
-	// hero cover keeps the artwork's own shape instead of a hero-sized crop.
-	coverGap    = 28
-	coverRadius = 16
-	coverRatio  = poster.Ratio
 
 	// continueScrim is how tall the shading under a continue-watching frame's
 	// track and play mark is, in share of the frame's height and in pixels.
@@ -67,6 +52,15 @@ const (
 	// dayCountWidth is the width under which the day drops its count.
 	dayCountWidth = 76
 )
+
+// margins are the page's left and right gutters. The left clears the floating
+// AppShell; the right uses PageGutter so wide pages align with Catalog and Search.
+func margins(width float32) (left, right float32) {
+	if design.Docked(width) {
+		return design.NarrowGutter, design.NarrowGutter
+	}
+	return design.Inset(width), design.PageGutter
+}
 
 // View builds the Discover page inside the AppShell's content area.
 func (p *Page) View(c *ui.Context) ui.Element {
@@ -110,7 +104,7 @@ func (p *Page) heroView(c *ui.Context, t *ui.Theme, m locales.Messages, width, h
 		return
 	}
 	card := featured[slide]
-	heroHeight, coverHeight := heroBand(c.TitleBar().Bottom, width, height)
+	heroHeight := heroBand(c.TitleBar().Bottom, width, height)
 	hero := ui.Box(c).FillWidth().Height(heroHeight).Clip()
 	hero.Children(func() {
 		p.artwork(c, t, card.BackdropURL, card.PosterURL)
@@ -147,7 +141,7 @@ func (p *Page) heroView(c *ui.Context, t *ui.Theme, m locales.Messages, width, h
 			},
 		})
 
-		bandBottom := p.heroCaption(c, t, m, card, heroHeight, coverHeight, width)
+		bandBottom := p.heroCaption(c, t, m, card, heroHeight, width)
 		if !design.Docked(width) {
 			p.heroSlides(c, t, width, false, bandBottom)
 		}
@@ -155,35 +149,18 @@ func (p *Page) heroView(c *ui.Context, t *ui.Theme, m locales.Messages, width, h
 	p.hovering = hero.Hovered()
 }
 
-// heroBand returns the banner's height and its cover's height. The cover follows
-// the window's height, and the banner hugs it: the cover hangs from the chrome
-// line, the copy sits on its bottom edge, and heroBreath is the room the banner
-// leaves below that band before the page's sections begin. A short window stops
-// the banner from growing, so the copy keeps its lines instead of being clipped;
-// a docked page stacks the copy beside the cover and keeps to a share of the
-// window, with the cover a thumbnail.
-func heroBand(barBottom, width, height float32) (heroHeight, coverHeight float32) {
+// heroBand returns the full-bleed banner's height. It scales smoothly with the
+// window while keeping enough room for the bottom-left caption and actions.
+func heroBand(barBottom, width, height float32) float32 {
 	if design.Docked(width) {
-		heroHeight = clamp(height*heroDockedShare, 280, heroMaxHeight)
-		coverHeight = clamp(heroHeight*0.5, 132, 190)
-		return heroHeight, coverHeight
+		return clamp(height*heroDockedShare, 280, 400)
 	}
-	window := height
-	if window < heroShortHeight {
-		window = heroShortHeight
-	}
-	coverHeight = clamp(window*heroCoverShare, 192, 330)
-	heroHeight = design.ChromeTop(barBottom) + coverHeight + heroBreath
-	if heroHeight < heroMinHeight {
-		heroHeight = heroMinHeight
-	}
-	return heroHeight, coverHeight
+	floor := max(heroMinHeight, design.ChromeTop(barBottom)+240)
+	return clamp(height*heroWideShare, floor, heroMaxHeight)
 }
 
-// artwork paints the slide's cover across the banner, blurred: the still is
-// the hero's ground, a wash of its own colors, while the cover card and the
-// copy carry the details. It stays opaque long enough to meet the page, so the
-// banner still ends without a line.
+// artwork paints the slide's full-bleed still across the banner, crisp and
+// unblurred, fading smoothly into the page background at the bottom.
 func (p *Page) artwork(c *ui.Context, t *ui.Theme, backdrop, posterURL string) {
 	url := backdrop
 	if url == "" {
@@ -192,7 +169,6 @@ func (p *Page) artwork(c *ui.Context, t *ui.Theme, backdrop, posterURL string) {
 	if p.deps.Images != nil {
 		if bitmap := p.deps.Images.Bitmap(url); bitmap != nil {
 			ui.Image(c, bitmap).Absolute().Left(0).Right(0).Top(0).Bottom(0).Fit(ui.Cover).
-				Blur(design.ArtworkBlur()).
 				MaskLinearGradient(ui.LinearGradient{
 					Angle: 180,
 					Stops: []ui.GradientStop{
@@ -207,108 +183,54 @@ func (p *Page) artwork(c *ui.Context, t *ui.Theme, backdrop, posterURL string) {
 	ui.Box(c).Absolute().Left(0).Right(0).Top(0).Bottom(0).Gradient(t.Surface, t.Background, 160)
 }
 
-// heroCaption lays the banner's cover and copy on one band: the cover hangs
-// from the chrome line, and the copy sits on the cover's own bottom edge, so the
-// two read as one block rather than the copy sinking to the banner's floor. It
-// returns how far that band ends from the banner's bottom, which is where the
-// slides' thumbnails sit. A docked page has no chrome line to hang from, so the
-// cover and copy share the floor instead.
-func (p *Page) heroCaption(c *ui.Context, t *ui.Theme, m locales.Messages, card source.Card, heroHeight, coverHeight, width float32) float32 {
+// heroCaption lays the title, compact metadata, overview and actions at the
+// bottom-left of the full-bleed banner, Apple TV style.
+func (p *Page) heroCaption(c *ui.Context, t *ui.Theme, m locales.Messages, card source.Card, heroHeight, width float32) float32 {
 	art := design.OnArtwork(t)
-	inset := design.Inset(width)
-	titleSize := clamp(heroHeight*0.13, 30, 50)
-	available := width - 2*inset
-	copyWidth := clamp(width*0.52, 420, captionWidth)
-	bottom, gap := float32(32), float32(coverGap)
-	chromeTop := design.ChromeTop(c.TitleBar().Bottom)
-	coverWidth := coverHeight / coverRatio
+	left, right := margins(width)
+	titleSize := clamp(heroHeight*0.11, 30, 46)
+	available := width - left - right
+	copyWidth := clamp(available*0.58, 360, captionWidth)
+	bottom := float32(36)
 	docked := design.Docked(width)
 	if docked {
-		// Narrow: the copy owns what the cover leaves and keeps clear of the
-		// dock.
-		titleSize = clamp(heroHeight*0.11, 22, 32)
+		titleSize = clamp(heroHeight*0.10, 22, 32)
 		copyWidth = available
-		bottom, gap = 18, 14
-	}
-	// A poster never takes more than its share of the line, and the copy keeps
-	// its own room beside it.
-	coverWidth = clamp(coverWidth, 112, available*0.38)
-	if room := available - coverWidth - gap; copyWidth > room {
-		copyWidth = room
+		bottom = 18
+	} else if copyWidth > available {
+		copyWidth = available
 	}
 
-	row := ui.Row(c).Absolute().Left(inset).Gap(gap).AlignItems(ui.End).
-		Width(coverWidth + gap + copyWidth)
+	column := ui.Column(c).Absolute().Left(left).Bottom(bottom).Width(copyWidth).Gap(12)
 	if docked {
-		row.Bottom(bottom)
-	} else {
-		row.Top(chromeTop).Height(coverWidth * coverRatio)
+		column.Gap(9)
 	}
-	row.Children(func() {
-		cover := p.heroCover(c, t, card, coverWidth)
-		if !docked {
-			cover.AlignSelf(ui.Start)
-		}
-
-		column := ui.Column(c).Width(copyWidth).Gap(12)
+	column.Children(func() {
+		title := ui.Text(c, card.Title).FontSize(titleSize).Bold().TextColor(art.Ink)
 		if docked {
-			column.Gap(9)
+			title.MaxLines(2)
+		} else {
+			title.MaxLines(1)
 		}
-		column.Children(func() {
-			title := ui.Text(c, card.Title).FontSize(titleSize).Bold().TextColor(art.Ink)
-			if docked {
-				title.MaxLines(2)
-			} else {
-				title.MaxLines(1)
-			}
 
-			p.heroMeta(c, t, m, card)
+		p.heroMeta(c, t, m, card)
 
-			if card.Overview != "" {
-				// Two lines of synopsis: enough to place the title, short
-				// enough that a 400-pixel window still shows the actions.
-				ui.Text(c, card.Overview).FontSize(13).LineHeight(1.55).
-					TextColor(art.Muted).MaxLines(2)
-			}
-
-			p.heroActions(c, t, m, card)
-
-			if message, ok := p.noticeText(m); ok {
-				ui.Text(c, message).FontSize(11).TextColor(art.Muted)
-			}
-
-			if docked {
-				p.heroSlides(c, t, width, true, 0)
-			}
-		})
-	})
-
-	if docked {
-		return bottom
-	}
-	return heroHeight - chromeTop - coverWidth*coverRatio
-}
-
-// heroCover is the banner's own cover: the poster card floating beside the
-// copy, so a slide reads as a title with its artwork rather than as a
-// photograph with text laid over it.
-func (p *Page) heroCover(c *ui.Context, t *ui.Theme, card source.Card, w float32) ui.Element {
-	shadow, border := design.HeroCover(t)
-	frame := ui.Box(c).Width(w).Height(w*coverRatio).Radius(coverRadius).Clip().
-		Background(t.Surface).Border(1, border).Shadow(0, 18, 40, 0, shadow)
-	frame.Children(func() {
-		if p.deps.Images == nil {
-			return
+		if card.Overview != "" {
+			ui.Text(c, card.Overview).FontSize(13.5).LineHeight(1.55).
+				TextColor(art.Muted).MaxLines(2)
 		}
-		url := card.PosterURL
-		if url == "" {
-			url = card.BackdropURL
+
+		p.heroActions(c, t, m, card)
+
+		if message, ok := p.noticeText(m); ok {
+			ui.Text(c, message).FontSize(11).TextColor(art.Muted)
 		}
-		if bitmap := p.deps.Images.Bitmap(url); bitmap != nil {
-			ui.Image(c, bitmap).Fill().Fit(ui.Cover)
+
+		if docked {
+			p.heroSlides(c, t, width, true, 0)
 		}
 	})
-	return frame
+	return bottom
 }
 
 func (p *Page) heroMeta(c *ui.Context, t *ui.Theme, m locales.Messages, card source.Card) {
@@ -332,20 +254,20 @@ func (p *Page) heroMeta(c *ui.Context, t *ui.Theme, m locales.Messages, card sou
 	})
 }
 
-// qualityBadge states the hero print's resolution. It borrows the theme's
-// inverse pair so it reads light on the dark hero and dark on the washed
-// light one, standing clear of the muted metadata around it.
+// qualityBadge states the hero print's resolution as a subtle frosted pill so
+// it never competes with the primary play action.
 func (p *Page) qualityBadge(c *ui.Context, t *ui.Theme, m locales.Messages, card source.Card) {
+	art := design.OnArtwork(t)
 	label := m.QualityHd()
 	if hasQuality(card, "4K") {
 		label = m.Quality4k()
 	}
-	bg, fg := design.QualityBadge(t)
-	ui.Row(c).AlignItems(ui.Center).Gap(5).Radius(6).Padding(4, 9).Background(bg).Children(func() {
+	ui.Row(c).AlignItems(ui.Center).Gap(4).Radius(6).Padding(3, 8).
+		Background(art.Veil).Border(1, art.Border).Children(func() {
 		head, tail := splitBadge(label)
-		ui.Text(c, head).FontSize(12).Bold().TextColor(fg)
+		ui.Text(c, head).FontSize(11).Bold().TextColor(art.Ink)
 		if tail != "" {
-			ui.Text(c, tail).FontSize(11).TextColor(fg)
+			ui.Text(c, tail).FontSize(10.5).TextColor(art.Muted)
 		}
 	})
 }
@@ -459,60 +381,47 @@ func (p *Page) heroActions(c *ui.Context, t *ui.Theme, m locales.Messages, card 
 	})
 }
 
-// heroSlides is the slide picker: inline under the copy on a docked page, and
-// in the banner's bottom-right corner otherwise, where it sits on the same line
-// as the copy's own bottom so the slide's two clusters read together.
+// heroSlides is the minimal pill indicator in the banner's bottom-right corner
+// (or inline under the actions on a docked window), Apple TV style.
 func (p *Page) heroSlides(c *ui.Context, t *ui.Theme, width float32, inline bool, bottom float32) {
 	art := design.OnArtwork(t)
 	featured, hero := p.banner()
 	if len(featured) < 2 {
 		return
 	}
-	w, h := float32(slideWidth), float32(slideHeight)
-	row := ui.Row(c).AlignItems(ui.End).Gap(8)
+	_, right := margins(width)
+	row := ui.Row(c).AlignItems(ui.Center).Gap(6)
 	if inline {
-		w, h = 46, 28
-		row.FillWidth().Gap(6)
+		row.FillWidth().Padding(4, 0, 0, 0)
 	} else {
-		row.Absolute().Right(design.ContentMargin).Bottom(bottom)
+		row.Absolute().Right(right).Bottom(bottom)
 	}
 	row.Children(func() {
-		ui.Text(c, fmt.Sprintf("%02d / %02d", hero+1, len(featured))).FontSize(11).
-			TextColor(art.Muted).MarginEnd(4)
 		for i, slide := range featured {
 			index := i
-			ui.Column(c).Width(w).Gap(5).Children(func() {
-				thumb := ui.ButtonBase(c).Size(w, h).Radius(5).Clip().
-					Background(t.Surface).Label(slide.Title).Tooltip(slide.Title)
-				if index == hero {
-					thumb.Border(1.5, art.Ink)
-				}
-				thumb.Children(func() {
-					url := slide.BackdropURL
-					if url == "" {
-						url = slide.PosterURL
-					}
-					if p.deps.Images != nil {
-						if bitmap := p.deps.Images.Bitmap(url); bitmap != nil {
-							ui.Image(c, bitmap).Fill().Fit(ui.Cover)
-						}
-					}
-				})
-				if thumb.Clicked() {
-					p.Show(index)
-				}
-				bar := ui.Box(c).FillWidth().Height(2).Radius(1).Background(art.Track)
-				if index == hero {
-					bar.Background(t.Accent)
-				}
-			})
+			active := index == hero
+			w := float32(8)
+			if active {
+				w = 24
+			}
+			pill := ui.ButtonBase(c).Size(w, 6).Radius(3).Label(slide.Title).Tooltip(slide.Title)
+			if active {
+				pill.Background(art.Ink)
+			} else if pill.Hovered() {
+				pill.Background(art.Muted)
+			} else {
+				pill.Background(art.Track)
+			}
+			if pill.Clicked() {
+				p.Show(index)
+			}
 		}
 	})
 }
 
 func (p *Page) sectionView(c *ui.Context, t *ui.Theme, m locales.Messages, snap library.Snapshot, width float32) {
-	inset := design.Inset(width)
-	ui.Column(c).FillWidth().Padding(design.PageTop, inset, 64+design.BottomClearance(width), inset).
+	left, right := margins(width)
+	ui.Column(c).FillWidth().Padding(design.PageTop, right, 64+design.BottomClearance(width), left).
 		Gap(sectionGap).Children(func() {
 		p.continueSection(c, t, m, snap, width)
 		p.weekSection(c, t, m, snap, width)
@@ -553,7 +462,8 @@ func (p *Page) continueSection(c *ui.Context, t *ui.Theme, m locales.Messages, s
 			p.emptyPanel(c, t, m.EmptyContinue(), m.EmptyContinueHint())
 			return
 		}
-		available := width - 2*design.Inset(width)
+		left, right := margins(width)
+		available := width - left - right
 		columns := 4
 		switch {
 		case available < 2*minCardWidth+cardGap:
@@ -563,7 +473,7 @@ func (p *Page) continueSection(c *ui.Context, t *ui.Theme, m locales.Messages, s
 		case available < 4*minCardWidth+3*cardGap:
 			columns = 3
 		}
-		cardW := clamp((available-float32(columns-1)*cardGap)/float32(columns), minCardWidth, 260)
+		cardW := clamp((available-float32(columns-1)*cardGap)/float32(columns), minCardWidth, 290)
 		ui.Row(c).FillWidth().Gap(cardGap).AlignItems(ui.Start).Children(func() {
 			for i, progress := range snap.Continues {
 				if i >= columns {
@@ -631,8 +541,8 @@ func (p *Page) track(c *ui.Context, t *ui.Theme, progress library.Progress) {
 	art := design.OnArtwork(t)
 	watched := float32(progress.Position.Seconds() / progress.Duration.Seconds() * 100)
 	ui.Row(c).Absolute().Left(10).Right(10).Bottom(10).Height(3).Radius(2).Children(func() {
-		ui.Box(c).Height(3).Radius(2).Background(art.Track).FillWidth()
 		ui.Box(c).Height(3).Radius(2).Background(t.Accent).WidthPercent(clamp(watched, 0, 100))
+		ui.Box(c).Height(3).Radius(2).Background(art.Track).FillWidth()
 	})
 }
 
@@ -661,7 +571,8 @@ func (p *Page) weekSection(c *ui.Context, t *ui.Theme, m locales.Messages, snap 
 			)).FontSize(12).TextColor(t.TextMuted)
 		})
 
-		available := width - 2*design.Inset(width)
+		left, right := margins(width)
+		available := width - left - right
 		gap, low := float32(8), float32(84)
 		if design.Docked(width) {
 			gap, low = 6, 44
