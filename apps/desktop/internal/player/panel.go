@@ -484,14 +484,23 @@ func (p *Page) nowCard(c *ui.Context, t *ui.Theme, m locales.Messages, width flo
 	if !ok {
 		return
 	}
+	title := cellTitle(m, item)
+	var meta []string
+	if item.EP > 0 {
+		epLabel := m.EpisodeNumber(strconv.Itoa(item.EP))
+		if title != epLabel {
+			meta = append(meta, epLabel)
+		}
+	}
+	if item.Duration > 0 {
+		meta = append(meta, clock(item.Duration))
+	}
 	ui.Column(c).FillWidth().Radius(8).Padding(12).Gap(4).
 		Background(design.PlayerPanelSeat(t)).Children(func() {
-		head := m.EpisodeNumber(strconv.Itoa(item.EP))
-		if item.Duration > 0 {
-			head = joinMeta([]string{head, clock(item.Duration)})
+		if len(meta) > 0 {
+			ui.Text(c, joinMeta(meta)).FontSize(11).TextColor(t.TextMuted)
 		}
-		ui.Text(c, head).FontSize(11).TextColor(t.TextMuted)
-		ui.Text(c, cellTitle(m, item)).FontSize(12.5).TextColor(t.Text).MaxLines(2)
+		ui.Text(c, title).FontSize(12.5).TextColor(t.Text).MaxLines(2)
 		if p.detail.Overview != "" {
 			ui.Text(c, p.detail.Overview).FontSize(10.5).LineHeight(1.6).
 				TextColor(t.TextMuted).MaxLines(2)

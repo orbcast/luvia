@@ -803,6 +803,46 @@ func TestPlayerPanelFoldsAnIssueBothWays(t *testing.T) {
 	}
 }
 
+// TestPlayerPanelNowCardSkipsDuplicateEpisodeNumber verifies the now-playing
+// card does not repeat the episode number on both the metadata line and the
+// title line when the episode carries no topic.
+func TestPlayerPanelNowCardSkipsDuplicateEpisodeNumber(t *testing.T) {
+	_, _, tt := numberedPage(t, 4, "")
+	chooseView(t, tt, "Grid")
+	epLabel := "Episode 1"
+	count := 0
+	for _, text := range tt.Texts() {
+		if text == epLabel {
+			count++
+		}
+	}
+	// Top bar shows "Episode 1" once, matrix cell label shows it once, and
+	// nowCard should show it once as its title without repeating it on the
+	// metadata line above (so 3 total, not 4).
+	if count != 3 {
+		t.Fatalf("expected %q 3 times (top bar + matrix cell + nowCard title), got %d in %v", epLabel, count, tt.Texts())
+	}
+}
+
+// TestPlayerPanelNowCardKeepsEpisodeNumberWithTopic verifies the metadata line
+// still shows the episode number when the episode carries a distinct topic.
+func TestPlayerPanelNowCardKeepsEpisodeNumberWithTopic(t *testing.T) {
+	_, _, tt := namedPage(t, []string{"第1集 破冰", "第2集 重逢"}, []int{1, 2}, "")
+	chooseView(t, tt, "Grid")
+	epLabel := "Episode 1"
+	count := 0
+	for _, text := range tt.Texts() {
+		if text == epLabel {
+			count++
+		}
+	}
+	// Top bar shows "第1集 破冰", matrix cell label shows "破冰", and
+	// nowCard metadata line shows "Episode 1" once.
+	if count != 1 || !tt.HasText("破冰") {
+		t.Fatalf("expected %q once and topic %q, got %d in %v", epLabel, "破冰", count, tt.Texts())
+	}
+}
+
 // longIssueTitles is one issue carrying more videos than the panel shows at
 // once, so the issue has a fold.
 var longIssueTitles = []string{
