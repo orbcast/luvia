@@ -1205,7 +1205,7 @@ func (p *Page) sourceLine(c *ui.Context, t *ui.Theme, m locales.Messages, width 
 		// lets it shrink below the width its chips ask for, and Shrink(0) on
 		// each chip keeps that width: together they are the room it scrolls
 		// through.
-		ui.ScrollHorizontal(c).TrackScroll(&p.lineScroll).Grow(1).Height(24).MinWidth(0).Children(func() {
+		ui.ScrollHorizontal(c).TrackScroll(&p.lineScroll).ScrollbarAxes(false, false).Grow(1).Height(24).MinWidth(0).Children(func() {
 			ui.Row(c).AlignItems(ui.Center).Gap(6).Shrink(0).Children(func() {
 				for _, line := range lines {
 					value := line.ID
