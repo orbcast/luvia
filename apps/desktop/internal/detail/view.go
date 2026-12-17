@@ -388,8 +388,10 @@ func (p *Page) episodeGrid(c *ui.Context, t *ui.Theme, m locales.Messages, width
 		}
 	}
 	issues := groupByIssue(days)
-	ui.Column(c).FillWidth().Gap(22).Children(func() {
-		for _, issue := range issues {
+	p.issueFilterBar(c, t, m, issues)
+	visible := p.filterByIssue(issues)
+	ui.Column(c).FillWidth().Gap(14).Children(func() {
+		for _, issue := range visible {
 			p.issueBand(c, t, m, issue)
 		}
 	})
@@ -440,10 +442,65 @@ func (p *Page) varietyFilterBar(c *ui.Context, t *ui.Theme, m locales.Messages, 
 			})
 			if btn.Clicked() {
 				p.kindFilter = o.kind
+				p.issueFilter = -1
 				p.invalidate()
 			}
 		}
 	})
+}
+
+func (p *Page) issueFilterBar(c *ui.Context, t *ui.Theme, m locales.Messages, issues []issueGroup) {
+	if len(issues) < 2 {
+		return
+	}
+	s := design.DetailSurfaces(t)
+	ui.Row(c).FillWidth().Wrap().Gap(6).Children(func() {
+		p.issuePill(c, t, s, -1, m.CategoryAll())
+		for _, issue := range issues {
+			label := m.PanelSpecials()
+			if issue.Issue > 0 {
+				label = m.PanelIssueLabel(strconv.Itoa(issue.Issue))
+			}
+			p.issuePill(c, t, s, issue.Issue, label)
+		}
+	})
+}
+
+func (p *Page) issuePill(c *ui.Context, t *ui.Theme, s design.Surfaces, issue int, label string) {
+	active := p.issueFilter == issue
+	btn := ui.ButtonBase(c).Key("detail-issue:" + strconv.Itoa(issue)).Height(28).Radius(8).
+		PaddingX(10).Label(label)
+	if active {
+		btn.Background(s.TabSel).Border(1, s.TagBorder).TextColor(s.TabSelInk)
+	} else {
+		btn.Background(s.Chip).Border(1, s.ChipBorder).TextColor(t.TextMuted)
+	}
+	btn.Children(func() {
+		ink := t.TextMuted
+		if active {
+			ink = s.TabSelInk
+		}
+		txt := ui.Text(c, label).FontSize(11.5).TextColor(ink)
+		if active {
+			txt.Bold()
+		}
+	})
+	if btn.Clicked() {
+		p.issueFilter = issue
+		p.invalidate()
+	}
+}
+
+func (p *Page) filterByIssue(issues []issueGroup) []issueGroup {
+	if p.issueFilter < 0 {
+		return issues
+	}
+	for _, issue := range issues {
+		if issue.Issue == p.issueFilter {
+			return []issueGroup{issue}
+		}
+	}
+	return issues
 }
 
 func (p *Page) filterByKind(items []episodes.Item) []episodes.Item {
@@ -632,7 +689,8 @@ func (p *Page) issueBand(c *ui.Context, t *ui.Theme, m locales.Messages, issue i
 	for _, day := range issue.Days {
 		count += len(day.Items)
 	}
-	ui.Column(c).FillWidth().Gap(6).Children(func() {
+	ui.Column(c).FillWidth().Radius(14).Padding(14, 16).Gap(10).
+		Background(s.Card).Border(1, s.CardBorder).Children(func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
 			name := m.PanelSpecials()
 			if issue.Issue > 0 {
@@ -653,7 +711,7 @@ func (p *Page) issueBand(c *ui.Context, t *ui.Theme, m locales.Messages, issue i
 // right, both scrolled through together.
 func (p *Page) dayBand(c *ui.Context, t *ui.Theme, m locales.Messages, day episodeDay) {
 	ui.Row(c).FillWidth().AlignItems(ui.Start).Gap(14).Children(func() {
-		ui.Column(c).Width(74).Gap(3).Padding(0, 2, 2, 2).Children(func() {
+		ui.Column(c).Width(78).Gap(3).Padding(8, 2, 2, 2).Children(func() {
 			if !day.Date.IsZero() {
 				ui.Text(c, day.Date.Format("2006-01-02")).FontSize(11).
 					TextColor(t.TextMuted).NoWrap()
@@ -661,7 +719,7 @@ func (p *Page) dayBand(c *ui.Context, t *ui.Theme, m locales.Messages, day episo
 			ui.Text(c, strconv.Itoa(len(day.Items))).FontSize(10).
 				TextColor(design.PlayerPanelQuiet(t)).NoWrap()
 		})
-		ui.Column(c).Grow(1).Gap(1).Children(func() {
+		ui.Column(c).Grow(1).Gap(2).Children(func() {
 			for _, item := range day.Items {
 				p.episodeRow(c, t, m, item)
 			}
@@ -669,12 +727,16 @@ func (p *Page) dayBand(c *ui.Context, t *ui.Theme, m locales.Messages, day episo
 	})
 }
 
-// episodeRow is one video: its version on the left where the eye can compare
-// them down the band, its subject taking the rest of the line and giving up a
-// word only when the line runs out.
+// episodeRow is one video: left-aligned version badge and subject, with
+// selection and watched state at the edges.
 func (p *Page) episodeRow(c *ui.Context, t *ui.Theme, m locales.Messages, item episodes.Item) {
 	selected := item.Index == p.selected
+	seen := p.seenEpisode(item)
 	bg, _, ink := design.EpisodeChip(t, selected)
+	if !selected && !seen {
+		ink = t.Text
+	}
+	s := design.DetailSurfaces(t)
 	kind := videoKindLabel(m, item.Kind)
 	subject := subjectOf(m, item)
 	if subject == "" {
@@ -683,25 +745,34 @@ func (p *Page) episodeRow(c *ui.Context, t *ui.Theme, m locales.Messages, item e
 		kind, subject = "", kind
 	}
 	label := joinWords([]string{kind, subject})
-	button := ui.ButtonBase(c).Key("episode:" + item.Episode.ID).FillWidth().Height(34).Radius(8).
-		PaddingX(10).AlignItems(ui.Center).Gap(10).Background(ui.Transparent).
+	button := ui.ButtonBase(c).Key("episode:" + item.Episode.ID).FillWidth().Height(36).Radius(8).
+		PaddingX(10).Justify(ui.Start).AlignItems(ui.Center).Gap(10).Background(ui.Transparent).
 		Label(label)
 	if selected {
-		button.Border(1, design.PlayerPanelSeat(t))
-	}
-	if button.Hovered() {
+		button.Background(bg).Border(1, design.PlayerPanelSeat(t))
+	} else if button.Hovered() {
 		button.Background(bg)
 	}
 	button.Children(func() {
-		ui.Box(c).Width(2).Height(14).Radius(1).Background(ui.Transparent)
-		// The version holds a fixed slot so the subjects start on one line: a
-		// column of words read down tells the cuts apart at a glance.
-		ui.Row(c).Width(52).Justify(ui.End).Children(func() {
-			if kind != "" {
-				ui.Text(c, kind).FontSize(11).TextColor(design.PlayerPanelQuiet(t)).NoWrap()
+		barColor := ui.Transparent
+		if selected {
+			barColor = t.Accent
+		}
+		ui.Box(c).Width(2).Height(14).Radius(1).Background(barColor)
+		if kind != "" {
+			kindInk := t.TextMuted
+			if item.Kind == episodes.KindMain {
+				kindInk = t.Text
 			}
-		})
-		ui.Text(c, subject).FontSize(12.5).TextColor(ink).MaxLines(1)
+			ui.Row(c).Width(48).Justify(ui.Center).Radius(5).Padding(2, 6).
+				Background(s.Chip).Border(1, s.ChipBorder).Children(func() {
+				ui.Text(c, kind).FontSize(11).TextColor(kindInk).NoWrap()
+			})
+		}
+		ui.Text(c, subject).Grow(1).FontSize(13).TextColor(ink).MaxLines(1)
+		if seen {
+			ui.Icon(c, icons.Parse("check-linear")).Size(13, 13).TextColor(t.TextMuted)
+		}
 	})
 	if button.Clicked() {
 		p.Play(item.Index)

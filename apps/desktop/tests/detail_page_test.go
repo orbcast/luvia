@@ -577,3 +577,48 @@ func TestDetailGivesEveryMatrixCellTheSameWidth(t *testing.T) {
 		t.Fatalf("the second row starts at %v, want the first cell's %v", last.X, first.X)
 	}
 }
+
+// TestDetailVarietyFiltersByIssueAndLeftAlignsRows covers the domestic-style
+// variety picker: issue pills narrow the list to one issue, kind pills filter
+// cuts, and episode rows align beside the date column instead of centering.
+func TestDetailVarietyFiltersByIssueAndLeftAlignsRows(t *testing.T) {
+	src, ref := sampleTitle()
+	src.detail.Kind = source.Variety
+	src.episodes = []source.Episode{
+		{Media: ref, ID: "e1", Title: "2026-10-12 第1期 上 泼水猎词正片"},
+		{Media: ref, ID: "e2", Title: "2026-10-18 第2期 下 越野挑战纯享"},
+		{Media: ref, ID: "e3", Title: "2026-11-02 第4期 加更 幕后彩蛋"},
+	}
+	src.detail.EpisodeCount = len(src.episodes)
+	tt := openDetail(t, src, ref)
+
+	dateBox, ok := tt.Find("2026-10-12")
+	if !ok {
+		t.Fatalf("date column missing: %v", tt.Texts())
+	}
+	rowBox, ok := tt.Find("泼水猎词")
+	if !ok {
+		t.Fatalf("episode subject missing: %v", tt.Texts())
+	}
+	// The subject must sit right beside the date column, not centered in the 1280px window.
+	if gap := rowBox.X - (dateBox.X + dateBox.W); gap < 0 || gap > 180 {
+		t.Fatalf("episode row starts at %v (date ends at %v), expected left-aligned beside date",
+			rowBox.X, dateBox.X+dateBox.W)
+	}
+
+	if err := tt.Click("Issue 2"); err != nil {
+		t.Fatalf("click issue pill: %v", err)
+	}
+	tt.Frame()
+	if !tt.HasText("越野挑战") || tt.HasText("泼水猎词") {
+		t.Fatalf("issue filter did not isolate Issue 2: %v", tt.Texts())
+	}
+
+	if err := tt.Click("Extras"); err != nil {
+		t.Fatalf("click kind filter: %v", err)
+	}
+	tt.Frame()
+	if !tt.HasText("幕后") || tt.HasText("越野挑战") {
+		t.Fatalf("kind filter did not switch to Extras and reset issue filter: %v", tt.Texts())
+	}
+}

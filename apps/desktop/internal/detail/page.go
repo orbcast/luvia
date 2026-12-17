@@ -50,17 +50,18 @@ type Page struct {
 	detail   source.Detail
 	episodes []source.Episode
 
-	loading    bool
-	err        error
-	started    bool
-	gen        uint64 // bumped per request so a late answer is dropped
-	tab        int
-	selected   int // chosen episode index, -1 when none
-	expanded   bool
-	segment    int  // active episode range segment for long series
-	epDesc     bool // newest-first order in the episode picker
-	kindFilter int  // -1 for all, else episodes.Kind value
-	redraw     func()
+	loading     bool
+	err         error
+	started     bool
+	gen         uint64 // bumped per request so a late answer is dropped
+	tab         int
+	selected    int // chosen episode index, -1 when none
+	expanded    bool
+	segment     int  // active episode range segment for long series
+	epDesc      bool // newest-first order in the episode picker
+	kindFilter  int  // -1 for all, else episodes.Kind value
+	issueFilter int  // -1 for all, else issue number (0 for specials)
+	redraw      func()
 }
 
 // New prepares the page. Call Open with a reference to load a title.
@@ -68,7 +69,7 @@ func New(deps Deps) *Page {
 	if deps.Run == nil {
 		deps.Run = mygo.RunOnMain
 	}
-	p := &Page{deps: deps, selected: -1, kindFilter: -1}
+	p := &Page{deps: deps, selected: -1, kindFilter: -1, issueFilter: -1}
 	if deps.Images != nil {
 		deps.Images.SetChanged(func() { p.invalidate() })
 	}
@@ -82,7 +83,7 @@ func (p *Page) Open(ref source.Ref) {
 	p.episodes = nil
 	p.loading, p.err, p.started = false, nil, false
 	p.tab, p.expanded, p.selected = tabOverview, false, -1
-	p.segment, p.epDesc, p.kindFilter = 0, false, -1
+	p.segment, p.epDesc, p.kindFilter, p.issueFilter = 0, false, -1, -1
 	p.Start()
 }
 
