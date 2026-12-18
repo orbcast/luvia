@@ -72,7 +72,7 @@ var cardFields = fieldSet("id", "title", "kind", "year", "area", "tags", "remark
 	"posterUrl", "backdropUrl")
 var detailFields = fieldSet("id", "title", "kind", "year", "area", "tags", "overview", "posterUrl",
 	"backdropUrl", "remarks", "actors", "directors", "cast", "crew", "episodeCount")
-var episodeFields = fieldSet("id", "number", "title", "payload")
+var episodeFields = fieldSet("id", "number", "title", "duration", "payload")
 var sectionFields = fieldSet("id", "title", "subtitle")
 var updateFields = fieldSet("id", "title", "kind", "year", "area", "tags", "remarks", "overview",
 	"posterUrl", "backdropUrl", "note")

@@ -14,6 +14,7 @@ import (
 	"luvia/apps/desktop/internal/library"
 	"luvia/apps/desktop/internal/media"
 	"luvia/apps/desktop/internal/source"
+	"luvia/apps/desktop/internal/watchlog"
 )
 
 // requestTimeout keeps a stalled upstream from pinning a title page forever.
@@ -32,10 +33,11 @@ const (
 
 // Deps are the collaborators the page reads and calls.
 type Deps struct {
-	Source  source.Source
-	Library *library.Store
-	Images  *media.Loader
-	Run     func(func())
+	Source    source.Source
+	Library   *library.Store
+	Images    *media.Loader
+	WatchPath string
+	Run       func(func())
 	// OnPlay opens the player at the chosen episode index.
 	OnPlay func(source.Detail, []source.Episode, int)
 	// OnBack leaves the title page for whatever opened it.
@@ -61,6 +63,7 @@ type Page struct {
 	epDesc      bool // newest-first order in the episode picker
 	kindFilter  int  // -1 for all, else episodes.Kind value
 	issueFilter int  // -1 for all, else issue number (0 for specials)
+	watched     map[string]watchlog.Entry
 	redraw      func()
 }
 
@@ -81,10 +84,21 @@ func (p *Page) Open(ref source.Ref) {
 	p.ref = ref
 	p.detail = source.Detail{}
 	p.episodes = nil
+	p.watched = watchlog.Open(p.deps.WatchPath).Seen(ref)
 	p.loading, p.err, p.started = false, nil, false
 	p.tab, p.expanded, p.selected = tabOverview, false, -1
 	p.segment, p.epDesc, p.kindFilter, p.issueFilter = 0, false, -1, -1
 	p.Start()
+}
+
+// RefreshWatch reloads the per-episode watch log for the current title, so
+// durations and watched flags recorded by the player appear on return.
+func (p *Page) RefreshWatch() {
+	if p.ref.IsZero() {
+		return
+	}
+	p.watched = watchlog.Open(p.deps.WatchPath).Seen(p.ref)
+	p.invalidate()
 }
 
 // Start loads the detail and its episodes once.

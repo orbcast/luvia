@@ -505,3 +505,19 @@ func numbered(count int, format string) []source.Episode {
 	}
 	return out
 }
+
+func TestParsePreservesDuration(t *testing.T) {
+	items := Parse([]source.Episode{
+		{ID: "ep-1", Title: "第1期 上 正片", Duration: 42*time.Minute + 15*time.Second},
+		{ID: "ep-2", Title: "第1期 番外"},
+	})
+	if len(items) != 2 {
+		t.Fatalf("got %d items, want 2", len(items))
+	}
+	if items[0].Duration != 42*time.Minute+15*time.Second {
+		t.Fatalf("item[0].Duration = %v, want 42m15s", items[0].Duration)
+	}
+	if items[1].Duration != 0 {
+		t.Fatalf("item[1].Duration = %v, want 0", items[1].Duration)
+	}
+}

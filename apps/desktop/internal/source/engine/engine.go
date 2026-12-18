@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -310,6 +311,9 @@ func (s *sourceImpl) Episodes(ctx context.Context, ref source.Ref) ([]source.Epi
 			if number, ok := toInt(value); ok {
 				episode.Number = number.(int)
 			}
+		}
+		if value, ok := s.eval(field(block.Output.Fields, "duration"), sc); ok {
+			episode.Duration = parseEpisodeDuration(value)
 		}
 		if episode.ID == "" {
 			continue
@@ -672,4 +676,47 @@ func intentOverride(searchIntent, keyword string) map[string]string {
 		return map[string]string{"intent": ""}
 	}
 	return map[string]string{"intent": searchIntent}
+}
+
+// parseEpisodeDuration reads an episode duration from seconds (number or
+// numeric string) or a clock string ("MM:SS" / "HH:MM:SS").
+func parseEpisodeDuration(value any) time.Duration {
+	if seconds, ok := toFloat(value); ok && seconds > 0 {
+		return time.Duration(seconds * float64(time.Second))
+	}
+	raw, ok := value.(string)
+	if !ok {
+		return 0
+	}
+	parts := strings.Split(strings.TrimSpace(raw), ":")
+	if len(parts) != 2 && len(parts) != 3 {
+		return 0
+	}
+	var totalSeconds float64
+	for i, part := range parts {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			return 0
+		}
+		if i == len(parts)-1 {
+			sec, err := strconv.ParseFloat(part, 64)
+			if err != nil || sec < 0 || sec >= 60 {
+				return 0
+			}
+			totalSeconds += sec
+			continue
+		}
+		unit, err := strconv.Atoi(part)
+		if err != nil || unit < 0 {
+			return 0
+		}
+		if len(parts) == 3 && i == 1 && unit >= 60 {
+			return 0
+		}
+		totalSeconds = (totalSeconds + float64(unit)) * 60
+	}
+	if totalSeconds <= 0 {
+		return 0
+	}
+	return time.Duration(totalSeconds * float64(time.Second))
 }

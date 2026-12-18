@@ -779,8 +779,14 @@ func (p *Page) rowOf(c *ui.Context, t *ui.Theme, m locales.Messages, item episod
 					TextColor(design.PlayerPanelQuiet(t)).NoWrap().
 					Width(metaColumn).TextAlign(ui.End)
 			}
-			if item.Duration > 0 {
-				ui.Text(c, clock(item.Duration)).FontSize(10.5).
+			duration := item.Duration
+			if duration == 0 {
+				if entry, ok := p.watched[item.Key()]; ok {
+					duration = entry.Duration
+				}
+			}
+			if duration > 0 {
+				ui.Text(c, clock(duration)).FontSize(10.5).
 					TextColor(design.PlayerPanelQuiet(t)).NoWrap().
 					Width(metaColumn).TextAlign(ui.End)
 			}

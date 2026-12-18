@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"testing"
+	"time"
 
 	"luvia/apps/desktop/internal/source"
 	"luvia/apps/desktop/internal/source/rule"
@@ -290,5 +291,44 @@ func TestCardsFromAlsoAcceptsCandidates(t *testing.T) {
 	}
 	if len(home.Sections) != 1 || len(home.Sections[0].Cards) != 1 || home.Sections[0].Cards[0].ID != "s1" {
 		t.Fatalf("sections = %+v", home.Sections)
+	}
+}
+
+func TestEpisodesDurationReadsSecondsAndClockStrings(t *testing.T) {
+	text := `{
+		"schemaVersion": 1, "id": "sample", "name": "Sample", "baseURL": "https://sample.test",
+		"episodes": {
+			"steps": [{"op": "request", "as": "res", "path": "/detail/{id}"}],
+			"output": {"from": "res.items[*]",
+				"fields": {"id": "id", "payload": "id", "title": "title", "duration": "duration"}}
+		}
+	}`
+	client := &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+		return reply(http.StatusOK, `{"items":[
+			{"id":"e1","title":"ep1","duration":1122},
+			{"id":"e2","title":"ep2","duration":"95"},
+			{"id":"e3","title":"ep3","duration":"18:42"},
+			{"id":"e4","title":"ep4","duration":"1:05:20"},
+			{"id":"e5","title":"ep5","duration":"bad"}
+		]}`), nil
+	})}
+	got, err := buildSource(t, text, client).Episodes(context.Background(), source.Ref{ID: "42"})
+	if err != nil {
+		t.Fatalf("episodes: %v", err)
+	}
+	want := []time.Duration{
+		1122 * time.Second,
+		95 * time.Second,
+		18*time.Minute + 42*time.Second,
+		1*time.Hour + 5*time.Minute + 20*time.Second,
+		0,
+	}
+	if len(got) != len(want) {
+		t.Fatalf("got %d episodes, want %d", len(got), len(want))
+	}
+	for i, w := range want {
+		if got[i].Duration != w {
+			t.Fatalf("episode %d duration = %v, want %v", i, got[i].Duration, w)
+		}
 	}
 }

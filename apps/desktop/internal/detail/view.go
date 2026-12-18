@@ -1,6 +1,7 @@
 package detail
 
 import (
+	"fmt"
 	"regexp"
 	"sort"
 	"strconv"
@@ -620,6 +621,9 @@ func (p *Page) segmentRail(c *ui.Context, t *ui.Theme, segments []episodes.Segme
 }
 
 func (p *Page) seenEpisode(item episodes.Item) bool {
+	if entry, ok := p.watched[item.Key()]; ok && entry.Finished {
+		return true
+	}
 	if p.deps.Library == nil || p.ref.IsZero() {
 		return false
 	}
@@ -629,6 +633,16 @@ func (p *Page) seenEpisode(item episodes.Item) bool {
 	}
 	return (item.EP > 0 && progress.Episode.Number > item.EP) ||
 		(progress.Episode.ID == item.Episode.ID && progress.Duration > 0 && progress.Position >= progress.Duration)
+}
+
+func (p *Page) episodeDuration(item episodes.Item) time.Duration {
+	if item.Duration > 0 {
+		return item.Duration
+	}
+	if entry, ok := p.watched[item.Key()]; ok && entry.Duration > 0 {
+		return entry.Duration
+	}
+	return 0
 }
 
 // episodeCell is one number in the season, showing selected and watched states.
@@ -744,7 +758,12 @@ func (p *Page) episodeRow(c *ui.Context, t *ui.Theme, m locales.Messages, item e
 		// print the same word twice.
 		kind, subject = "", kind
 	}
-	label := joinWords([]string{kind, subject})
+	duration := p.episodeDuration(item)
+	parts := []string{kind, subject}
+	if duration > 0 {
+		parts = append(parts, episodeClock(duration))
+	}
+	label := joinWords(parts)
 	button := ui.ButtonBase(c).Key("episode:" + item.Episode.ID).FillWidth().Height(36).Radius(8).
 		PaddingX(10).Justify(ui.Start).AlignItems(ui.Center).Gap(10).Background(ui.Transparent).
 		Label(label)
@@ -770,6 +789,10 @@ func (p *Page) episodeRow(c *ui.Context, t *ui.Theme, m locales.Messages, item e
 			})
 		}
 		ui.Text(c, subject).Grow(1).FontSize(13).TextColor(ink).MaxLines(1)
+		if duration > 0 {
+			ui.Text(c, episodeClock(duration)).FontSize(11).
+				TextColor(design.PlayerPanelQuiet(t)).NoWrap().TextAlign(ui.End)
+		}
 		if seen {
 			ui.Icon(c, icons.Parse("check-linear")).Size(13, 13).TextColor(t.TextMuted)
 		}
@@ -1085,4 +1108,17 @@ func clock(m locales.Messages, d time.Duration) string {
 		parts = append(parts, strconv.Itoa(minutes)+" "+m.MinutesShort())
 	}
 	return strings.Join(parts, m.ListSeparator())
+}
+
+// episodeClock formats an episode's runtime as mm:ss, or h:mm:ss past an hour.
+func episodeClock(d time.Duration) string {
+	if d < 0 {
+		d = 0
+	}
+	total := int(d / time.Second)
+	h, m, s := total/3600, (total/60)%60, total%60
+	if h > 0 {
+		return fmt.Sprintf("%d:%02d:%02d", h, m, s)
+	}
+	return fmt.Sprintf("%02d:%02d", m, s)
 }

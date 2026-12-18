@@ -70,7 +70,8 @@ type Router struct {
 func New(deps Deps) *Router {
 	r := &Router{deps: deps}
 	r.detail = detail.New(detail.Deps{
-		Source: deps.Source, Library: deps.Library, Images: deps.Images, Run: deps.Run,
+		Source: deps.Source, Library: deps.Library, Images: deps.Images,
+		WatchPath: deps.PlayerWatchPath, Run: deps.Run,
 		OnPlay: r.openPlayer, OnBack: r.backFromDetail,
 	})
 	r.player = player.New(player.Deps{
@@ -148,6 +149,7 @@ func (r *Router) Back() {
 func (r *Router) backFromPlayer() {
 	r.mode = modeDetail
 	r.setWindowButtons(false)
+	r.detail.RefreshWatch()
 	r.refresh()
 }
 

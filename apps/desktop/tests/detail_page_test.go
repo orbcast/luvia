@@ -2,16 +2,20 @@ package tests
 
 import (
 	"context"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
 	"luvia/apps/desktop/internal/design"
 	"luvia/apps/desktop/internal/detail"
+	"luvia/apps/desktop/internal/episodes"
 	"luvia/apps/desktop/internal/library"
 	"luvia/apps/desktop/internal/source"
+	"luvia/apps/desktop/internal/watchlog"
 )
 
 // titleSource answers Detail, Episodes and Resolve from canned data so the
@@ -620,5 +624,52 @@ func TestDetailVarietyFiltersByIssueAndLeftAlignsRows(t *testing.T) {
 	tt.Frame()
 	if !tt.HasText("幕后") || tt.HasText("越野挑战") {
 		t.Fatalf("kind filter did not switch to Extras and reset issue filter: %v", tt.Texts())
+	}
+}
+
+// TestDetailVarietyShowsEpisodeDurationsFromSourceAndWatchLog verifies that
+// episode rows show durations reported by the source, and fall back to the
+// local watch log once an episode has been played.
+func TestDetailVarietyShowsEpisodeDurationsFromSourceAndWatchLog(t *testing.T) {
+	src, ref := sampleTitle()
+	src.detail.Kind = source.Variety
+	src.episodes = []source.Episode{
+		{Media: ref, ID: "e1", Title: "2026-10-12 第1期 上 泼水猎词正片", Duration: 18*time.Minute + 42*time.Second},
+		{Media: ref, ID: "e2", Title: "2026-10-12 第1期 下 越野挑战纯享"},
+	}
+	src.detail.EpisodeCount = len(src.episodes)
+
+	watchPath := filepath.Join(t.TempDir(), "watch.json")
+	store, err := library.Open("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := make(chan func(), 8)
+	page := detail.New(detail.Deps{
+		Source: src, Library: store, WatchPath: watchPath,
+		Run:    func(fn func()) { run <- fn },
+		OnBack: func() {},
+	})
+	page.Open(ref)
+	apply(t, run)
+	tt := newDetailTester(t, page)
+
+	if !tt.HasText("18:42") {
+		t.Fatalf("source duration missing from episode row: %v", tt.Texts())
+	}
+	if tt.HasText("1:05:20") {
+		t.Fatalf("unexpected duration before watch log recorded it: %v", tt.Texts())
+	}
+
+	log := watchlog.Open(watchPath)
+	key2 := episodes.Key(1, episodes.PartBottom, episodes.KindPure)
+	if err := log.Record(ref, key2, 1*time.Hour+5*time.Minute+20*time.Second, false, time.Now()); err != nil {
+		t.Fatalf("record watch log: %v", err)
+	}
+	page.RefreshWatch()
+	tt.Frame()
+
+	if !tt.HasText("1:05:20") {
+		t.Fatalf("watch log duration missing after RefreshWatch: %v", tt.Texts())
 	}
 }

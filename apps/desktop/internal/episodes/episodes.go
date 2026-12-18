@@ -392,14 +392,15 @@ func Parse(list []source.Episode) []Item {
 			}
 		}
 		items = append(items, Item{
-			Index:   index,
-			Episode: episode,
-			EP:      parsed.EP,
-			Part:    parsed.Part,
-			Kind:    parsed.Kind,
-			Topic:   parsed.Topic,
-			AirDate: parsed.AirDate,
-			Raw:     episode.Title,
+			Index:    index,
+			Episode:  episode,
+			EP:       parsed.EP,
+			Part:     parsed.Part,
+			Kind:     parsed.Kind,
+			Topic:    parsed.Topic,
+			AirDate:  parsed.AirDate,
+			Duration: episode.Duration,
+			Raw:      episode.Title,
 		})
 	}
 	return items

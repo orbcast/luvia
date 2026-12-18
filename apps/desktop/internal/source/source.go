@@ -157,11 +157,12 @@ type Detail struct {
 // whatever the upstream needs later, for example a playback token, and the
 // caller must treat it as opaque.
 type Episode struct {
-	Media   Ref
-	ID      string
-	Number  int
-	Title   string
-	Payload string
+	Media    Ref
+	ID       string
+	Number   int
+	Title    string
+	Duration time.Duration
+	Payload  string
 }
 
 // Line is one playback route offered for an episode.
