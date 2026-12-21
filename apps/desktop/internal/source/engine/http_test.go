@@ -596,3 +596,44 @@ func TestFallbackBaseURLAndResponseDecryptAndSignOptions(t *testing.T) {
 		t.Fatalf("minIntervalMs not respected: elapsed %v", elapsed)
 	}
 }
+
+func TestDefaultHTTPClientRedirectSafeguards(t *testing.T) {
+	client := defaultHTTPClient()
+	tr, ok := client.Transport.(*http.Transport)
+	if !ok || tr.ResponseHeaderTimeout <= 0 || tr.TLSHandshakeTimeout <= 0 {
+		t.Fatalf("default transport missing timeouts: %#v", client.Transport)
+	}
+	origin, _ := http.NewRequest(http.MethodGet, "https://api.example/v1/list", nil)
+	downgrade, _ := http.NewRequest(http.MethodGet, "http://api.example/v1/list", nil)
+	if err := checkEngineRedirect(downgrade, []*http.Request{origin}); err == nil {
+		t.Fatal("expected HTTPS-to-HTTP redirect downgrade to be rejected")
+	}
+
+	crossHost, _ := http.NewRequest(http.MethodGet, "https://cdn.other.example/file", nil)
+	crossHost.Header.Set("Authorization", "Bearer secret")
+	crossHost.Header.Set("Cookie", "sid=123")
+	crossHost.Header.Set("Referer", "https://api.example/")
+	if err := checkEngineRedirect(crossHost, []*http.Request{origin}); err != nil {
+		t.Fatalf("cross-host https redirect rejected: %v", err)
+	}
+	if crossHost.Header.Get("Authorization") != "" || crossHost.Header.Get("Cookie") != "" {
+		t.Fatalf("credentials leaked across host redirect: %v", crossHost.Header)
+	}
+	if crossHost.Header.Get("Referer") != "https://api.example/" {
+		t.Fatalf("referer unexpectedly removed: %v", crossHost.Header)
+	}
+
+	sameHost, _ := http.NewRequest(http.MethodGet, "https://api.example/v2/list", nil)
+	sameHost.Header.Set("Authorization", "Bearer secret")
+	if err := checkEngineRedirect(sameHost, []*http.Request{origin}); err != nil {
+		t.Fatalf("same-host redirect rejected: %v", err)
+	}
+	if sameHost.Header.Get("Authorization") != "Bearer secret" {
+		t.Fatal("authorization removed on same-host redirect")
+	}
+
+	via := make([]*http.Request, 10)
+	if err := checkEngineRedirect(sameHost, via); !errors.Is(err, http.ErrUseLastResponse) {
+		t.Fatalf("hop limit err = %v, want ErrUseLastResponse", err)
+	}
+}

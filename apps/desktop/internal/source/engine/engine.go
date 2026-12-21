@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"fmt"
+	"net"
 	"net/http"
 	"sort"
 	"strconv"
@@ -59,7 +60,7 @@ func New(parsed *rule.Rule, opts Options) (source.Source, error) {
 	}
 	client := opts.Client
 	if client == nil {
-		client = &http.Client{}
+		client = defaultHTTPClient()
 	}
 	retries := rule.DefaultRetries
 	if parsed.HTTP.Retries != nil {
@@ -80,6 +81,41 @@ func New(parsed *rule.Rule, opts Options) (source.Source, error) {
 	}
 	impl.session = newSessionStore(parsed.Session, impl, opts.SessionsDir)
 	return impl, nil
+}
+
+func defaultHTTPClient() *http.Client {
+	return &http.Client{
+		Transport: &http.Transport{
+			Proxy:                 http.ProxyFromEnvironment,
+			DialContext:           (&net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
+			TLSHandshakeTimeout:   10 * time.Second,
+			ResponseHeaderTimeout: 30 * time.Second,
+			IdleConnTimeout:       60 * time.Second,
+			MaxIdleConnsPerHost:   8,
+		},
+		CheckRedirect: checkEngineRedirect,
+	}
+}
+
+// checkEngineRedirect caps redirect hops, refuses HTTPS-to-HTTP downgrades,
+// and strips credential headers when a redirect changes host.
+func checkEngineRedirect(next *http.Request, via []*http.Request) error {
+	if len(via) >= 10 {
+		return http.ErrUseLastResponse
+	}
+	if len(via) == 0 {
+		return nil
+	}
+	origin := via[0].URL
+	if strings.EqualFold(origin.Scheme, "https") && strings.EqualFold(next.URL.Scheme, "http") {
+		return fmt.Errorf("refusing redirect downgrade from https to http: %s", next.URL.Host)
+	}
+	if !strings.EqualFold(origin.Host, next.URL.Host) {
+		for _, header := range []string{"Cookie", "Cookie2", "Authorization"} {
+			next.Header.Del(header)
+		}
+	}
+	return nil
 }
 
 func (s *sourceImpl) ID() string { return s.rule.ID }

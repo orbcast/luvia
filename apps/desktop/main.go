@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"log"
-	"net/http"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -227,7 +226,8 @@ func openProfile(ctx context.Context, userData, cache, wanted string) profile {
 
 	rules := loader.DefaultDir(filepath.Join(userData, "rules"), filepath.Join(resourceDir(), "luvia-rules"))
 	set, err := loader.Load(rules, engine.Options{
-		Client: http.DefaultClient,
+		// Nil lets the engine construct its default client with bounded
+		// transport timeouts and redirect safeguards.
 		// A claimed upstream session lives beside the library and the
 		// reader's secrets: it is this installation's identity, not the
 		// cached response of this run.
