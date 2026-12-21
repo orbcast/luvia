@@ -25,16 +25,15 @@ func ApplyAllowedAccessKeys(userData, resources string, allowed []string) {
 }
 
 func applyBundledSeed(resources string, allowed []string) {
-	bundled, problem := InspectSeed(resources)
+	values, problem := InspectSeedValues(resources)
 	if problem != SeedMissing {
 		// The only place a rotated salt or a seed from another release becomes
-		// visible. It never prints the key.
+		// visible. It never prints any key value.
 		log.Printf("bundled seed %s: %s", resources, problem)
 	}
-	if bundled == "" {
+	if len(values) == 0 {
 		return
 	}
-	values := map[string]string{SeedVariable(): bundled}
 	if allowed == nil {
 		ApplySecrets(values)
 		return

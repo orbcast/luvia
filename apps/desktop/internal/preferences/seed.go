@@ -11,11 +11,17 @@ import (
 )
 
 // seedFile is the sealed bundle a release carries beside its rules. It holds
-// the access key the bundled rule signs with, so a reader who installs the app
-// can start without a settings step. The file is not a secret in the
-// cryptographic sense and must not be treated as one: what it buys is a cost
-// for whoever wants to lift the key out, not an impossibility. See SeedValue.
-const seedFile = "kanju.seed"
+// the access keys bundled rules sign with, so a reader who installs the app can
+// start without a settings step. legacySeedFile is checked when seedFile is
+// absent so packages produced before the rename continue to open.
+//
+// The file is not a secret in the cryptographic sense and must not be treated
+// as one: what it buys is a cost for whoever wants to lift a key out, not an
+// impossibility. See SeedValue.
+const (
+	seedFile       = "access.seed"
+	legacySeedFile = "kanju.seed"
+)
 
 // seedSalt is mixed into the key derivation, so a seed from one release cannot
 // be opened with another one's build. Its value comes from the build, see
@@ -90,6 +96,32 @@ func InspectSeed(resources string) (string, SeedProblem) {
 	return key, SeedMissing
 }
 
+// InspectSeedValues reports all non-empty variables carried by the bundled seed
+// in resources, and why it gave nothing when it failed. Neither return value
+// contains secret values in problem messages.
+func InspectSeedValues(resources string) (map[string]string, SeedProblem) {
+	values, present, problem := readSeed(resources)
+	if problem != SeedMissing {
+		return nil, problem
+	}
+	if !present {
+		return nil, SeedMissing
+	}
+	cleaned := make(map[string]string, len(values))
+	for name, value := range values {
+		name = strings.TrimSpace(name)
+		value = strings.TrimSpace(value)
+		if name == "" || value == "" {
+			continue
+		}
+		cleaned[name] = value
+	}
+	if len(cleaned) == 0 {
+		return nil, SeedEmpty
+	}
+	return cleaned, SeedMissing
+}
+
 // readSeed is the one place the seed file is opened; present reports whether the
 // package carried one at all, which tells a checkout apart from a broken
 // release.
@@ -98,6 +130,9 @@ func readSeed(resources string) (values map[string]string, present bool, problem
 		return nil, false, SeedMissing
 	}
 	data, err := os.ReadFile(filepath.Join(resources, seedFile))
+	if os.IsNotExist(err) {
+		data, err = os.ReadFile(filepath.Join(resources, legacySeedFile))
+	}
 	if err != nil {
 		if os.IsNotExist(err) {
 			return nil, false, SeedMissing

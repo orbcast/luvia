@@ -187,3 +187,43 @@ func TestSeedSaltTravelsWithTheBuild(t *testing.T) {
 		t.Fatalf("the seed got back %d bytes", len(values["KANJU_SECRET"]))
 	}
 }
+
+func TestAccessSeedSupportsMultipleKeysAndLegacyFallback(t *testing.T) {
+	salt := preferences.SeedSalt()
+	resources := t.TempDir()
+	// Legacy kanju.seed still opens when access.seed is absent.
+	if err := preferences.WriteSeedFile(filepath.Join(resources, "kanju.seed"),
+		map[string]string{"KANJU_SECRET": "legacy-val"}, salt); err != nil {
+		t.Fatal(err)
+	}
+	values, problem := preferences.InspectSeedValues(resources)
+	if problem != preferences.SeedMissing || values["KANJU_SECRET"] != "legacy-val" {
+		t.Fatalf("legacy fallback = (%v, %v)", values, problem)
+	}
+
+	// access.seed wins over legacy kanju.seed and carries multiple variables.
+	if err := preferences.WriteSeedFile(filepath.Join(resources, "access.seed"),
+		map[string]string{"SOURCE_A_KEY": "alpha", "SOURCE_B_KEY": "beta", "EMPTY": "  "}, salt); err != nil {
+		t.Fatal(err)
+	}
+	values, problem = preferences.InspectSeedValues(resources)
+	if problem != preferences.SeedMissing || values["SOURCE_A_KEY"] != "alpha" || values["SOURCE_B_KEY"] != "beta" {
+		t.Fatalf("access.seed values = (%v, %v)", values, problem)
+	}
+	if _, exists := values["EMPTY"]; exists {
+		t.Fatalf("empty value should be omitted: %v", values)
+	}
+
+	// ApplyAllowedAccessKeys only applies keys declared by loaded rules.
+	for _, key := range []string{"SOURCE_A_KEY", "SOURCE_B_KEY"} {
+		_ = os.Unsetenv(key)
+		t.Cleanup(func() { _ = os.Unsetenv(key) })
+	}
+	preferences.ApplyAllowedAccessKeys(t.TempDir(), resources, []string{"SOURCE_A_KEY"})
+	if got := os.Getenv("SOURCE_A_KEY"); got != "alpha" {
+		t.Fatalf("SOURCE_A_KEY = %q, want alpha", got)
+	}
+	if _, set := os.LookupEnv("SOURCE_B_KEY"); set {
+		t.Fatal("SOURCE_B_KEY should not be applied when undeclared")
+	}
+}

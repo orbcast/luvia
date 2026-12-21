@@ -88,7 +88,7 @@ jobs:
         shell: bash
         working-directory: apps/desktop
         env:
-          # 访问密钥随包下发：seedpack 把它封进 resources/kanju.seed，装好即可用。
+          # 访问密钥随包下发：seedpack 把它封进 resources/access.seed（客户端同时兼容旧版 kanju.seed），装好即可用。
           # 封装的成本意义见 internal/preferences/seed.go——挡的是「打开文件就能读」，
           # 挡不住有设备控制权的人。LUVIA_SEED_SALT 让每份产物的封口不同，
           # 泄露只属于这一次发版。
@@ -113,12 +113,12 @@ jobs:
           # go run 不认，所以这里显式再传一次 -ldflags；漏了它，种子会用
           # 开发盐封，包发出去谁也打不开。
           salt_flag="-X luvia/apps/desktop/internal/preferences.releaseSeedSalt=$LUVIA_SEED_SALT"
-          go run -tags prodseed -ldflags "$salt_flag" ./cmd/seedpack -out "$out/kanju.seed"
+          go run -tags prodseed -ldflags "$salt_flag" ./cmd/seedpack -out "$out/access.seed"
           go tool mygo build -platform ${{ matrix.platform }}
           dir="build/$(echo '${{ matrix.platform }}' | tr / -)"
           # 种子要落在资源根上，不是规则目录里。mygo.App.Path(PathResources)
           # 返回的是产物目录本身（macOS 上是 Contents/Resources），启动时
-          # ApplyAccessKeys 就在那里找 kanju.seed；规则目录是它下面的
+          # ApplyAccessKeys 就在那里找 access.seed（并兼容旧版 kanju.seed）；规则目录是它下面的
           # luvia-rules。放错一层，构建照样绿，运行时却当作没有种子。
           rules="$(find "$dir" -type d -name luvia-rules | head -1)"
           if [ -z "$rules" ]; then
@@ -126,8 +126,8 @@ jobs:
             exit 1
           fi
           root="$(dirname "$rules")"
-          cp "$out/kanju.seed" "$root/kanju.seed"
-          ls -l "$root/kanju.seed" "$rules"
+          cp "$out/access.seed" "$root/access.seed"
+          ls -l "$root/access.seed" "$rules"
 
       # 同一个构建里，包里的种子必须能打开。少了这一步，盐错配只表现为
       # 「用户装完仍然要密钥」，构建全绿、发出去才炸。检查走仓库里的正式

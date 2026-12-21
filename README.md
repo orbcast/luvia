@@ -89,7 +89,7 @@ make skills   # 更新 .agents/skills
 
 首次开发先 `cp .env.example .env`，按模板填写源规则需要的密钥（当前只有 `KANJU_SECRET`）；`make dev` 会自动加载 `.env`，已 export 的同名变量优先。模板本身不含任何值，仓库规则会拦下填了值的 `.env.example`，真实密钥只留在本地 `.env`。
 
-发布版通过 `seedpack` 将源规则访问密钥封装为随包资源 `resources/kanju.seed`（理由与安全边界见 [ADR 0021](docs/adr/0021-bundled-access-key-seed.md)）；从开始菜单、Finder 或 Dock 启动的进程读不到 `.env` 和 shell 配置，因此应用也在「设置 → 访问密钥」里为规则声明的每个变量提供输入框，值存进用户数据目录的 `secrets.json`（权限 0600），启动与保存时仅按规则声明的变量白名单补进进程环境，已有的同名环境变量与用户填写值优先于内置种子。理由与代价见 [ADR 0019](docs/adr/0019-access-keys-in-the-app.md)。
+发布版通过 `seedpack` 将源规则访问密钥封装为随包资源 `resources/access.seed`（并兼容旧版 `kanju.seed`，理由与安全边界见 [ADR 0021](docs/adr/0021-bundled-access-key-seed.md)）；从开始菜单、Finder 或 Dock 启动的进程读不到 `.env` 和 shell 配置，因此应用也在「设置 → 访问密钥」里为规则声明的每个变量提供输入框，值存进用户数据目录的 `secrets.json`（权限 0600），启动与保存时仅按规则声明的变量白名单补进进程环境，已有的同名环境变量与用户填写值优先于内置种子。理由与代价见 [ADR 0019](docs/adr/0019-access-keys-in-the-app.md)。
 
 ## 桌面框架
 
