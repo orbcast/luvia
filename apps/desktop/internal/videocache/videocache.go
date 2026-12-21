@@ -86,6 +86,7 @@ type Cache struct {
 	maxBytes     int64
 	client       *http.Client
 	allowPrivate bool
+	lookupIP     func(context.Context, string) ([]net.IPAddr, error)
 
 	listener net.Listener
 	server   *http.Server

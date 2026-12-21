@@ -58,7 +58,11 @@ func (c *Cache) dialContext(dialer *net.Dialer) func(context.Context, string, st
 		if err != nil {
 			return nil, err
 		}
-		ips, err := net.DefaultResolver.LookupIPAddr(ctx, host)
+		lookup := c.lookupIP
+		if lookup == nil {
+			lookup = net.DefaultResolver.LookupIPAddr
+		}
+		ips, err := lookup(ctx, host)
 		if err != nil {
 			return nil, err
 		}
