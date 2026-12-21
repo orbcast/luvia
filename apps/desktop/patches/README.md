@@ -27,6 +27,7 @@
 ## 应用方式
 
 ```sh
+make check-mygo-patch   # 只读检查当前模块缓存是否已修复
 MODDIR=$(go list -m -f '{{.Dir}}' github.com/egoist/mygo)
 chmod -R u+w "$MODDIR/ui/video"
 patch -d "$MODDIR" -p1 < apps/desktop/patches/mygo-gst-offsets.patch
