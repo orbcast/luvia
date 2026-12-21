@@ -28,7 +28,7 @@ doctor:
 ## dev: 启动开发版应用，自动注入仓库内源规则，改 Go 代码后自动重建
 dev:
 	@rules="$${LUVIA_RULES_DIR:-$(CURDIR)/apps/luvia-rules}"; \
-	if [ ! -f "$$rules/kanju/rule.json" ]; then \
+	if ! compgen -G "$$rules/*/rule.json" > /dev/null; then \
 		echo "dev: 警告：$$rules 下没有可用的规则目录，界面会显示“没有可用数据源”"; \
 	else \
 		echo "dev: 源规则目录 $$rules（覆盖方式：LUVIA_RULES_DIR=... make dev）"; \
@@ -46,7 +46,7 @@ test-native:
 
 ## build: 打包当前平台的生产应用并内置仓库内源规则，产物在 apps/desktop/build/
 build:
-	@if [ ! -f "$(CURDIR)/apps/luvia-rules/kanju/rule.json" ]; then \
+	@if ! compgen -G "$(CURDIR)/apps/luvia-rules/*/rule.json" > /dev/null; then \
 		echo "build: 警告：apps/luvia-rules 下没有可用的规则目录，打包后的应用会显示“没有可用数据源”"; \
 	else \
 		echo "build: 把 apps/luvia-rules 内置为 luvia-rules 资源；运行时 LUVIA_RULES_DIR 或用户数据目录 rules/ 优先"; \
