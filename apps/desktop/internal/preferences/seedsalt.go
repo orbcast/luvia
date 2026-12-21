@@ -7,11 +7,6 @@ import (
 	"strings"
 )
 
-// devSeedSalt names the development salt this file falls back to: the release
-// side of the build has to know the value seeddev.go uses, or a build that lost
-// its -X would open no seed at all.
-const devSeedSalt = "luvia-dev-seed-not-for-release!!"
-
 // releaseSeedSalt carrier of the salt the release build fills in. It is a
 // variable, not an environment read, because the value has to travel with the
 // binary: a reader who installs the app has no LUVIA_SEED_SALT in their
@@ -32,7 +27,7 @@ var releaseSeedSalt string
 // This file is only compiled with the prodseed tag, and the tag is only set by
 // the release workflow. A development build uses the fallback in seeddev.go, so
 // a local run keeps reaching the upstream when the environment carries the
-// secret while a release never depends on a value that was never meant to ship.
+// secret while a release never falls back to a public development salt.
 //
 // What this does not do: stop someone who can run the binary from reading the
 // secret out of it. The program has to hold the plain secret to sign a request,
@@ -41,20 +36,18 @@ var releaseSeedSalt string
 // of extracting it from "open the file" to "instrument a program", and it makes
 // a leak a single release's problem, which is the whole of the claim.
 func seedSalt() []byte {
-	if raw := strings.TrimSpace(releaseSeedSalt); raw != "" {
-		if salt, ok := decodeSeedSalt(raw); ok {
-			return salt
-		}
-		// A malformed salt is a build fault, and the only place it surfaces is
-		// here. The fallback below keeps a developer build loadable; a release
-		// that lost its -X opens seeds under the documented development salt.
-		log.Printf("release seed salt is not hexadecimal: falling back to the development salt")
+	raw := strings.TrimSpace(releaseSeedSalt)
+	if raw == "" {
+		// A release that forgot the salt ships no seed rather than a guessable
+		// one: seedpack refuses to run and the app asks the reader for a key.
+		return nil
 	}
-	// A release that forgot the salt ships no seed rather than a guessable one.
-	// The failure is loud: the app starts unsigned and the settings page asks
-	// for the key, which is the state a reader can still fix. A random salt
-	// would instead seal the key under a value nobody can reopen.
-	return []byte(devSeedSalt)
+	salt, ok := decodeSeedSalt(raw)
+	if !ok {
+		log.Printf("release seed salt is invalid: expected %d hex characters", seedSaltSize*2)
+		return nil
+	}
+	return salt
 }
 
 // decodeSeedSalt reads the hexadecimal salt the release build embedded.
