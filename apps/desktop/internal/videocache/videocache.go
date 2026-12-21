@@ -15,7 +15,9 @@ package videocache
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -74,18 +76,24 @@ var errNotStored = errors.New("videocache: the transfer did not reach the reques
 type Options struct {
 	MaxBytes int64
 	Client   *http.Client
+	// AllowPrivate permits fetching loopback, private, and link-local addresses.
+	// It defaults to false so the loopback proxy cannot be used to probe local
+	// services; tests backed by httptest.Server opt in explicitly.
+	AllowPrivate bool
 }
 
 // Cache is a loopback HTTP proxy over a bounded on-disk cache. Point a player at
 // ProxyURL and call Close when the app quits.
 type Cache struct {
-	dir      string
-	maxBytes int64
-	client   *http.Client
+	dir          string
+	maxBytes     int64
+	client       *http.Client
+	allowPrivate bool
 
 	listener net.Listener
 	server   *http.Server
 	baseURL  string
+	token    string
 
 	// ctx aborts the transfers a prefetch started when the cache closes.
 	ctx    context.Context
@@ -131,9 +139,14 @@ func New(dir string, opts Options) (*Cache, error) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, fmt.Errorf("videocache: %w", err)
 	}
+	token, err := randomToken()
+	if err != nil {
+		return nil, fmt.Errorf("videocache: token: %w", err)
+	}
 	c := &Cache{
 		dir: dir, maxBytes: opts.MaxBytes,
-		client: opts.Client, inflight: map[string]*call{},
+		client: opts.Client, allowPrivate: opts.AllowPrivate,
+		token: token, inflight: map[string]*call{},
 		unwatched: map[string]struct{}{}, headers: map[string]map[string]string{},
 		maxHeaders: maxHeaderEntries, now: time.Now,
 	}
@@ -144,14 +157,21 @@ func New(dir string, opts Options) (*Cache, error) {
 	if c.client == nil {
 		// Leave Client.Timeout unset so slow or large video bodies are not cut
 		// off mid-stream; bound connection setup and header wait instead.
+		dialer := &net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}
 		c.client = &http.Client{
 			Transport: &http.Transport{
 				Proxy:                 http.ProxyFromEnvironment,
-				DialContext:           (&net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
+				DialContext:           c.dialContext(dialer),
 				TLSHandshakeTimeout:   10 * time.Second,
 				ResponseHeaderTimeout: 30 * time.Second,
 				IdleConnTimeout:       60 * time.Second,
 				MaxIdleConnsPerHost:   8,
+			},
+			CheckRedirect: func(req *http.Request, via []*http.Request) error {
+				if len(via) >= 10 {
+					return http.ErrUseLastResponse
+				}
+				return c.checkTarget(req.URL)
 			},
 		}
 	}
@@ -191,7 +211,91 @@ func (c *Cache) ProxyURLWithHeaders(raw string, headers map[string]string) strin
 		return raw
 	}
 	c.remember(raw, headers)
-	return c.baseURL + "/media?u=" + url.QueryEscape(raw)
+	return c.proxyURLFor(raw)
+}
+
+func (c *Cache) proxyURLFor(raw string) string {
+	return c.baseURL + "/media?t=" + c.token + "&u=" + url.QueryEscape(raw)
+}
+
+func randomToken() (string, error) {
+	var raw [16]byte
+	if _, err := rand.Read(raw[:]); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(raw[:]), nil
+}
+
+func (c *Cache) checkToken(given string) bool {
+	if c.token == "" {
+		return false
+	}
+	return subtle.ConstantTimeCompare([]byte(given), []byte(c.token)) == 1
+}
+
+// checkTarget blocks loopback, private, link-local, unspecified, and multicast
+// targets unless AllowPrivate is set, preventing the local proxy from relaying
+// requests to internal services.
+func (c *Cache) checkTarget(parsed *url.URL) error {
+	if parsed == nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
+		return errors.New("videocache: bad media url")
+	}
+	if c.allowPrivate {
+		return nil
+	}
+	host := strings.ToLower(strings.TrimSuffix(parsed.Hostname(), "."))
+	if host == "" {
+		return errors.New("videocache: empty host")
+	}
+	if host == "localhost" || strings.HasSuffix(host, ".localhost") {
+		return errors.New("videocache: private host blocked")
+	}
+	if ip := net.ParseIP(host); ip != nil && isBlockedIP(ip) {
+		return errors.New("videocache: private ip blocked")
+	}
+	return nil
+}
+
+func (c *Cache) dialContext(dialer *net.Dialer) func(context.Context, string, string) (net.Conn, error) {
+	return func(ctx context.Context, network, addr string) (net.Conn, error) {
+		if c.allowPrivate {
+			return dialer.DialContext(ctx, network, addr)
+		}
+		host, port, err := net.SplitHostPort(addr)
+		if err != nil {
+			return nil, err
+		}
+		ips, err := net.DefaultResolver.LookupIPAddr(ctx, host)
+		if err != nil {
+			return nil, err
+		}
+		var allowed []net.IPAddr
+		for _, ip := range ips {
+			if !isBlockedIP(ip.IP) {
+				allowed = append(allowed, ip)
+			}
+		}
+		if len(allowed) == 0 {
+			return nil, errors.New("videocache: private ip blocked")
+		}
+		var lastErr error
+		for _, ip := range allowed {
+			conn, dialErr := dialer.DialContext(ctx, network, net.JoinHostPort(ip.IP.String(), port))
+			if dialErr == nil {
+				return conn, nil
+			}
+			lastErr = dialErr
+		}
+		return nil, lastErr
+	}
+}
+
+func isBlockedIP(ip net.IP) bool {
+	if ip == nil {
+		return true
+	}
+	return ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() ||
+		ip.IsLinkLocalMulticast() || ip.IsMulticast() || ip.IsUnspecified()
 }
 
 // maxHeaderEntries caps how many URL -> header mappings are retained in memory.
@@ -301,7 +405,7 @@ func (c *Cache) PrefetchWithHeaders(raw string, headers map[string]string) {
 	if c == nil || c.ctx == nil || !isPlaylistAddress(raw) {
 		return
 	}
-	if parsed, err := url.Parse(raw); err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
+	if parsed, err := url.Parse(raw); err != nil || c.checkTarget(parsed) != nil {
 		return
 	}
 	c.remember(raw, headers)
@@ -418,15 +522,21 @@ func (c *Cache) prefetchObject(raw string) ([]byte, bool) {
 // originOf maps a reference back to its upstream address, undoing the proxy
 // rewrite a stored playlist carries.
 func (c *Cache) originOf(ref string) string {
-	prefix := c.baseURL + "/media?u="
-	if !strings.HasPrefix(ref, prefix) {
-		return ref
-	}
-	unescaped, err := url.QueryUnescape(strings.TrimPrefix(ref, prefix))
+	parsed, err := url.Parse(ref)
 	if err != nil {
 		return ref
 	}
-	return unescaped
+	base, err := url.Parse(c.baseURL)
+	if err != nil {
+		return ref
+	}
+	if !strings.EqualFold(parsed.Scheme, base.Scheme) || !strings.EqualFold(parsed.Host, base.Host) || parsed.Path != "/media" {
+		return ref
+	}
+	if raw := parsed.Query().Get("u"); raw != "" {
+		return raw
+	}
+	return ref
 }
 
 // readHead returns as much of a stored object as reading a playlist needs.
@@ -460,10 +570,18 @@ func playlistRefs(playlist string) []string {
 }
 
 func (c *Cache) handle(w http.ResponseWriter, r *http.Request) {
+	if !c.checkToken(r.URL.Query().Get("t")) {
+		http.Error(w, "videocache: forbidden", http.StatusForbidden)
+		return
+	}
 	raw := r.URL.Query().Get("u")
 	parsed, err := url.Parse(raw)
 	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
 		http.Error(w, "videocache: bad media url", http.StatusBadRequest)
+		return
+	}
+	if err := c.checkTarget(parsed); err != nil {
+		http.Error(w, err.Error(), http.StatusForbidden)
 		return
 	}
 	key := keyOf(raw)
@@ -913,9 +1031,35 @@ func (c *Cache) serveFile(w http.ResponseWriter, r *http.Request, path, raw stri
 		c.fail(w, err)
 		return
 	}
-	w.Header().Set("Content-Type", contentTypeOf(path, raw))
+	contentType := contentTypeOf(path, raw)
+	w.Header().Set("Content-Type", contentType)
 	c.watched(keyOf(raw))
+	if contentType == "application/vnd.apple.mpegurl" {
+		if body, readErr := os.ReadFile(path); readErr == nil {
+			// Refresh cached proxy URIs with the current port and session token
+			// so playlists survive cache restarts with a new ephemeral listener.
+			refreshed := c.rebindPlaylist(body)
+			http.ServeContent(w, r, "", info.ModTime(), bytes.NewReader(refreshed))
+			return
+		}
+	}
 	http.ServeContent(w, r, "", info.ModTime(), file)
+}
+
+var cachedProxyRef = regexp.MustCompile(`http://127\.0\.0\.1:\d+/media\?[^"'\s]+`)
+
+func (c *Cache) rebindPlaylist(body []byte) []byte {
+	return cachedProxyRef.ReplaceAllFunc(body, func(match []byte) []byte {
+		parsed, err := url.Parse(string(match))
+		if err != nil {
+			return match
+		}
+		raw := parsed.Query().Get("u")
+		if raw == "" {
+			return match
+		}
+		return []byte(c.proxyURLFor(raw))
+	})
 }
 
 var uriAttr = regexp.MustCompile(`URI="([^"]*)"`)

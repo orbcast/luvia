@@ -61,6 +61,10 @@ func (m *mediaServer) count(path string) int {
 
 func newCache(t *testing.T, dir string, opts Options) *Cache {
 	t.Helper()
+	if opts.Client != nil {
+		// Tests backed by httptest.Server opt in to loopback targets explicitly.
+		opts.AllowPrivate = true
+	}
 	cache, err := New(dir, opts)
 	if err != nil {
 		t.Fatal(err)
@@ -261,8 +265,8 @@ func TestProxyURLPassesThroughLocalAddresses(t *testing.T) {
 		}
 	}
 	proxied := cache.ProxyURL("https://cdn.test/a.m3u8")
-	if !strings.HasPrefix(proxied, cache.baseURL+"/media?u=") {
-		t.Fatalf("http url not proxied: %q", proxied)
+	if !strings.HasPrefix(proxied, cache.baseURL+"/media?") || !strings.Contains(proxied, "t="+cache.token) || !strings.Contains(proxied, "u=") {
+		t.Fatalf("http url not proxied with token: %q", proxied)
 	}
 }
 
@@ -307,7 +311,7 @@ func TestNewRequiresDirectory(t *testing.T) {
 
 func TestProxyRejectsNonRemoteURL(t *testing.T) {
 	cache := newCache(t, t.TempDir(), Options{})
-	for _, query := range []string{"", "?u=" + "file%3A%2F%2F%2Ftmp%2Fx"} {
+	for _, query := range []string{"?t=" + cache.token, "?t=" + cache.token + "&u=" + "file%3A%2F%2F%2Ftmp%2Fx"} {
 		resp, err := http.Get(cache.baseURL + "/media" + query)
 		if err != nil {
 			t.Fatal(err)
@@ -320,6 +324,79 @@ func TestProxyRejectsNonRemoteURL(t *testing.T) {
 	var absent *Cache
 	if got := absent.ProxyURL("http://cdn.test/a.m3u8"); got != "http://cdn.test/a.m3u8" {
 		t.Fatalf("nil cache proxied: %q", got)
+	}
+}
+
+func TestProxyRejectsMissingOrInvalidToken(t *testing.T) {
+	server, _ := newMediaServer(t, map[string][]byte{"/movie.mp4": []byte("secret")})
+	cache := newCache(t, t.TempDir(), Options{Client: server.Client()})
+	for _, query := range []string{
+		"?u=" + server.URL + "/movie.mp4",
+		"?t=wrong&u=" + server.URL + "/movie.mp4",
+	} {
+		resp, err := http.Get(cache.baseURL + "/media" + query)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusForbidden {
+			t.Fatalf("query %q: status %d, want 403", query, resp.StatusCode)
+		}
+	}
+}
+
+func TestProxyBlocksPrivateTargetsByDefault(t *testing.T) {
+	cache := newCache(t, t.TempDir(), Options{})
+	for _, raw := range []string{
+		"http://127.0.0.1:8080/a.mp4",
+		"http://localhost/a.mp4",
+		"http://169.254.169.254/latest/meta-data/",
+		"http://10.0.0.1/internal.mp4",
+		"http://[::1]/a.mp4",
+	} {
+		resp, err := http.Get(cache.ProxyURL(raw))
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusForbidden {
+			t.Fatalf("target %q: status %d, want 403", raw, resp.StatusCode)
+		}
+	}
+}
+
+func TestReopenedPlaylistRebindsPortAndToken(t *testing.T) {
+	server, _ := newMediaServer(t, map[string][]byte{
+		"/index.m3u8": []byte("#EXTM3U\n#EXTINF:4,\nseg0.ts\n#EXT-X-ENDLIST\n"),
+		"/seg0.ts":    []byte("SEG0"),
+	})
+	dir := t.TempDir()
+	first := newCache(t, dir, Options{Client: server.Client()})
+	status, _, _ := get(t, first.ProxyURL(server.URL+"/index.m3u8"))
+	if status != http.StatusOK {
+		t.Fatalf("first playlist: %d", status)
+	}
+	if err := first.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	second := newCache(t, dir, Options{Client: server.Client()})
+	status, _, body := get(t, second.ProxyURL(server.URL+"/index.m3u8"))
+	if status != http.StatusOK {
+		t.Fatalf("reopened playlist: %d", status)
+	}
+	text := string(body)
+	if !strings.Contains(text, second.baseURL+"/media?t="+second.token+"&u=") {
+		t.Fatalf("reopened playlist kept stale proxy URL/token: %q", text)
+	}
+	var segURL string
+	for _, line := range strings.Split(text, "\n") {
+		if strings.Contains(line, "seg0.ts") {
+			segURL = strings.TrimSpace(line)
+		}
+	}
+	if status, _, seg := get(t, segURL); status != http.StatusOK || string(seg) != "SEG0" {
+		t.Fatalf("segment via rebound playlist: %d %q", status, seg)
 	}
 }
 
@@ -665,9 +742,10 @@ func TestPrefetchStopsOnceWarmingFilledItsShare(t *testing.T) {
 		"/v/seg0.ts":    []byte(strings.Repeat("0", 240)),
 		"/v/seg1.ts":    []byte(strings.Repeat("1", 240)),
 	})
-	// A budget of 1000 leaves a quarter, 250, for warming: the playlist and one
-	// segment fill it, so the second segment is left to the playback.
-	cache := newCache(t, t.TempDir(), Options{Client: server.Client(), MaxBytes: 1000})
+	// A budget of 1600 leaves a quarter, 400, for warming: the rewritten
+	// playlist (including its session token) and one segment fill it, so the
+	// second segment is left to the playback.
+	cache := newCache(t, t.TempDir(), Options{Client: server.Client(), MaxBytes: 1600})
 	cache.Prefetch(server.URL + "/v/index.m3u8")
 	waitFor(t, func() bool { return origin.count("/v/seg0.ts") == 1 })
 	time.Sleep(200 * time.Millisecond)

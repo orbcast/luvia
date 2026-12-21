@@ -83,7 +83,7 @@ func TestPlayerWarmsTheNextEpisode(t *testing.T) {
 	src, ref := sampleTitle()
 	episodes := src.episodes
 	playlist := &playlistSource{detail: src.detail, episodes: episodes, url: upstream.URL}
-	cache, err := videocache.New(t.TempDir(), videocache.Options{Client: upstream.Client()})
+	cache, err := videocache.New(t.TempDir(), videocache.Options{Client: upstream.Client(), AllowPrivate: true})
 	if err != nil {
 		t.Fatal(err)
 	}

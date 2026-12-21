@@ -146,7 +146,7 @@ func TestRewrittenPlaylistHandsItsHeadersToVariantsSegmentsAndKeys(t *testing.T)
 		t.Fatalf("master: %d", status)
 	}
 	variant := firstURILine(string(body))
-	if !strings.Contains(variant, "/media?u=") {
+	if !strings.Contains(variant, "/media?") || !strings.Contains(variant, "u=") {
 		t.Fatalf("variant line = %q, want a proxy address", variant)
 	}
 

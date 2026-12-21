@@ -121,7 +121,7 @@ func TestPlayerShowsTheTransferSpeed(t *testing.T) {
 	}))
 	t.Cleanup(upstream.Close)
 	t.Cleanup(unblock)
-	cache, err := videocache.New(t.TempDir(), videocache.Options{Client: upstream.Client()})
+	cache, err := videocache.New(t.TempDir(), videocache.Options{Client: upstream.Client(), AllowPrivate: true})
 	if err != nil {
 		t.Fatal(err)
 	}
