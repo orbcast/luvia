@@ -146,6 +146,16 @@ func (s *Set) Get(id string) (source.Source, bool) {
 	return found, ok
 }
 
+// Default returns the first source whose rule sets "default": true, if any.
+func (s *Set) Default() (source.Source, bool) {
+	for i, parsed := range s.rules {
+		if parsed.Default {
+			return s.sources[i], true
+		}
+	}
+	return nil, false
+}
+
 // Diagnostics returns the rules that failed to load.
 func (s *Set) Diagnostics() []Diagnostic {
 	out := make([]Diagnostic, len(s.diagnostics))

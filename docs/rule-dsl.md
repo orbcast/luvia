@@ -50,6 +50,7 @@ apps/luvia-rules/
   "schemaVersion": 1,
   "id": "example",
   "name": "示例源",
+  "default": true,
   "baseURL": "https://example.test",
   "fallbackBaseURLs": ["https://backup.example.test"],
   "http": {"timeoutMs": 30000, "retries": 2, "concurrency": 4, "maxPages": 20, "minIntervalMs": 0,

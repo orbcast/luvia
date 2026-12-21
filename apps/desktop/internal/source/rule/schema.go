@@ -9,9 +9,12 @@ const SchemaVersion = 1
 
 // Rule is one upstream described as data.
 type Rule struct {
-	SchemaVersion    int      `json:"schemaVersion"`
-	ID               string   `json:"id"`
-	Name             string   `json:"name"`
+	SchemaVersion int    `json:"schemaVersion"`
+	ID            string `json:"id"`
+	Name          string `json:"name"`
+	// Default marks this rule as the preferred initial source when no saved
+	// choice exists, keeping upstream identifiers out of the desktop entry point.
+	Default          bool     `json:"default,omitempty"`
 	BaseURL          string   `json:"baseURL"`
 	FallbackBaseURLs []string `json:"fallbackBaseURLs,omitempty"`
 	HTTP             HTTP     `json:"http,omitempty"`

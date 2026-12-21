@@ -2,6 +2,7 @@
   "schemaVersion": 1,
   "id": "kanju",
   "name": "看剧",
+  "default": true,
   "baseURL": "https://kanju1.com",
   "http": {
     "timeoutMs": 30000,

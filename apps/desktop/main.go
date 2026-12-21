@@ -251,7 +251,7 @@ func openProfile(ctx context.Context, userData, cache, wanted string) profile {
 }
 
 // preferredSource is the stored choice when it still loads, otherwise the
-// source the app opens with, otherwise whichever rule came first. A stored id
+// rule marked as default, otherwise whichever rule came first. A stored id
 // names a rule directory that may have been removed since.
 func preferredSource(set *loader.Set, wanted string) source.Source {
 	if wanted != "" {
@@ -259,7 +259,7 @@ func preferredSource(set *loader.Set, wanted string) source.Source {
 			return found
 		}
 	}
-	if found, ok := set.Get("kanju"); ok {
+	if found, ok := set.Default(); ok {
 		return found
 	}
 	if sources := set.Sources(); len(sources) > 0 {
