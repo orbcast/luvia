@@ -378,7 +378,7 @@ func TestPlayerPanelRemembersWatchedVideos(t *testing.T) {
 	// The playback reports a length for the episode on screen; the panel takes
 	// it as watched only once the viewer has been through it.
 	page.SetPlayhead(nil)
-	applyOptional(t, run)
+	applyAll(t, run)
 	tt.Frame()
 
 	path := filepath.Join(dir, "watch.json")
@@ -389,13 +389,20 @@ func TestPlayerPanelRemembersWatchedVideos(t *testing.T) {
 	}
 
 	// A playhead at the end of the clip is the viewer having been through it.
-	// The frame that notes it draws the count it already had, so the mark shows
-	// on the frame after.
+	// Wait for any delayed background player callback under heavy load instead
+	// of assuming a fixed number of frames is always enough.
 	page.SetPlayhead(func() time.Duration { return 95 * time.Millisecond })
-	tt.Frame()
-	tt.Frame()
-	if !tt.HasText("1 of 12 watched") {
-		t.Fatalf("a video watched to its end was not marked: %v", tt.Texts())
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		applyOptional(t, run)
+		tt.Frame()
+		if tt.HasText("1 of 12 watched") {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("a video watched to its end was not marked: %v", tt.Texts())
+		}
+		time.Sleep(5 * time.Millisecond)
 	}
 	data, err := os.ReadFile(path)
 	if err != nil {

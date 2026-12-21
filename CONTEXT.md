@@ -39,7 +39,6 @@ Luvia 是一个视频播放器项目。仓库按独立应用组织，允许 Go /
 ## 已知限制
 
 - 自动更新的签名私钥只存在于发布 secrets，本机未验证过真实的自动更新流程（需要一次真实发版与一台装旧版的机器）；`plugins/updater/native` 的窗口未在原生环境里截图核对过外观。
-- `tests/` 里的 `TestPlayerPanelRemembersWatchedVideos` 依赖后台播放器回调在帧之前就绪，机器负载高时会偶发失败；已在无改动状态下复现，与本轮更新功能无关，尚未修复。
 - 只在 macOS arm64 上验证过构建与测试；Windows/Linux 的打包、签名未验证。
 - CI 定义已入库且仓库已配置 `origin` 远端，但远端流水线尚未完整验证（包括交叉编译、覆盖率门槛与真实打包）；本地证书与公证同样未验证。pre-commit 与 commit-msg 需要每台机器执行一次 `make hooks`。
 - 规则仍有一部分只能靠人判断（职责归属、设计语义、文案是否清晰），`scripts/check-rules.py` 只覆盖可判定的部分，不能当作全部合规的证明。
