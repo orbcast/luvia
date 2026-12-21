@@ -14,13 +14,30 @@ import "log"
 // shipped without one.
 func ApplyAccessKeys(userData, resources string) {
 	ApplySecrets(LoadSecrets(userData))
+	applyBundledSeed(resources, nil)
+}
+
+// ApplyAllowedAccessKeys is ApplyAccessKeys restricted to variable names
+// declared by the loaded rules (plus the bundled seed variable when present).
+func ApplyAllowedAccessKeys(userData, resources string, allowed []string) {
+	ApplyAllowedSecrets(LoadSecrets(userData), allowed)
+	applyBundledSeed(resources, allowed)
+}
+
+func applyBundledSeed(resources string, allowed []string) {
 	bundled, problem := InspectSeed(resources)
 	if problem != SeedMissing {
 		// The only place a rotated salt or a seed from another release becomes
 		// visible. It never prints the key.
 		log.Printf("bundled seed %s: %s", resources, problem)
 	}
-	if bundled != "" {
-		ApplySecrets(map[string]string{SeedVariable(): bundled})
+	if bundled == "" {
+		return
 	}
+	values := map[string]string{SeedVariable(): bundled}
+	if allowed == nil {
+		ApplySecrets(values)
+		return
+	}
+	ApplyAllowedSecrets(values, allowed)
 }

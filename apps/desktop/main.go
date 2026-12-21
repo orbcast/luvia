@@ -50,7 +50,6 @@ func main() {
 		sourcePath := filepath.Join(userData, "source.json")
 		localePath := filepath.Join(userData, "locale.json")
 		preferences.RestoreTheme(themePath, mygo.Theme.SetSource)
-		preferences.ApplyAccessKeys(userData, resourceDir())
 		// The app is made for Simplified Chinese readers, but MyGo falls back
 		// on the language the catalogs are written in, English, whenever the
 		// system speaks none of the app's languages. Choosing the language
@@ -146,7 +145,7 @@ func main() {
 					log.Printf("secrets %s: %v", userData, err)
 					return
 				}
-				preferences.ApplySecrets(values)
+				preferences.ApplyAllowedSecrets(values, profile.secretNames)
 				// A newly supplied secret is what a failed request needed, so
 				// the pages are built again rather than left on the error.
 				applySource(sourceID(profile.source))
@@ -242,9 +241,11 @@ func openProfile(ctx context.Context, userData, cache, wanted string) profile {
 		log.Printf("rule skipped: %v", diagnostic)
 	}
 	chosen := preferredSource(set, wanted)
+	secretNames := set.SecretNames()
+	preferences.ApplyAllowedAccessKeys(userData, resourceDir(), secretNames)
 	return profile{
 		source: chosen, library: store, images: images, video: video,
-		secretNames: set.SecretNames(),
+		secretNames: secretNames,
 		rules:       set, updates: hasUpdates(ctx, chosen),
 	}
 }

@@ -226,3 +226,20 @@ func TestApplySecretsLeavesTheEnvironmentInCharge(t *testing.T) {
 		t.Fatalf("stored value not applied: %q", got)
 	}
 }
+
+func TestApplyAllowedSecretsBlocksUndeclaredNames(t *testing.T) {
+	for _, key := range []string{"LU_ALLOWED", "LU_FORBIDDEN"} {
+		_ = os.Unsetenv(key)
+		t.Cleanup(func() { _ = os.Unsetenv(key) })
+	}
+	preferences.ApplyAllowedSecrets(
+		map[string]string{"LU_ALLOWED": "ok", "LU_FORBIDDEN": "blocked"},
+		[]string{"LU_ALLOWED"},
+	)
+	if got := os.Getenv("LU_ALLOWED"); got != "ok" {
+		t.Fatalf("declared secret not applied: %q", got)
+	}
+	if _, set := os.LookupEnv("LU_FORBIDDEN"); set {
+		t.Fatal("undeclared secret was injected into environment")
+	}
+}

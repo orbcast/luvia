@@ -75,6 +75,28 @@ func SaveSecrets(dir string, values map[string]string) error {
 	return os.Rename(name, path)
 }
 
+// ApplyAllowedSecrets applies only values whose variable names are listed in
+// allowed, preventing a tampered secrets file from injecting arbitrary process
+// environment variables such as PATH or proxy settings.
+func ApplyAllowedSecrets(values map[string]string, allowed []string) {
+	if len(values) == 0 || len(allowed) == 0 {
+		return
+	}
+	permit := make(map[string]struct{}, len(allowed))
+	for _, name := range allowed {
+		if name != "" {
+			permit[name] = struct{}{}
+		}
+	}
+	filtered := make(map[string]string, len(values))
+	for name, value := range values {
+		if _, ok := permit[name]; ok {
+			filtered[name] = value
+		}
+	}
+	ApplySecrets(filtered)
+}
+
 // ApplySecrets puts the stored values into the process environment. Values
 // the environment already defines win, so a shell that exports its own copy
 // stays in charge, and a stored value is never silently preferred over it.
