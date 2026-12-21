@@ -629,7 +629,22 @@ func (c *Cache) fetchPart(ctx context.Context, raw string, parsed *url.URL, part
 		response.Body.Close()
 		return fmt.Errorf("upstream %s: %d", parsed.Host, response.StatusCode)
 	}
-	return c.store(response, parsed, raw, part, have, moved)
+	offset := have
+	if response.StatusCode == http.StatusOK {
+		// The upstream ignored Range and returned the object from byte 0;
+		// appending that behind an existing prefix would corrupt the part.
+		offset = 0
+	} else if have > 0 {
+		if start, ok := startFromRange(response.Header.Get("Content-Range")); ok {
+			if start == 0 {
+				offset = 0
+			} else if start != have {
+				response.Body.Close()
+				return fmt.Errorf("upstream %s: unexpected content-range start %d (have %d)", parsed.Host, start, have)
+			}
+		}
+	}
+	return c.store(response, parsed, raw, part, offset, moved)
 }
 
 // store copies response into file at offset, adding what it wrote to the cache
@@ -747,6 +762,27 @@ func totalFromRange(header string) int64 {
 		return 0
 	}
 	return size
+}
+
+// startFromRange reads the first byte offset out of a Content-Range header.
+func startFromRange(header string) (int64, bool) {
+	value, found := strings.CutPrefix(strings.TrimSpace(header), "bytes ")
+	if !found {
+		return 0, false
+	}
+	span, _, found := strings.Cut(value, "/")
+	if !found {
+		return 0, false
+	}
+	from, _, found := strings.Cut(span, "-")
+	if !found {
+		return 0, false
+	}
+	start, err := strconv.ParseInt(strings.TrimSpace(from), 10, 64)
+	if err != nil || start < 0 {
+		return 0, false
+	}
+	return start, true
 }
 
 // partialSize reports how many bytes a path holds, or zero.

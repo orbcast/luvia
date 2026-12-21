@@ -768,6 +768,68 @@ func TestReadingAWarmedObjectMakesItWanted(t *testing.T) {
 	}
 }
 
+func TestFetchPartRewritesWhenUpstreamIgnoresRange(t *testing.T) {
+	const full = "0123456789abcdef"
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = io.WriteString(w, full)
+	}))
+	t.Cleanup(server.Close)
+
+	dir := t.TempDir()
+	cache := newCache(t, dir, Options{Client: server.Client()})
+	raw := server.URL + "/video.mp4"
+	part := cache.partOf(keyOf(raw))
+	if err := os.WriteFile(part, []byte("012345"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	parsed, err := http.NewRequest(http.MethodGet, raw, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cache.fetchPart(t.Context(), raw, parsed.URL, part, cache.begin(6, true)); err != nil {
+		t.Fatalf("fetchPart: %v", err)
+	}
+	got, err := os.ReadFile(part)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != full {
+		t.Fatalf("part = %q, want %q", got, full)
+	}
+}
+
+func TestFetchPartRejectsMismatchedContentRange(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Range", "bytes 2-5/16")
+		w.WriteHeader(http.StatusPartialContent)
+		_, _ = io.WriteString(w, "2345")
+	}))
+	t.Cleanup(server.Close)
+
+	dir := t.TempDir()
+	cache := newCache(t, dir, Options{Client: server.Client()})
+	raw := server.URL + "/video.mp4"
+	part := cache.partOf(keyOf(raw))
+	if err := os.WriteFile(part, []byte("012345"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	req, err := http.NewRequest(http.MethodGet, raw, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cache.fetchPart(t.Context(), raw, req.URL, part, cache.begin(6, true)); err == nil {
+		t.Fatal("expected error for mismatched Content-Range start")
+	}
+	got, err := os.ReadFile(part)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != "012345" {
+		t.Fatalf("part modified on mismatch: %q", got)
+	}
+}
+
 func readRange(t *testing.T, rawURL, rangeHeader string) []byte {
 	t.Helper()
 	request, err := http.NewRequest(http.MethodGet, rawURL, nil)
