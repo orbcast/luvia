@@ -21,8 +21,12 @@ import (
 )
 
 const (
+	// maxDownload bounds one artwork fetch.
 	maxDownload = 12 << 20
 	parallelism = 4
+	// defaultClientTimeout bounds a single artwork download so a hung image
+	// host cannot permanently occupy all worker slots.
+	defaultClientTimeout = 30 * time.Second
 
 	// defaultDiskBytes bounds the artwork kept on disk. Posters average well
 	// under a hundred kilobytes, so this holds a few thousand of them.
@@ -53,7 +57,7 @@ type entry struct {
 
 // Options configures a Loader.
 type Options struct {
-	// Client fetches artwork. Nil means http.DefaultClient.
+	// Client fetches artwork. Nil uses an http.Client with defaultClientTimeout.
 	Client *http.Client
 	// MaxBytes bounds the artwork kept on disk. Zero takes the default and a
 	// negative value keeps nothing.
@@ -66,7 +70,8 @@ type Options struct {
 	MaxSide int
 }
 
-// Loader downloads artwork, decodes it on the main thread and remembers both
+// Loader downloads artwork, decodes it in the background (scaled down to
+// MaxSide), publishes the result on the main thread, and remembers both
 // outcomes so a broken or slow URL is never fetched twice.
 type Loader struct {
 	client      *http.Client
@@ -88,7 +93,7 @@ type Loader struct {
 func New(dir string, opts Options) *Loader {
 	client := opts.Client
 	if client == nil {
-		client = http.DefaultClient
+		client = &http.Client{Timeout: defaultClientTimeout}
 	}
 	maxBytes := opts.MaxBytes
 	if maxBytes == 0 {
@@ -250,14 +255,30 @@ func (l *Loader) remember(path string, data []byte) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return
 	}
-	temp := path + ".tmp"
-	if err := os.WriteFile(temp, data, 0o644); err != nil {
+	file, err := os.CreateTemp(filepath.Dir(path), ".artwork-tmp-*")
+	if err != nil {
+		return
+	}
+	temp := file.Name()
+	defer func() {
+		if temp != "" {
+			_ = os.Remove(temp)
+		}
+	}()
+	if _, err := file.Write(data); err != nil {
+		_ = file.Close()
+		return
+	}
+	if err := file.Close(); err != nil {
+		return
+	}
+	if err := os.Chmod(temp, 0o644); err != nil {
 		return
 	}
 	if err := os.Rename(temp, path); err != nil {
-		os.Remove(temp)
 		return
 	}
+	temp = ""
 	l.disk += int64(len(data))
 	l.evict(path)
 }

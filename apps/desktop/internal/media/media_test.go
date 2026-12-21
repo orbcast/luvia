@@ -368,3 +368,13 @@ func TestBitmapScalesDownLargeArtwork(t *testing.T) {
 		t.Fatalf("scaled size = %dx%d, want 640x%d", width, height, defaultMaxSide)
 	}
 }
+
+func TestNewUsesTimeoutClientByDefault(t *testing.T) {
+	loader := New(t.TempDir(), Options{})
+	if loader.client == nil || loader.client == http.DefaultClient {
+		t.Fatalf("default client = %v, want dedicated client", loader.client)
+	}
+	if loader.client.Timeout != defaultClientTimeout {
+		t.Fatalf("default client.Timeout = %v, want %v", loader.client.Timeout, defaultClientTimeout)
+	}
+}
