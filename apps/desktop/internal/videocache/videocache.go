@@ -142,7 +142,18 @@ func New(dir string, opts Options) (*Cache, error) {
 		c.maxBytes = defaultMaxBytes
 	}
 	if c.client == nil {
-		c.client = &http.Client{Timeout: 60 * time.Second}
+		// Leave Client.Timeout unset so slow or large video bodies are not cut
+		// off mid-stream; bound connection setup and header wait instead.
+		c.client = &http.Client{
+			Transport: &http.Transport{
+				Proxy:                 http.ProxyFromEnvironment,
+				DialContext:           (&net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
+				TLSHandshakeTimeout:   10 * time.Second,
+				ResponseHeaderTimeout: 30 * time.Second,
+				IdleConnTimeout:       60 * time.Second,
+				MaxIdleConnsPerHost:   8,
+			},
+		}
 	}
 	c.total = c.scanSize()
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
@@ -153,7 +164,7 @@ func New(dir string, opts Options) (*Cache, error) {
 	c.baseURL = "http://" + listener.Addr().String()
 	mux := http.NewServeMux()
 	mux.HandleFunc("/media", c.handle)
-	c.server = &http.Server{Handler: mux}
+	c.server = &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second}
 	go func() { _ = c.server.Serve(listener) }()
 	return c, nil
 }
@@ -652,18 +663,39 @@ func (c *Cache) fetchPart(ctx context.Context, raw string, parsed *url.URL, part
 // a progress and a speed to show.
 func (c *Cache) store(response *http.Response, parsed *url.URL, raw, file string, offset int64, moved *mover) error {
 	defer response.Body.Close()
-	flags := os.O_CREATE | os.O_WRONLY
-	if offset == 0 {
-		flags |= os.O_TRUNC
-	} else {
-		flags |= os.O_APPEND
-	}
 	// The transfer ends with the copy, whether it finished or broke off: a wait
 	// that follows must not read back the speed of this one.
 	defer moved.settle()
-	target, err := os.OpenFile(file, flags, 0o644)
-	if err != nil {
-		return err
+
+	atomic := offset == 0 && !strings.HasSuffix(file, ".part")
+	writePath := file
+	var target *os.File
+	var err error
+	if atomic {
+		// Write complete cache entries to a temporary file and rename once
+		// finished (and rewritten, for playlists), so concurrent readers or a
+		// dropped transfer never expose a truncated .cache file.
+		target, err = os.CreateTemp(filepath.Dir(file), ".cache-tmp-*")
+		if err != nil {
+			return err
+		}
+		writePath = target.Name()
+		defer func() {
+			if writePath != "" {
+				_ = os.Remove(writePath)
+			}
+		}()
+	} else {
+		flags := os.O_CREATE | os.O_WRONLY
+		if offset == 0 {
+			flags |= os.O_TRUNC
+		} else {
+			flags |= os.O_APPEND
+		}
+		target, err = os.OpenFile(file, flags, 0o644)
+		if err != nil {
+			return err
+		}
 	}
 	limit := c.maxBytes + 1
 	body := io.TeeReader(io.LimitReader(response.Body, limit), moved)
@@ -675,17 +707,26 @@ func (c *Cache) store(response *http.Response, parsed *url.URL, raw, file string
 	if closeErr != nil {
 		return closeErr
 	}
-	if offset == 0 && isPlaylist(raw, response.Header.Get("Content-Type"), file) {
-		body, readErr := os.ReadFile(file)
+	if offset == 0 && isPlaylist(raw, response.Header.Get("Content-Type"), writePath) {
+		data, readErr := os.ReadFile(writePath)
 		if readErr != nil {
 			return readErr
 		}
-		rewritten := c.rewritePlaylist(body, parsed, c.headersFor(raw))
-		if writeErr := os.WriteFile(file, rewritten, 0o644); writeErr != nil {
+		rewritten := c.rewritePlaylist(data, parsed, c.headersFor(raw))
+		if writeErr := os.WriteFile(writePath, rewritten, 0o644); writeErr != nil {
 			return writeErr
 		}
 		// The file holds the rewritten bytes, not the bytes that arrived.
 		written = int64(len(rewritten))
+	}
+	if atomic {
+		if err := os.Chmod(writePath, 0o644); err != nil {
+			return err
+		}
+		if err := os.Rename(writePath, file); err != nil {
+			return err
+		}
+		writePath = ""
 	}
 	c.addSize(file, written)
 	return nil

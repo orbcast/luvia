@@ -830,6 +830,65 @@ func TestFetchPartRejectsMismatchedContentRange(t *testing.T) {
 	}
 }
 
+type failingReader struct {
+	prefix []byte
+	sent   bool
+}
+
+func (f *failingReader) Read(p []byte) (int, error) {
+	if !f.sent {
+		f.sent = true
+		n := copy(p, f.prefix)
+		return n, nil
+	}
+	return 0, io.ErrUnexpectedEOF
+}
+
+func (f *failingReader) Close() error { return nil }
+
+func TestStoreLeavesNoPartialCacheFileOnReadError(t *testing.T) {
+	dir := t.TempDir()
+	cache := newCache(t, dir, Options{})
+	raw := "https://cdn.example/clip.mp4"
+	parsed, err := http.NewRequest(http.MethodGet, raw, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	target := cache.pathOf(keyOf(raw))
+	resp := &http.Response{
+		StatusCode: http.StatusOK,
+		Header:     http.Header{"Content-Type": []string{"video/mp4"}},
+		Body:       &failingReader{prefix: []byte("partial-data")},
+	}
+	if err := cache.store(resp, parsed.URL, raw, target, 0, cache.begin(0, true)); err == nil {
+		t.Fatal("expected error from truncated upstream body")
+	}
+	if _, err := os.Stat(target); !os.IsNotExist(err) {
+		t.Fatalf("partial cache file left behind: %v", err)
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 0 {
+		t.Fatalf("temporary files left behind: %v", entries)
+	}
+}
+
+func TestDefaultClientAndServerTimeouts(t *testing.T) {
+	cache := newCache(t, t.TempDir(), Options{})
+	if cache.client.Timeout != 0 {
+		t.Fatalf("default client.Timeout = %v, want 0 so long videos do not abort", cache.client.Timeout)
+	}
+	tr, ok := cache.client.Transport.(*http.Transport)
+	if !ok || tr.ResponseHeaderTimeout <= 0 {
+		t.Fatalf("default transport missing ResponseHeaderTimeout: %#v", cache.client.Transport)
+	}
+	if cache.server.ReadHeaderTimeout <= 0 {
+		t.Fatalf("server.ReadHeaderTimeout = %v, want > 0", cache.server.ReadHeaderTimeout)
+	}
+}
+
 func readRange(t *testing.T, rawURL, rangeHeader string) []byte {
 	t.Helper()
 	request, err := http.NewRequest(http.MethodGet, rawURL, nil)
