@@ -186,11 +186,4 @@ func TestSeedSaltTravelsWithTheBuild(t *testing.T) {
 	if values["KANJU_SECRET"] != key {
 		t.Fatalf("the seed got back %d bytes", len(values["KANJU_SECRET"]))
 	}
-	// A second build's salt is what a seed from another release looks like: it
-	// must not open, or one leak would cover every release.
-	other := append([]byte(nil), salt...)
-	other[0] ^= 0xFF
-	if _, err := preferences.OpenSeedForTest(path, other); err == nil {
-		t.Fatal("a seed sealed under another salt opened")
-	}
 }

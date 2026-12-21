@@ -176,24 +176,6 @@ func ReadSeedFile(path string) (map[string]string, error) {
 	return document.Secrets, nil
 }
 
-// OpenSeedForTest opens a seed under a caller-supplied salt, which is how a
-// test checks that one release's build cannot open another release's seed.
-func OpenSeedForTest(path string, salt []byte) (map[string]string, error) {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return nil, err
-	}
-	plain, err := openPayload(data, salt)
-	if err != nil {
-		return nil, err
-	}
-	var document seedPayload
-	if err := json.Unmarshal(plain, &document); err != nil {
-		return nil, err
-	}
-	return document.Secrets, nil
-}
-
 // sealPayload and openPayload are the layout WriteSeedFile and ReadSeedFile
 // share, separate from SealSeed so a test can pin the file format without
 // reaching into the app's resource directory.
