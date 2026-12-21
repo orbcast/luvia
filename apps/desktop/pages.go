@@ -124,6 +124,16 @@ func newPageSet(deps pageDeps) *pageSet {
 	return set
 }
 
+// close releases background goroutines and active media handles owned by the
+// superseded page set when the viewer switches sources or updates access keys.
+func (s *pageSet) close() {
+	if s == nil {
+		return
+	}
+	s.discover.Close()
+	s.router.Close()
+}
+
 // navView draws the navigation page the shell selected.
 func (s *pageSet) navView(c *ui.Context, page appshell.Page) ui.Element {
 	switch page {

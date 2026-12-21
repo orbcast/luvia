@@ -154,6 +154,9 @@ func main() {
 			},
 		})
 		applySource = func(id string) {
+			if pages != nil {
+				pages.close()
+			}
 			profile = chooseSource(profile, id)
 			pages = newPageSet(pageDeps{
 				profile: profile, userData: userData, settings: settingsPage,

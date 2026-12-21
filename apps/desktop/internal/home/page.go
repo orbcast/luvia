@@ -98,6 +98,9 @@ type Page struct {
 	days      map[int][]source.Update
 	dayErrors map[int]error
 	asked     map[int]bool
+
+	stop     chan struct{}
+	stopOnce sync.Once
 }
 
 // New prepares the page. Interval is how long a hero slide stays before the
@@ -113,6 +116,7 @@ func New(deps Deps) *Page {
 		deps: deps, selected: weekdayIndex(deps.Now()),
 		days: map[int][]source.Update{}, dayErrors: map[int]error{}, asked: map[int]bool{},
 		poster: poster.Deps{Images: deps.Images},
+		stop:   make(chan struct{}),
 	}
 	// A poster that arrives asks for the frame that shows it, the same way the
 	// hero's own bitmap does.
@@ -369,11 +373,32 @@ func featured(found source.Home) []source.Card {
 	return cards
 }
 
+// Close stops background work owned by the page, such as carousel rotation.
+// It is safe to call more than once or on a nil page.
+func (p *Page) Close() {
+	if p == nil || p.stop == nil {
+		return
+	}
+	p.stopOnce.Do(func() { close(p.stop) })
+}
+
 func (p *Page) rotate() {
 	ticker := time.NewTicker(p.deps.Interval)
 	defer ticker.Stop()
-	for range ticker.C {
-		p.deps.Run(p.advance)
+	for {
+		select {
+		case <-p.stop:
+			return
+		case <-ticker.C:
+			p.deps.Run(func() {
+				select {
+				case <-p.stop:
+					return
+				default:
+					p.advance()
+				}
+			})
+		}
 	}
 }
 

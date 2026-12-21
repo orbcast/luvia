@@ -160,6 +160,14 @@ func (r *Router) Reset() {
 	r.setWindowButtons(false)
 }
 
+// Close releases background resources held by screens the router owns.
+func (r *Router) Close() {
+	if r == nil {
+		return
+	}
+	r.player.Close()
+}
+
 func (r *Router) setImmersive(on bool) {
 	if r.deps.Immersive != nil {
 		r.deps.Immersive(on)

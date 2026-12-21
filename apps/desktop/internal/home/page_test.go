@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -789,5 +790,31 @@ func TestWeekPendingWithoutAnUpdatesBlock(t *testing.T) {
 	}
 	if page.dayLoading(0) {
 		t.Fatal("a page without an updates block is never waiting")
+	}
+}
+
+func TestCloseStopsCarouselRotation(t *testing.T) {
+	var ticks atomic.Int64
+	page := New(Deps{
+		Interval: 10 * time.Millisecond,
+		Run: func(fn func()) {
+			ticks.Add(1)
+			fn()
+		},
+	})
+	deadline := time.Now().Add(time.Second)
+	for ticks.Load() == 0 && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if ticks.Load() == 0 {
+		t.Fatal("expected carousel rotation to tick before Close")
+	}
+	page.Close()
+	page.Close() // idempotent
+	time.Sleep(25 * time.Millisecond)
+	after := ticks.Load()
+	time.Sleep(60 * time.Millisecond)
+	if ticks.Load() != after {
+		t.Fatalf("rotation kept ticking after Close: before=%d after=%d", after, ticks.Load())
 	}
 }
