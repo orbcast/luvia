@@ -173,6 +173,9 @@ func (d Deps) frame(c *ui.Context, t *ui.Theme, m locales.Messages, card Card, w
 	}
 	frame.Children(func() {
 		d.artwork(c, t, card, w)
+		if lifted {
+			d.playDisc(c)
+		}
 		d.shade(c, art, w)
 		for i, badge := range card.Badges {
 			d.badge(c, badge, i)
@@ -181,9 +184,6 @@ func (d Deps) frame(c *ui.Context, t *ui.Theme, m locales.Messages, card Card, w
 			d.follow(c, t, *actions.Follow)
 		}
 		d.footnote(c, m, art, card)
-		if lifted {
-			d.playDisc(c)
-		}
 	})
 	frame.DrawOver(func(painter *ui.Painter, r ui.Rect) {
 		// The hairline sits on the poster's own edge: the clip keeps the
@@ -205,7 +205,8 @@ func (d Deps) frame(c *ui.Context, t *ui.Theme, m locales.Messages, card Card, w
 func (d Deps) artwork(c *ui.Context, t *ui.Theme, card Card, w float32) {
 	if card.PosterURL != "" && d.Images != nil {
 		if bitmap := d.Images.Bitmap(card.PosterURL); bitmap != nil {
-			ui.Image(c, bitmap).Fill().Fit(ui.Cover).Transition(imageIn)
+			ui.Image(c, bitmap).Absolute().Left(0).Right(0).Top(0).Bottom(0).
+				Fit(ui.Cover).Transition(imageIn)
 			return
 		}
 		if d.Invalidate != nil {
@@ -299,9 +300,10 @@ func (d Deps) footnote(c *ui.Context, m locales.Messages, art design.Artwork, ca
 }
 
 // playDisc is the disc a hovered poster shows, saying the whole poster opens
-// the title.
+// the title. It sits above the artwork in absolute coordinates so ButtonBase's
+// horizontal row layout never splits width between the image and the overlay.
 func (d Deps) playDisc(c *ui.Context) {
-	ui.Box(c).Fill().Center().Children(func() {
+	ui.Box(c).Absolute().Left(0).Right(0).Top(0).Bottom(0).Center().Children(func() {
 		ui.Box(c).Size(40, 40).Radius(20).Background(design.PosterPlayDisc()).Center().
 			Children(func() {
 				ui.Icon(c, icons.Parse("play-bold")).Size(16, 16).TextColor(design.PosterPlayInk())
