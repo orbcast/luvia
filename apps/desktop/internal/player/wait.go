@@ -39,14 +39,38 @@ func (p *Page) stageOpening(c *ui.Context, m locales.Messages) {
 	})
 }
 
-// waitText is the line under a wait's message: how long it has run, and how fast
-// the bytes are coming when the cache is the one fetching them.
+// waitText is the line under a wait's message: how long it has run, and how
+// fast the cache proxy is downloading when bytes are arriving.
 func (p *Page) waitText(m locales.Messages, wait time.Duration) string {
 	line := m.Waited(waitedLine(wait))
+	if p.deps.Cache != nil {
+		transfer := p.deps.Cache.Transfer()
+		if transfer.Done > 0 && transfer.Rate > 0 {
+			line += "  " + formatBytes(transfer.Done) + " · " + speedLabelText(m, transfer.Rate)
+			return line
+		}
+	}
 	if speed := p.speedText(m); speed != "" {
 		line += "  " + speed
 	}
 	return line
+}
+
+func speedLabelText(m locales.Messages, rate float64) string {
+	value, unit := formatSpeed(rate)
+	if unit == kilobytes {
+		return m.LoadSpeedKB(value)
+	}
+	return m.LoadSpeed(value)
+}
+
+func formatBytes(n int64) string {
+	switch {
+	case n < 1000*1000:
+		return strconv.FormatFloat(float64(n)/1000, 'f', 0, 64) + " KB"
+	default:
+		return strconv.FormatFloat(float64(n)/(1000*1000), 'f', 1, 64) + " MB"
+	}
 }
 
 // speedText is the cache's speed right now, or "" when nothing is arriving: a

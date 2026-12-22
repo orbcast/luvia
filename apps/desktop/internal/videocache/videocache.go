@@ -20,6 +20,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net"
 	"net/http"
 	"net/url"
@@ -334,9 +335,23 @@ func (c *Cache) handle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// The player decides how much it needs; fetching more than that wastes
+	// the network without shortening its wait.
+	start, end, ranged, hadRange := requestedRange(r.Header.Get("Range"))
+	if hadRange && !ranged {
+		c.passthrough(w, r, raw)
+		return
+	}
+
 	c.mu.Lock()
 	if existing, ok := c.inflight[key]; ok {
 		c.mu.Unlock()
+		// Do not block a ranged request (such as an MP4 tail moov probe) behind
+		// an ongoing whole-file stream; pass it straight through to upstream.
+		if hadRange {
+			c.passthrough(w, r, raw)
+			return
+		}
 		<-existing.done
 		if existing.err != nil {
 			c.fail(w, existing.err)
@@ -350,25 +365,47 @@ func (c *Cache) handle(w http.ResponseWriter, r *http.Request) {
 		c.serveFromPart(w, r, part, raw)
 		return
 	}
-	// The player decides how much it needs; fetching more than that wastes
-	// the network without shortening its wait.
-	start, end, ranged, hadRange := requestedRange(r.Header.Get("Range"))
-	if hadRange && !ranged {
-		c.passthrough(w, r, raw)
-		return
-	}
 	job := &call{done: make(chan struct{})}
 	c.inflight[key] = job
 	c.mu.Unlock()
 
-	job.err = c.fetchRange(r.Context(), raw, parsed, path, part, start, end, true)
+	releaseJob := func(err error) {
+		job.err = err
+		c.mu.Lock()
+		delete(c.inflight, key)
+		c.mu.Unlock()
+		close(job.done)
+	}
 
-	// Let the next request in before this one is answered: a player may want
-	// a second range from the object this request is writing.
-	c.mu.Lock()
-	delete(c.inflight, key)
-	c.mu.Unlock()
-	close(job.done)
+	// Whole-file requests (no Range, or open-ended bytes=0-) stream directly
+	// to the player as bytes arrive while teeing into disk cache, so startup
+	// never blocks waiting for a multi-GB object to finish downloading.
+	if start == 0 && end == -1 {
+		handled, err := c.streamWhole(w, r, raw, parsed, path, hadRange, true)
+		if handled {
+			releaseJob(err)
+			return
+		}
+		releaseJob(err)
+		if err != nil {
+			if errors.Is(err, errTooLarge) || errors.Is(err, errProbe) || errors.Is(err, errNotStored) {
+				c.passthrough(w, r, raw)
+				return
+			}
+			c.fail(w, err)
+			return
+		}
+		if info, statErr := os.Stat(path); statErr == nil && info.Size() > 0 {
+			c.touch(path)
+			c.serveFile(w, r, path, raw)
+			return
+		}
+		c.passthrough(w, r, raw)
+		return
+	}
+
+	job.err = c.fetchRange(r.Context(), raw, parsed, path, part, start, end, true)
+	releaseJob(job.err)
 
 	if job.err != nil {
 		if errors.Is(job.err, errNotStored) {
@@ -457,6 +494,215 @@ func (c *Cache) fetchRange(ctx context.Context, raw string, parsed *url.URL, fil
 	}
 	stored := partialSize(part)
 	return c.fetchPart(ctx, raw, parsed, part, c.begin(stored, watch))
+}
+
+// streamWhole serves a whole-object request (no Range or open bytes=0-) while
+// teeing the body to disk cache so the player receives bytes immediately instead
+// of waiting for the full download to finish. Playlists are buffered and
+// rewritten before replying, returning handled=false so handle serves the
+// cached playlist.
+func (c *Cache) streamWhole(w http.ResponseWriter, r *http.Request, raw string, parsed *url.URL, file string, hadRange, watch bool) (handled bool, err error) {
+	started := time.Now()
+	moved := c.begin(0, watch)
+	defer moved.settle()
+	req, err := http.NewRequestWithContext(r.Context(), http.MethodGet, raw, nil)
+	if err != nil {
+		return false, err
+	}
+	c.setHeaders(req, raw)
+	if hadRange {
+		req.Header.Set("Range", "bytes=0-")
+	}
+	resp, err := c.client.Do(req)
+	if err != nil {
+		return false, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusPartialContent {
+		return false, fmt.Errorf("upstream %s: %d", parsed.Host, resp.StatusCode)
+	}
+
+	contentType := resp.Header.Get("Content-Type")
+	buf := make([]byte, 32*1024)
+	sn, sniffErr := resp.Body.Read(buf)
+	if sniffErr != nil && !errors.Is(sniffErr, io.EOF) {
+		return false, sniffErr
+	}
+	sniff := buf[:sn]
+	sniffEOF := errors.Is(sniffErr, io.EOF)
+
+	// Playlists are small and must be rewritten with proxy URIs before serving.
+	if looksLikePlaylist(raw, contentType, sniff) {
+		rest, readErr := io.ReadAll(io.LimitReader(resp.Body, playlistLimit))
+		if readErr != nil {
+			return false, readErr
+		}
+		data := append(sniff, rest...)
+		rewritten := c.rewritePlaylist(data, parsed, c.headersFor(raw))
+		tmp, tmpErr := os.CreateTemp(filepath.Dir(file), ".cache-tmp-*")
+		if tmpErr != nil {
+			return false, tmpErr
+		}
+		tmpPath := tmp.Name()
+		defer func() {
+			if tmpPath != "" {
+				_ = os.Remove(tmpPath)
+			}
+		}()
+		if _, err := tmp.Write(rewritten); err != nil {
+			_ = tmp.Close()
+			return false, err
+		}
+		if err := tmp.Close(); err != nil {
+			return false, err
+		}
+		if err := os.Chmod(tmpPath, 0o644); err != nil {
+			return false, err
+		}
+		if err := os.Rename(tmpPath, file); err != nil {
+			return false, err
+		}
+		tmpPath = ""
+		c.addSize(file, int64(len(rewritten)))
+		return false, nil
+	}
+
+	log.Printf("videocache_first_byte key=%s status=%d ttfb=%s content_len=%d", keyOf(raw)[:12], resp.StatusCode, time.Since(started).Round(time.Millisecond), resp.ContentLength)
+
+	// Decide whether this response is eligible to be saved into the disk cache.
+	cacheable := resp.ContentLength <= c.maxBytes
+	if resp.StatusCode == http.StatusPartialContent {
+		if start, ok := startFromRange(resp.Header.Get("Content-Range")); !ok || start != 0 {
+			cacheable = false
+		}
+	}
+	var target *os.File
+	var writePath string
+	if cacheable {
+		if f, tmpErr := os.CreateTemp(filepath.Dir(file), ".cache-tmp-*"); tmpErr == nil {
+			target = f
+			writePath = f.Name()
+			defer func() {
+				if writePath != "" {
+					_ = os.Remove(writePath)
+				}
+			}()
+		} else {
+			cacheable = false
+		}
+	}
+
+	for name, values := range resp.Header {
+		for _, value := range values {
+			w.Header().Add(name, value)
+		}
+	}
+	w.WriteHeader(resp.StatusCode)
+	flusher, canFlush := w.(http.Flusher)
+
+	var written int64
+	var finalized bool
+	finalize := func() {
+		if finalized {
+			return
+		}
+		finalized = true
+		moved.settle()
+		if target != nil {
+			if closeErr := target.Close(); closeErr != nil {
+				cacheable = false
+			}
+			target = nil
+		}
+		if cacheable && writePath != "" {
+			if err := os.Chmod(writePath, 0o644); err == nil {
+				if err := os.Rename(writePath, file); err == nil {
+					writePath = ""
+					c.addSize(file, written)
+				}
+			}
+		}
+	}
+	writeChunk := func(p []byte, last bool) error {
+		if len(p) == 0 {
+			if last {
+				finalize()
+			}
+			return nil
+		}
+		_, _ = moved.Write(p)
+		written += int64(len(p))
+		if cacheable && target != nil {
+			if written > c.maxBytes {
+				_ = target.Close()
+				target = nil
+				cacheable = false
+			} else if _, ferr := target.Write(p); ferr != nil {
+				_ = target.Close()
+				target = nil
+				cacheable = false
+			}
+		}
+		if last || (resp.ContentLength >= 0 && written >= resp.ContentLength) {
+			finalize()
+		}
+		if _, werr := w.Write(p); werr != nil {
+			return werr
+		}
+		if canFlush {
+			flusher.Flush()
+		}
+		return nil
+	}
+
+	if werr := writeChunk(sniff, sniffEOF); werr != nil {
+		cacheable = false
+		finalize()
+		return true, nil
+	}
+
+	var streamErr error
+	for !sniffEOF {
+		n, rerr := resp.Body.Read(buf)
+		isEOF := errors.Is(rerr, io.EOF)
+		if n > 0 {
+			if werr := writeChunk(buf[:n], isEOF); werr != nil {
+				// Client aborted (e.g. seek/close); stop cleanly without caching.
+				cacheable = false
+				break
+			}
+		}
+		if rerr != nil {
+			if !isEOF {
+				streamErr = rerr
+				cacheable = false
+			}
+			break
+		}
+	}
+
+	if streamErr != nil {
+		cacheable = false
+	}
+	finalize()
+	return true, streamErr
+}
+
+// looksLikePlaylist checks URL, Content-Type, and leading bytes before deciding
+// whether to buffer & rewrite an HLS playlist.
+func looksLikePlaylist(raw, contentType string, head []byte) bool {
+	if bytes.HasPrefix(head, playlistTag) {
+		return true
+	}
+	ct := strings.ToLower(contentType)
+	if strings.Contains(ct, "mpegurl") {
+		return true
+	}
+	lower := strings.ToLower(raw)
+	if idx := strings.IndexByte(lower, '?'); idx >= 0 {
+		lower = lower[:idx]
+	}
+	return strings.HasSuffix(lower, ".m3u8")
 }
 
 // fetchWhole stores the entire object in file.

@@ -158,6 +158,9 @@ type Page struct {
 	opened   time.Time
 	buffered time.Time
 
+	// firstFrameLogged ensures player_first_frame is logged once per open.
+	firstFrameLogged bool
+
 	// stallAt is when the playhead of a stream that already drew was last seen
 	// to move, and stallPos where it stood then. They are zero until the stage
 	// sees that stream at all, and a stream that stands still past them is the
@@ -359,7 +362,8 @@ func (p *Page) resolve() {
 	passed := p.passed
 	known := p.playback
 	p.loading, p.err, p.notice = true, nil, noticeNone
-	p.opened, p.buffered = time.Now(), time.Time{}
+	p.opened, p.buffered, p.firstFrameLogged = time.Now(), time.Time{}, false
+	resolveStart := p.opened
 	p.invalidate()
 	p.cancelOpen()
 	openSeq := p.openSeq
@@ -396,6 +400,7 @@ func (p *Page) resolve() {
 				return
 			}
 			p.loading = false
+			log.Printf("player_resolve_done ref=%s ep=%s err=%v elapsed=%s", p.detail.Ref, episode.ID, err, time.Since(resolveStart).Round(time.Millisecond))
 			if err != nil {
 				p.err, p.notice = err, noticeFor(err)
 				p.releasePlayer()
@@ -429,7 +434,9 @@ func (p *Page) resolve() {
 			url := p.streamURL(playback.URL, playback.Headers)
 			open, run := p.deps.OpenVideo, p.deps.Run
 			go func() {
+				openStart := time.Now()
 				system, err := openStream(url, open)
+				log.Printf("player_open_done ref=%s err=%v elapsed=%s", episode.Media, err, time.Since(openStart).Round(time.Millisecond))
 				run(func() { p.takePlayer(system, err, openSeq) })
 			}()
 			p.invalidate()
@@ -599,6 +606,14 @@ func (p *Page) watchEngine() {
 		return
 	}
 	if p.player.Ready() {
+		if !p.firstFrameLogged {
+			p.firstFrameLogged = true
+			openToFrame := time.Duration(0)
+			if !p.buffered.IsZero() {
+				openToFrame = time.Since(p.buffered).Round(time.Millisecond)
+			}
+			log.Printf("player_first_frame ref=%s open_to_frame=%s total=%s", p.detail.Ref, openToFrame, time.Since(p.opened).Round(time.Millisecond))
+		}
 		if !p.stalled() {
 			return
 		}

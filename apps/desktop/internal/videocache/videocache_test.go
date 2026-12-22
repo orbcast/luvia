@@ -488,9 +488,9 @@ func TestProxySharesOneDownloadAcrossRequests(t *testing.T) {
 	}
 	mu.Lock()
 	defer mu.Unlock()
-	// Two requests open the object: the size probe and the transfer itself.
-	if gets != 2 {
-		t.Fatalf("upstream opened %d times, want 2", gets)
+	// Whole-file streaming skips the redundant size probe, so upstream is opened once.
+	if gets != 1 {
+		t.Fatalf("upstream opened %d times, want 1", gets)
 	}
 }
 
@@ -999,4 +999,111 @@ func waitFor(t *testing.T, done func() bool) {
 		time.Sleep(5 * time.Millisecond)
 	}
 	t.Fatal("timed out waiting for the prefetch")
+}
+
+// A whole-file response must stream its leading bytes to the player immediately,
+// without waiting for the rest of the upstream body to arrive.
+func TestProxyStreamsFirstBytesBeforeDownloadFinishes(t *testing.T) {
+	release := make(chan struct{})
+	var once sync.Once
+	unblock := func() { once.Do(func() { close(release) }) }
+	t.Cleanup(unblock)
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "video/mp4")
+		w.Header().Set("Content-Length", "16")
+		_, _ = w.Write([]byte("HEAD1234"))
+		w.(http.Flusher).Flush()
+		<-release
+		_, _ = w.Write([]byte("TAIL5678"))
+	}))
+	t.Cleanup(server.Close)
+
+	cache := newCache(t, t.TempDir(), Options{Client: server.Client()})
+	proxy := cache.ProxyURL(server.URL + "/video.mp4")
+
+	resp, err := http.Get(proxy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+
+	first := make([]byte, 8)
+	done := make(chan error, 1)
+	go func() {
+		_, rerr := io.ReadFull(resp.Body, first)
+		done <- rerr
+	}()
+	select {
+	case rerr := <-done:
+		if rerr != nil {
+			t.Fatalf("read leading bytes: %v", rerr)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("proxy blocked leading bytes until upstream finished")
+	}
+	if string(first) != "HEAD1234" {
+		t.Fatalf("leading bytes = %q, want HEAD1234", first)
+	}
+
+	// Concurrent tail range (like an MP4 moov atom read) must not block behind
+	// the ongoing whole-file stream either.
+	unblock()
+	rest, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(rest) != "TAIL5678" {
+		t.Fatalf("trailing bytes = %q, want TAIL5678", rest)
+	}
+}
+
+func TestProxyTailRangeNotBlockedByWholeStream(t *testing.T) {
+	release := make(chan struct{})
+	var once sync.Once
+	unblock := func() { once.Do(func() { close(release) }) }
+	t.Cleanup(unblock)
+
+	data := []byte("0123456789ABCDEF")
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if rng := r.Header.Get("Range"); rng != "" {
+			http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(data))
+			return
+		}
+		w.Header().Set("Content-Type", "video/mp4")
+		w.Header().Set("Content-Length", strconv.Itoa(len(data)))
+		_, _ = w.Write(data[:4])
+		w.(http.Flusher).Flush()
+		<-release
+		_, _ = w.Write(data[4:])
+	}))
+	t.Cleanup(server.Close)
+
+	cache := newCache(t, t.TempDir(), Options{Client: server.Client()})
+	proxy := cache.ProxyURL(server.URL + "/film.mp4")
+
+	resp, err := http.Get(proxy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	buf := make([]byte, 4)
+	if _, err := io.ReadFull(resp.Body, buf); err != nil {
+		t.Fatal(err)
+	}
+
+	tailCh := make(chan []byte, 1)
+	go func() {
+		tailCh <- readRange(t, proxy, "bytes=12-15")
+	}()
+	select {
+	case got := <-tailCh:
+		if string(got) != "CDEF" {
+			t.Fatalf("tail range = %q, want CDEF", got)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("tail range blocked behind whole-file stream")
+	}
+	unblock()
+	_, _ = io.Copy(io.Discard, resp.Body)
 }
