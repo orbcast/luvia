@@ -76,7 +76,7 @@ func (p *Page) View(c *ui.Context) ui.Element {
 	featured, _ := p.banner()
 	_, err := p.state()
 
-	scroll := ui.Scroll(c).Fill().Background(t.Background).ScrollbarAxes(false, true)
+	scroll := ui.Scroll(c).Fill().Background(t.Background).ScrollbarAxes(false, true).TrackScroll(&p.scroll)
 	scroll.Children(func() {
 		ui.Column(c).FillWidth().Children(func() {
 			switch {

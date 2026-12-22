@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
 
 	"luvia/apps/desktop/internal/library"
 	"luvia/apps/desktop/internal/media"
@@ -36,11 +37,11 @@ var errNoSource = errors.New("no source rule is configured")
 // Deps are the collaborators the page reads and calls. The page owns no
 // network or storage of its own.
 type Deps struct {
-	Source   source.Source
-	Library  *library.Store
-	Images   *media.Loader
-	Run      func(func())
-	Now      func() time.Time
+	Source          source.Source
+	Library         *library.Store
+	Images          *media.Loader
+	Run             func(func())
+	Now             func() time.Time
 	OnPlay          func(source.Ref)
 	OnDetail        func(source.Ref)
 	OnBrowseLibrary func()
@@ -77,6 +78,7 @@ type Page struct {
 	// poster draws every wall of titles the page answers with: one card
 	// shared with Discover, the library and the Following page.
 	poster poster.Deps
+	scroll ui.ScrollState
 }
 
 // New prepares the page with an empty box and no history.

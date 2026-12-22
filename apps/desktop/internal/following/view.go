@@ -56,6 +56,7 @@ type Page struct {
 	// poster draws the follow wall: one card shared with Discover, the library
 	// and the search results.
 	poster poster.Deps
+	scroll ui.ScrollState
 	// redraw asks the window for a frame, drawn is the fingerprint of the
 	// snapshot the previous frame showed, and known says whether there was one:
 	// a library that changed elsewhere, on another page or from the source's
@@ -86,7 +87,7 @@ func (p *Page) View(c *ui.Context) ui.Element {
 	left, right := margins(width)
 	snap := p.snapshot()
 
-	scroll := ui.Scroll(c).Fill().Background(t.Background).ScrollbarAxes(false, true)
+	scroll := ui.Scroll(c).Fill().Background(t.Background).ScrollbarAxes(false, true).TrackScroll(&p.scroll)
 	scroll.Children(func() {
 		ui.Column(c).FillWidth().
 			Padding(design.PageTopInset(c.TitleBar().Bottom), right, 64+design.BottomClearance(width), left).

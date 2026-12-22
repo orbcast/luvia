@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
 
 	"luvia/apps/desktop/internal/library"
 	"luvia/apps/desktop/internal/media"
@@ -88,6 +89,7 @@ type Page struct {
 	// poster draws every wall of titles on the page, so a title looks the
 	// same here as in the library and in the search results.
 	poster poster.Deps
+	scroll ui.ScrollState
 
 	// mu guards what the week strip shares between the frames that read it and
 	// the answers that land while one builds. days caches what the source

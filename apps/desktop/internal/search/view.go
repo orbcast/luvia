@@ -75,7 +75,7 @@ func (p *Page) View(c *ui.Context) ui.Element {
 
 	// The page's top margin sits above the scrolling column, so a scrolled
 	// result slides under the keyword instead of through it.
-	scroll := ui.Scroll(c).Fill().Background(t.Background).ScrollbarAxes(false, true)
+	scroll := ui.Scroll(c).Fill().Background(t.Background).ScrollbarAxes(false, true).TrackScroll(&p.scroll)
 	scroll.Children(func() {
 		ui.Column(c).FillWidth().
 			Padding(design.PageTopInset(c.TitleBar().Bottom), right, 64+design.BottomClearance(width), left).
