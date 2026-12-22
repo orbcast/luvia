@@ -1,5 +1,7 @@
 # Luvia
 
+[![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-red.svg)](LICENSE)
+
 Luvia 是一个视频播放器项目，按独立应用和共享能力组织代码，允许各应用选择适合自身需求的语言与框架，例如 Go / MyGo 或 Swift / SwiftUI。共同治理原则见根目录 [AGENTS.md](AGENTS.md)，技术专属约束由各应用维护；正式架构、功能、契约与指南文档统一由 [docs/README.md](docs/README.md) 导航，供 Agent 与人类共同参考。
 
 当前可运行代码是 Go + [MyGo](https://mygo.run) 桌面框架，已实现左侧导航、原生窗口顶栏、系统菜单、主题和语言选择，以及发现、资源库、详情与播放页面，视频播放走来源规则解析与系统视频组件。该应用采用 MyGo 自绘的原生 UI，不加载网页、不使用 WebView；目前没有 Swift 工程。应用导航与新增应用约定见 [apps/README.md](apps/README.md)，桌面使用说明见 [apps/desktop/README.md](apps/desktop/README.md)。以下环境、命令和 MyGo 开发说明均针对当前桌面应用。
@@ -48,6 +50,7 @@ docs/                  Agent 与人类共同参考的正式专题文档
 AGENTS.md               跨应用治理、解耦、设计同步、临时目录与风险分级测试
 DESIGN.md               深浅主题语义 Token、配色与跨应用设计同步规范
 CONTEXT.md              项目背景、已定决策与历史验证限制
+LICENSE                 项目许可协议（MITNC-1.0 / LicenseRef-MITNC-1.0）
 Makefile                当前 MyGo 桌面应用的开发、测试、打包入口
 ```
 
@@ -198,3 +201,9 @@ macOS 产物未签名时首次打开会被 Gatekeeper 拦下，右键“打开�
 ## 约束
 
 当前桌面应用只能用 Go 与 `github.com/egoist/mygo/ui` 编写界面，禁止 WebView、Web 前端及通过 `mygo.Bind` 生成 TypeScript 客户端驱动界面，详见 [桌面应用约束](apps/desktop/AGENTS.md)。其他应用遵循自身技术规范；共同目录、解耦、UI 简洁原则与风险分级验证要求见根目录 [AGENTS.md](AGENTS.md)。
+
+## 许可
+
+本项目自有代码、文档与配置采用 [MIT + NO CLAUDE License（MITNC-1.0）](LICENSE)（SPDX 标识：`LicenseRef-MITNC-1.0`），向除 Anthropic, PBC 及其关联方与受其控制的自动化系统外的任何个人或组织授予 MIT 风格的许可。由于限制特定主体，该协议属于 source-available（源码可用）协议，不符合 OSI 开源定义。
+
+第三方依赖与外部素材保留各自原有协议，例如 `assets/ui-icons/solar/` 下的 Solar 图标由 480 Design 创作，仍适用 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)（详见 [assets/ui-icons/solar/README.md](assets/ui-icons/solar/README.md)）。
