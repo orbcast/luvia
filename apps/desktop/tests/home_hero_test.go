@@ -36,6 +36,7 @@ func whiteArtwork(t *testing.T, width, height int) []byte {
 	return buf.Bytes()
 }
 
+// artworkTransport serves one still for every request.
 type artworkTransport struct{ png []byte }
 
 func (a artworkTransport) RoundTrip(*http.Request) (*http.Response, error) {
@@ -44,6 +45,39 @@ func (a artworkTransport) RoundTrip(*http.Request) (*http.Response, error) {
 		Body:       io.NopCloser(bytes.NewReader(a.png)),
 		Header:     http.Header{"Content-Type": []string{"image/png"}},
 	}, nil
+}
+
+// byURLTransport serves a different still per URL, so a test can tell a
+// title's poster from its backdrop.
+type byURLTransport struct{ png map[string][]byte }
+
+func (b byURLTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	body, ok := b.png[req.URL.String()]
+	if !ok {
+		return &http.Response{StatusCode: http.StatusNotFound, Body: io.NopCloser(bytes.NewReader(nil))}, nil
+	}
+	return &http.Response{
+		StatusCode: http.StatusOK,
+		Body:       io.NopCloser(bytes.NewReader(body)),
+		Header:     http.Header{"Content-Type": []string{"image/png"}},
+	}, nil
+}
+
+// solidArtwork serves a flat color, which a sample can recognize whatever
+// scrims or scaling sit on top.
+func solidArtwork(t *testing.T, c color.RGBA) []byte {
+	t.Helper()
+	img := image.NewRGBA(image.Rect(0, 0, 64, 64))
+	for x := 0; x < 64; x++ {
+		for y := 0; y < 64; y++ {
+			img.Set(x, y, c)
+		}
+	}
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, img); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
 }
 
 func newHeroPage(t *testing.T, images *media.Loader) *home.Page {
@@ -61,20 +95,30 @@ func newHeroPage(t *testing.T, images *media.Loader) *home.Page {
 		{ID: "featured", Title: "Featured", Cards: []source.Card{card, other}},
 		{ID: "latest", Title: "Latest", Cards: []source.Card{other}},
 	}}, done: make(chan struct{})}
+	settled := make(chan struct{}, 8)
 	page := home.New(home.Deps{
 		Source:  src,
 		Library: store,
 		Images:  images,
-		Run:     func(fn func()) { fn() },
-		Now:     func() time.Time { return time.Date(2026, 11, 16, 20, 0, 0, 0, time.Local) },
+		Run: func(fn func()) {
+			fn()
+			settled <- struct{}{}
+		},
+		Now: func() time.Time { return time.Date(2026, 11, 16, 20, 0, 0, 0, time.Local) },
 	})
+	// The page loads its source on the first frame; finish that answer before
+	// the test observes the window, as the app's main thread would.
+	page.Start()
+	select {
+	case <-settled:
+	case <-time.After(5 * time.Second):
+		t.Fatal("home request never finished")
+	}
 	return page
 }
 
 func TestHeroBlendsIntoThePage(t *testing.T) {
 	const width, height = 1200, 800
-	// The hero is clamped to 62% of the window between 380 and 620 points.
-	heroHeight := int(0.62 * height)
 	for _, tc := range []struct {
 		name string
 		dark bool
@@ -84,7 +128,7 @@ func TestHeroBlendsIntoThePage(t *testing.T) {
 		{name: "light", dark: false, page: [3]uint8{0xF3, 0xEE, 0xF6}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			images := media.New(t.TempDir(), &http.Client{Transport: artworkTransport{whiteArtwork(t, 64, 36)}})
+			images := media.New(t.TempDir(), media.Options{Client: &http.Client{Transport: artworkTransport{whiteArtwork(t, 64, 36)}}})
 			images.SetRunner(func(fn func()) { fn() })
 			page := newHeroPage(t, images)
 			images.Prefetch("https://cdn.example/doctor-wide.jpg")
@@ -105,20 +149,101 @@ func TestHeroBlendsIntoThePage(t *testing.T) {
 				t.Fatal("no image")
 			}
 
-			below := sampleAt(t, canvas, width/2, heroHeight+8)
+			// The sections begin right below the banner, so the page under them
+			// is the page background, and the banner's own fade must reach it
+			// without a step: no row on the way down may jump in color.
+			section, ok := tt.Find("Continue Watching")
+			if !ok {
+				t.Fatalf("no section below the banner in %v", tt.Texts())
+			}
+			// The left edge carries nothing but the banner's own gradient above
+			// the sections, so it shows the fade without any glyphs in it.
+			const x = 8
+			bottom := int(section.Y) - 4
+			below := sampleAt(t, canvas, x, bottom)
 			if d := delta(below, tc.page); d > 8 {
-				t.Fatalf("page below the banner is %v, want the page background %v", below, tc.page)
+				t.Fatalf("page above the sections is %v, want the page background %v", below, tc.page)
 			}
-			edge := sampleAt(t, canvas, width/2, heroHeight-2)
-			if d := delta(edge, below); d > 12 {
-				t.Fatalf("banner bottom %v does not meet the page %v (delta %d)", edge, below, d)
+			prev := sampleAt(t, canvas, x, bottom)
+			for y := bottom; y > 0; y -= 4 {
+				here := sampleAt(t, canvas, x, y)
+				if d := delta(here, prev); d > 12 {
+					t.Fatalf("the banner steps from %v to %v at y=%d", prev, here, y)
+				}
+				prev = here
 			}
+
 			// White copy must stay readable over a white still. The glyphs
 			// themselves are white, so this checks the darkest sample of the
 			// band: it catches scrims that stop painting at all, and a caption
 			// area that is uniformly bright, not every single pixel.
-			if luma := minLuma(canvas, 110, heroHeight-260, 700, heroHeight-120); luma > 110 {
+			title, ok := tt.Find("Doctor X")
+			if !ok {
+				t.Fatalf("no hero title in %v", tt.Texts())
+			}
+			x0, x1 := int(title.X), int(title.X+title.W)
+			y0, y1 := int(title.Y), int(title.Y+160)
+			if luma := minLuma(canvas, x0, y0, x1, y1); luma > 110 {
 				t.Fatalf("caption band has minimum luminance %d, too bright for white text", luma)
+			}
+		})
+	}
+}
+
+// TestHeroShowsFullBleedBackdrop checks that the Apple TV-style banner paints
+// the title's backdrop across the full hero stage rather than placing a separate
+// poster card beside the copy.
+func TestHeroShowsFullBleedBackdrop(t *testing.T) {
+	const width, height = 1200, 800
+	const posterURL, backdropURL = "https://cdn.example/doctor.jpg", "https://cdn.example/doctor-wide.jpg"
+	posterInk := color.RGBA{R: 220, A: 255}
+	backdropInk := color.RGBA{B: 220, A: 255}
+	for _, tc := range []struct {
+		name string
+		dark bool
+	}{
+		{name: "dark", dark: true},
+		{name: "light", dark: false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			images := media.New(t.TempDir(), media.Options{Client: &http.Client{Transport: byURLTransport{png: map[string][]byte{
+				posterURL:   solidArtwork(t, posterInk),
+				backdropURL: solidArtwork(t, backdropInk),
+			}}}})
+			images.SetRunner(func(fn func()) { fn() })
+			page := newHeroPage(t, images)
+			images.Prefetch(posterURL)
+			images.Prefetch(backdropURL)
+			for i := 0; i < 300; i++ {
+				if images.Bitmap(posterURL) != nil && images.Bitmap(backdropURL) != nil {
+					break
+				}
+				time.Sleep(10 * time.Millisecond)
+			}
+
+			tt := ui.NewTesterWith(func(c *ui.Context) {
+				theme := design.Theme(c.Theme())
+				c.SetTheme(&theme)
+				page.View(c)
+			}, width, height, ui.TesterOptions{Dark: tc.dark})
+			tt.SetLocale("en")
+			canvas := tt.Image()
+			if canvas == nil {
+				t.Fatal("no image")
+			}
+
+			inset := int(design.Inset(width))
+			y := int(0.25 * height)
+			ground := sampleAt(t, canvas, width-int(design.PageGutter)-24, y)
+			if ground[2] < 90 || ground[2] < ground[0]+60 {
+				t.Fatalf("banner ground is %v, want the backdrop's blue", ground)
+			}
+			title, ok := tt.Find("Doctor X")
+			if !ok {
+				t.Fatalf("no hero title in %v", tt.Texts())
+			}
+			if int(title.X) < inset-2 || int(title.X) > inset+4 {
+				t.Fatalf("title starts at %v, want left inset %d", title.X, inset)
 			}
 		})
 	}

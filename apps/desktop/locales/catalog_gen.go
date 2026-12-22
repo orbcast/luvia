@@ -132,6 +132,34 @@ func (msgs Messages) ViewMenu() string {
 	return Catalog.Format(msgs.locale, "viewMenu", nil)
 }
 
+// AppearanceAndLanguage says "Appearance and language"
+// in the language the app shows.
+//
+// Group title for the theme and language settings
+func AppearanceAndLanguage() string { return In(i18n.Locale()).AppearanceAndLanguage() }
+
+// AppearanceAndLanguage says "Appearance and language"
+// in the language of msgs.
+//
+// Group title for the theme and language settings
+func (msgs Messages) AppearanceAndLanguage() string {
+	return Catalog.Format(msgs.locale, "appearanceAndLanguage", nil)
+}
+
+// DataSourceAndKeys says "Source and access keys"
+// in the language the app shows.
+//
+// Group title for the source choice and its access keys
+func DataSourceAndKeys() string { return In(i18n.Locale()).DataSourceAndKeys() }
+
+// DataSourceAndKeys says "Source and access keys"
+// in the language of msgs.
+//
+// Group title for the source choice and its access keys
+func (msgs Messages) DataSourceAndKeys() string {
+	return Catalog.Format(msgs.locale, "dataSourceAndKeys", nil)
+}
+
 // Appearance says "Appearance"
 // in the language the app shows.
 //
@@ -158,6 +186,76 @@ func Language() string { return In(i18n.Locale()).Language() }
 // Application language submenu
 func (msgs Messages) Language() string {
 	return Catalog.Format(msgs.locale, "language", nil)
+}
+
+// DataSource says "Data source"
+// in the language the app shows.
+//
+// Source the app reads its titles from
+func DataSource() string { return In(i18n.Locale()).DataSource() }
+
+// DataSource says "Data source"
+// in the language of msgs.
+//
+// Source the app reads its titles from
+func (msgs Messages) DataSource() string {
+	return Catalog.Format(msgs.locale, "dataSource", nil)
+}
+
+// AccessKeys says "Access keys"
+// in the language the app shows.
+//
+// Access key field in settings
+func AccessKeys() string { return In(i18n.Locale()).AccessKeys() }
+
+// AccessKeys says "Access keys"
+// in the language of msgs.
+//
+// Access key field in settings
+func (msgs Messages) AccessKeys() string {
+	return Catalog.Format(msgs.locale, "accessKeys", nil)
+}
+
+// AccessKeyHint says "Stored on this computer and used when a source asks for one."
+// in the language the app shows.
+//
+// Access key field in settings
+func AccessKeyHint() string { return In(i18n.Locale()).AccessKeyHint() }
+
+// AccessKeyHint says "Stored on this computer and used when a source asks for one."
+// in the language of msgs.
+//
+// Access key field in settings
+func (msgs Messages) AccessKeyHint() string {
+	return Catalog.Format(msgs.locale, "accessKeyHint", nil)
+}
+
+// AccessKeyMissing says "not set"
+// in the language the app shows.
+//
+// Access key field in settings
+func AccessKeyMissing() string { return In(i18n.Locale()).AccessKeyMissing() }
+
+// AccessKeyMissing says "not set"
+// in the language of msgs.
+//
+// Access key field in settings
+func (msgs Messages) AccessKeyMissing() string {
+	return Catalog.Format(msgs.locale, "accessKeyMissing", nil)
+}
+
+// AccessKeyNeeded says "Add an access key in Settings to use this source."
+// in the language the app shows.
+//
+// Hint shown on the Discover error page when a source lacks its access key
+func AccessKeyNeeded() string { return In(i18n.Locale()).AccessKeyNeeded() }
+
+// AccessKeyNeeded says "Add an access key in Settings to use this source."
+// in the language of msgs.
+//
+// Hint shown on the Discover error page when a source lacks its access key
+func (msgs Messages) AccessKeyNeeded() string {
+	return Catalog.Format(msgs.locale, "accessKeyNeeded", nil)
 }
 
 // FollowSystem says "Follow System"
@@ -592,4 +690,2418 @@ func WeekRange(start string, end string) string { return In(i18n.Locale()).WeekR
 // Week heading range; start is a month and day, end is a day
 func (msgs Messages) WeekRange(start string, end string) string {
 	return Catalog.Format(msgs.locale, "weekRange", map[string]any{"start": start, "end": end})
+}
+
+// Quality4k says "4K Ultra HD"
+// in the language the app shows.
+//
+// Hero quality badge for a 4K title
+func Quality4k() string { return In(i18n.Locale()).Quality4k() }
+
+// Quality4k says "4K Ultra HD"
+// in the language of msgs.
+//
+// Hero quality badge for a 4K title
+func (msgs Messages) Quality4k() string {
+	return Catalog.Format(msgs.locale, "quality4k", nil)
+}
+
+// QualityHd says "1080P HD"
+// in the language the app shows.
+//
+// Hero quality badge for a non-4K title
+func QualityHd() string { return In(i18n.Locale()).QualityHd() }
+
+// QualityHd says "1080P HD"
+// in the language of msgs.
+//
+// Hero quality badge for a non-4K title
+func (msgs Messages) QualityHd() string {
+	return Catalog.Format(msgs.locale, "qualityHd", nil)
+}
+
+// Quality4kShort says "4K"
+// in the language the app shows.
+//
+// Short quality chip on a poster for a 4K print
+func Quality4kShort() string { return In(i18n.Locale()).Quality4kShort() }
+
+// Quality4kShort says "4K"
+// in the language of msgs.
+//
+// Short quality chip on a poster for a 4K print
+func (msgs Messages) Quality4kShort() string {
+	return Catalog.Format(msgs.locale, "quality4kShort", nil)
+}
+
+// QualityHdShort says "1080P"
+// in the language the app shows.
+//
+// Short quality chip on a poster for a non-4K print
+func QualityHdShort() string { return In(i18n.Locale()).QualityHdShort() }
+
+// QualityHdShort says "1080P"
+// in the language of msgs.
+//
+// Short quality chip on a poster for a non-4K print
+func (msgs Messages) QualityHdShort() string {
+	return Catalog.Format(msgs.locale, "qualityHdShort", nil)
+}
+
+// Unfollow says "Unfollow"
+// in the language the app shows.
+//
+// Follow switch on a card that is already followed; pressing it stops
+// following the title
+func Unfollow() string { return In(i18n.Locale()).Unfollow() }
+
+// Unfollow says "Unfollow"
+// in the language of msgs.
+//
+// Follow switch on a card that is already followed; pressing it stops
+// following the title
+func (msgs Messages) Unfollow() string {
+	return Catalog.Format(msgs.locale, "unfollow", nil)
+}
+
+// FollowingShows says "Followed shows"
+// in the language the app shows.
+//
+// Heading of the followed shows on the Following page
+func FollowingShows() string { return In(i18n.Locale()).FollowingShows() }
+
+// FollowingShows says "Followed shows"
+// in the language of msgs.
+//
+// Heading of the followed shows on the Following page
+func (msgs Messages) FollowingShows() string {
+	return Catalog.Format(msgs.locale, "followingShows", nil)
+}
+
+// FollowingEmpty says "No followed shows yet"
+// in the language the app shows.
+//
+// Empty state title on the Following page
+func FollowingEmpty() string { return In(i18n.Locale()).FollowingEmpty() }
+
+// FollowingEmpty says "No followed shows yet"
+// in the language of msgs.
+//
+// Empty state title on the Following page
+func (msgs Messages) FollowingEmpty() string {
+	return Catalog.Format(msgs.locale, "followingEmpty", nil)
+}
+
+// FollowingEmptyHint says "Follow a title from its page and it shows up here with its updates."
+// in the language the app shows.
+//
+// Empty state hint on the Following page
+func FollowingEmptyHint() string { return In(i18n.Locale()).FollowingEmptyHint() }
+
+// FollowingEmptyHint says "Follow a title from its page and it shows up here with its updates."
+// in the language of msgs.
+//
+// Empty state hint on the Following page
+func (msgs Messages) FollowingEmptyHint() string {
+	return Catalog.Format(msgs.locale, "followingEmptyHint", nil)
+}
+
+// DolbyVision says "Dolby Vision"
+// in the language the app shows.
+//
+// Hero brand badge for Dolby Vision titles
+func DolbyVision() string { return In(i18n.Locale()).DolbyVision() }
+
+// DolbyVision says "Dolby Vision"
+// in the language of msgs.
+//
+// Hero brand badge for Dolby Vision titles
+func (msgs Messages) DolbyVision() string {
+	return Catalog.Format(msgs.locale, "dolbyVision", nil)
+}
+
+// LibraryCount says "{count, plural, one {# title} other {# titles}}"
+// in the language the app shows.
+//
+// Number of titles the resource library holds
+func LibraryCount(count int) string { return In(i18n.Locale()).LibraryCount(count) }
+
+// LibraryCount says "{count, plural, one {# title} other {# titles}}"
+// in the language of msgs.
+//
+// Number of titles the resource library holds
+func (msgs Messages) LibraryCount(count int) string {
+	return Catalog.Format(msgs.locale, "libraryCount", map[string]any{"count": count})
+}
+
+// LoadMore says "Load more"
+// in the language the app shows.
+//
+// Button label to fetch the next page of catalog results
+func LoadMore() string { return In(i18n.Locale()).LoadMore() }
+
+// LoadMore says "Load more"
+// in the language of msgs.
+//
+// Button label to fetch the next page of catalog results
+func (msgs Messages) LoadMore() string {
+	return Catalog.Format(msgs.locale, "loadMore", nil)
+}
+
+// LoadingMore says "Loading more..."
+// in the language the app shows.
+//
+// Status text shown while the next catalog page is loading
+func LoadingMore() string { return In(i18n.Locale()).LoadingMore() }
+
+// LoadingMore says "Loading more..."
+// in the language of msgs.
+//
+// Status text shown while the next catalog page is loading
+func (msgs Messages) LoadingMore() string {
+	return Catalog.Format(msgs.locale, "loadingMore", nil)
+}
+
+// SearchLibrary says "Search the library"
+// in the language the app shows.
+//
+// Placeholder of the resource library search box
+func SearchLibrary() string { return In(i18n.Locale()).SearchLibrary() }
+
+// SearchLibrary says "Search the library"
+// in the language of msgs.
+//
+// Placeholder of the resource library search box
+func (msgs Messages) SearchLibrary() string {
+	return Catalog.Format(msgs.locale, "searchLibrary", nil)
+}
+
+// CategoryAll says "All"
+// in the language the app shows.
+//
+// Resource library category tab for every title
+func CategoryAll() string { return In(i18n.Locale()).CategoryAll() }
+
+// CategoryAll says "All"
+// in the language of msgs.
+//
+// Resource library category tab for every title
+func (msgs Messages) CategoryAll() string {
+	return Catalog.Format(msgs.locale, "categoryAll", nil)
+}
+
+// CategoryMovie says "Movies"
+// in the language the app shows.
+//
+// Resource library category tab for films
+func CategoryMovie() string { return In(i18n.Locale()).CategoryMovie() }
+
+// CategoryMovie says "Movies"
+// in the language of msgs.
+//
+// Resource library category tab for films
+func (msgs Messages) CategoryMovie() string {
+	return Catalog.Format(msgs.locale, "categoryMovie", nil)
+}
+
+// CategorySeries says "Series"
+// in the language the app shows.
+//
+// Resource library category tab for series
+func CategorySeries() string { return In(i18n.Locale()).CategorySeries() }
+
+// CategorySeries says "Series"
+// in the language of msgs.
+//
+// Resource library category tab for series
+func (msgs Messages) CategorySeries() string {
+	return Catalog.Format(msgs.locale, "categorySeries", nil)
+}
+
+// CategoryAnime says "Anime"
+// in the language the app shows.
+//
+// Resource library category tab for anime
+func CategoryAnime() string { return In(i18n.Locale()).CategoryAnime() }
+
+// CategoryAnime says "Anime"
+// in the language of msgs.
+//
+// Resource library category tab for anime
+func (msgs Messages) CategoryAnime() string {
+	return Catalog.Format(msgs.locale, "categoryAnime", nil)
+}
+
+// CategoryVariety says "Variety"
+// in the language the app shows.
+//
+// Resource library category tab for variety shows
+func CategoryVariety() string { return In(i18n.Locale()).CategoryVariety() }
+
+// CategoryVariety says "Variety"
+// in the language of msgs.
+//
+// Resource library category tab for variety shows
+func (msgs Messages) CategoryVariety() string {
+	return Catalog.Format(msgs.locale, "categoryVariety", nil)
+}
+
+// CategoryShort says "Shorts"
+// in the language the app shows.
+//
+// Resource library category tab for short dramas
+func CategoryShort() string { return In(i18n.Locale()).CategoryShort() }
+
+// CategoryShort says "Shorts"
+// in the language of msgs.
+//
+// Resource library category tab for short dramas
+func (msgs Messages) CategoryShort() string {
+	return Catalog.Format(msgs.locale, "categoryShort", nil)
+}
+
+// FilterAllTitles says "All titles"
+// in the language the app shows.
+//
+// Resource library filter showing every title
+func FilterAllTitles() string { return In(i18n.Locale()).FilterAllTitles() }
+
+// FilterAllTitles says "All titles"
+// in the language of msgs.
+//
+// Resource library filter showing every title
+func (msgs Messages) FilterAllTitles() string {
+	return Catalog.Format(msgs.locale, "filterAllTitles", nil)
+}
+
+// FilterFavorites says "Favorites"
+// in the language the app shows.
+//
+// Resource library filter showing followed titles
+func FilterFavorites() string { return In(i18n.Locale()).FilterFavorites() }
+
+// FilterFavorites says "Favorites"
+// in the language of msgs.
+//
+// Resource library filter showing followed titles
+func (msgs Messages) FilterFavorites() string {
+	return Catalog.Format(msgs.locale, "filterFavorites", nil)
+}
+
+// FilterAllTypes says "All types"
+// in the language the app shows.
+//
+// Resource library type filter default
+func FilterAllTypes() string { return In(i18n.Locale()).FilterAllTypes() }
+
+// FilterAllTypes says "All types"
+// in the language of msgs.
+//
+// Resource library type filter default
+func (msgs Messages) FilterAllTypes() string {
+	return Catalog.Format(msgs.locale, "filterAllTypes", nil)
+}
+
+// FilterAllStatus says "All status"
+// in the language the app shows.
+//
+// Resource library status filter default
+func FilterAllStatus() string { return In(i18n.Locale()).FilterAllStatus() }
+
+// FilterAllStatus says "All status"
+// in the language of msgs.
+//
+// Resource library status filter default
+func (msgs Messages) FilterAllStatus() string {
+	return Catalog.Format(msgs.locale, "filterAllStatus", nil)
+}
+
+// FilterDefaultSort says "Default order"
+// in the language the app shows.
+//
+// Resource library sort default
+func FilterDefaultSort() string { return In(i18n.Locale()).FilterDefaultSort() }
+
+// FilterDefaultSort says "Default order"
+// in the language of msgs.
+//
+// Resource library sort default
+func (msgs Messages) FilterDefaultSort() string {
+	return Catalog.Format(msgs.locale, "filterDefaultSort", nil)
+}
+
+// SortLatest says "Latest"
+// in the language the app shows.
+//
+// Resource library sort by newest
+func SortLatest() string { return In(i18n.Locale()).SortLatest() }
+
+// SortLatest says "Latest"
+// in the language of msgs.
+//
+// Resource library sort by newest
+func (msgs Messages) SortLatest() string {
+	return Catalog.Format(msgs.locale, "sortLatest", nil)
+}
+
+// SortRating says "Rating"
+// in the language the app shows.
+//
+// Resource library sort by rating
+func SortRating() string { return In(i18n.Locale()).SortRating() }
+
+// SortRating says "Rating"
+// in the language of msgs.
+//
+// Resource library sort by rating
+func (msgs Messages) SortRating() string {
+	return Catalog.Format(msgs.locale, "sortRating", nil)
+}
+
+// StatusUpdating says "Updating"
+// in the language the app shows.
+//
+// Poster badge for a still-running title
+func StatusUpdating() string { return In(i18n.Locale()).StatusUpdating() }
+
+// StatusUpdating says "Updating"
+// in the language of msgs.
+//
+// Poster badge for a still-running title
+func (msgs Messages) StatusUpdating() string {
+	return Catalog.Format(msgs.locale, "statusUpdating", nil)
+}
+
+// StatusCompleted says "Completed"
+// in the language the app shows.
+//
+// Poster badge for a finished title
+func StatusCompleted() string { return In(i18n.Locale()).StatusCompleted() }
+
+// StatusCompleted says "Completed"
+// in the language of msgs.
+//
+// Poster badge for a finished title
+func (msgs Messages) StatusCompleted() string {
+	return Catalog.Format(msgs.locale, "statusCompleted", nil)
+}
+
+// GridView says "Grid view"
+// in the language the app shows.
+//
+// Resource library layout toggle: poster grid
+func GridView() string { return In(i18n.Locale()).GridView() }
+
+// GridView says "Grid view"
+// in the language of msgs.
+//
+// Resource library layout toggle: poster grid
+func (msgs Messages) GridView() string {
+	return Catalog.Format(msgs.locale, "gridView", nil)
+}
+
+// ListView says "List view"
+// in the language the app shows.
+//
+// Resource library layout toggle: compact list
+func ListView() string { return In(i18n.Locale()).ListView() }
+
+// ListView says "List view"
+// in the language of msgs.
+//
+// Resource library layout toggle: compact list
+func (msgs Messages) ListView() string {
+	return Catalog.Format(msgs.locale, "listView", nil)
+}
+
+// LibraryEmpty says "No titles here yet"
+// in the language the app shows.
+//
+// Resource library when the category has nothing
+func LibraryEmpty() string { return In(i18n.Locale()).LibraryEmpty() }
+
+// LibraryEmpty says "No titles here yet"
+// in the language of msgs.
+//
+// Resource library when the category has nothing
+func (msgs Messages) LibraryEmpty() string {
+	return Catalog.Format(msgs.locale, "libraryEmpty", nil)
+}
+
+// LibraryError says "This library could not load"
+// in the language the app shows.
+//
+// Resource library when the source failed
+func LibraryError() string { return In(i18n.Locale()).LibraryError() }
+
+// LibraryError says "This library could not load"
+// in the language of msgs.
+//
+// Resource library when the source failed
+func (msgs Messages) LibraryError() string {
+	return Catalog.Format(msgs.locale, "libraryError", nil)
+}
+
+// LibraryLoading says "Loading the library…"
+// in the language the app shows.
+//
+// Resource library while the source answers
+func LibraryLoading() string { return In(i18n.Locale()).LibraryLoading() }
+
+// LibraryLoading says "Loading the library…"
+// in the language of msgs.
+//
+// Resource library while the source answers
+func (msgs Messages) LibraryLoading() string {
+	return Catalog.Format(msgs.locale, "libraryLoading", nil)
+}
+
+// Back says "Back"
+// in the language the app shows.
+func Back() string { return In(i18n.Locale()).Back() }
+
+// Back says "Back"
+// in the language of msgs.
+func (msgs Messages) Back() string {
+	return Catalog.Format(msgs.locale, "back", nil)
+}
+
+// DetailLoading says "Loading details…"
+// in the language the app shows.
+func DetailLoading() string { return In(i18n.Locale()).DetailLoading() }
+
+// DetailLoading says "Loading details…"
+// in the language of msgs.
+func (msgs Messages) DetailLoading() string {
+	return Catalog.Format(msgs.locale, "detailLoading", nil)
+}
+
+// DetailError says "This title could not load"
+// in the language the app shows.
+func DetailError() string { return In(i18n.Locale()).DetailError() }
+
+// DetailError says "This title could not load"
+// in the language of msgs.
+func (msgs Messages) DetailError() string {
+	return Catalog.Format(msgs.locale, "detailError", nil)
+}
+
+// DetailLineLabel says "Line"
+// in the language the app shows.
+func DetailLineLabel() string { return In(i18n.Locale()).DetailLineLabel() }
+
+// DetailLineLabel says "Line"
+// in the language of msgs.
+func (msgs Messages) DetailLineLabel() string {
+	return Catalog.Format(msgs.locale, "detailLineLabel", nil)
+}
+
+// DetailLinesLoading says "Loading lines…"
+// in the language the app shows.
+func DetailLinesLoading() string { return In(i18n.Locale()).DetailLinesLoading() }
+
+// DetailLinesLoading says "Loading lines…"
+// in the language of msgs.
+func (msgs Messages) DetailLinesLoading() string {
+	return Catalog.Format(msgs.locale, "detailLinesLoading", nil)
+}
+
+// DetailNoLines says "No playback lines"
+// in the language the app shows.
+func DetailNoLines() string { return In(i18n.Locale()).DetailNoLines() }
+
+// DetailNoLines says "No playback lines"
+// in the language of msgs.
+func (msgs Messages) DetailNoLines() string {
+	return Catalog.Format(msgs.locale, "detailNoLines", nil)
+}
+
+// PlayNow says "Play"
+// in the language the app shows.
+func PlayNow() string { return In(i18n.Locale()).PlayNow() }
+
+// PlayNow says "Play"
+// in the language of msgs.
+func (msgs Messages) PlayNow() string {
+	return Catalog.Format(msgs.locale, "playNow", nil)
+}
+
+// TabOverview says "Overview"
+// in the language the app shows.
+func TabOverview() string { return In(i18n.Locale()).TabOverview() }
+
+// TabOverview says "Overview"
+// in the language of msgs.
+func (msgs Messages) TabOverview() string {
+	return Catalog.Format(msgs.locale, "tabOverview", nil)
+}
+
+// TabCast says "Cast"
+// in the language the app shows.
+func TabCast() string { return In(i18n.Locale()).TabCast() }
+
+// TabCast says "Cast"
+// in the language of msgs.
+func (msgs Messages) TabCast() string {
+	return Catalog.Format(msgs.locale, "tabCast", nil)
+}
+
+// TabCrew says "Crew"
+// in the language the app shows.
+func TabCrew() string { return In(i18n.Locale()).TabCrew() }
+
+// TabCrew says "Crew"
+// in the language of msgs.
+func (msgs Messages) TabCrew() string {
+	return Catalog.Format(msgs.locale, "tabCrew", nil)
+}
+
+// WatchEyebrow says "WATCH"
+// in the language the app shows.
+func WatchEyebrow() string { return In(i18n.Locale()).WatchEyebrow() }
+
+// WatchEyebrow says "WATCH"
+// in the language of msgs.
+func (msgs Messages) WatchEyebrow() string {
+	return Catalog.Format(msgs.locale, "watchEyebrow", nil)
+}
+
+// EpisodesTitle says "Episodes"
+// in the language the app shows.
+func EpisodesTitle() string { return In(i18n.Locale()).EpisodesTitle() }
+
+// EpisodesTitle says "Episodes"
+// in the language of msgs.
+func (msgs Messages) EpisodesTitle() string {
+	return Catalog.Format(msgs.locale, "episodesTitle", nil)
+}
+
+// EpisodeCount says "{count, plural, one {# episode} other {# episodes}}"
+// in the language the app shows.
+func EpisodeCount(count int) string { return In(i18n.Locale()).EpisodeCount(count) }
+
+// EpisodeCount says "{count, plural, one {# episode} other {# episodes}}"
+// in the language of msgs.
+func (msgs Messages) EpisodeCount(count int) string {
+	return Catalog.Format(msgs.locale, "episodeCount", map[string]any{"count": count})
+}
+
+// SelectedSource says "Selected source"
+// in the language the app shows.
+func SelectedSource() string { return In(i18n.Locale()).SelectedSource() }
+
+// SelectedSource says "Selected source"
+// in the language of msgs.
+func (msgs Messages) SelectedSource() string {
+	return Catalog.Format(msgs.locale, "selectedSource", nil)
+}
+
+// LineLabel says "Line"
+// in the language the app shows.
+func LineLabel() string { return In(i18n.Locale()).LineLabel() }
+
+// LineLabel says "Line"
+// in the language of msgs.
+func (msgs Messages) LineLabel() string {
+	return Catalog.Format(msgs.locale, "lineLabel", nil)
+}
+
+// AboutEyebrow says "ABOUT"
+// in the language the app shows.
+func AboutEyebrow() string { return In(i18n.Locale()).AboutEyebrow() }
+
+// AboutEyebrow says "ABOUT"
+// in the language of msgs.
+func (msgs Messages) AboutEyebrow() string {
+	return Catalog.Format(msgs.locale, "aboutEyebrow", nil)
+}
+
+// AboutTitle says "Synopsis"
+// in the language the app shows.
+func AboutTitle() string { return In(i18n.Locale()).AboutTitle() }
+
+// AboutTitle says "Synopsis"
+// in the language of msgs.
+func (msgs Messages) AboutTitle() string {
+	return Catalog.Format(msgs.locale, "aboutTitle", nil)
+}
+
+// ExpandAll says "Show all"
+// in the language the app shows.
+func ExpandAll() string { return In(i18n.Locale()).ExpandAll() }
+
+// ExpandAll says "Show all"
+// in the language of msgs.
+func (msgs Messages) ExpandAll() string {
+	return Catalog.Format(msgs.locale, "expandAll", nil)
+}
+
+// CollapseAll says "Show less"
+// in the language the app shows.
+func CollapseAll() string { return In(i18n.Locale()).CollapseAll() }
+
+// CollapseAll says "Show less"
+// in the language of msgs.
+func (msgs Messages) CollapseAll() string {
+	return Catalog.Format(msgs.locale, "collapseAll", nil)
+}
+
+// Collection says "Collection"
+// in the language the app shows.
+func Collection() string { return In(i18n.Locale()).Collection() }
+
+// Collection says "Collection"
+// in the language of msgs.
+func (msgs Messages) Collection() string {
+	return Catalog.Format(msgs.locale, "collection", nil)
+}
+
+// CollectionLeft says "Left"
+// in the language the app shows.
+//
+// Row label for the unwatched time of the current episode
+func CollectionLeft() string { return In(i18n.Locale()).CollectionLeft() }
+
+// CollectionLeft says "Left"
+// in the language of msgs.
+//
+// Row label for the unwatched time of the current episode
+func (msgs Messages) CollectionLeft() string {
+	return Catalog.Format(msgs.locale, "collectionLeft", nil)
+}
+
+// CollectionNothing says "Nothing watched yet"
+// in the language the app shows.
+//
+// Shown in the collection card when there is no progress
+func CollectionNothing() string { return In(i18n.Locale()).CollectionNothing() }
+
+// CollectionNothing says "Nothing watched yet"
+// in the language of msgs.
+//
+// Shown in the collection card when there is no progress
+func (msgs Messages) CollectionNothing() string {
+	return Catalog.Format(msgs.locale, "collectionNothing", nil)
+}
+
+// ProfileInfo says "Details"
+// in the language the app shows.
+func ProfileInfo() string { return In(i18n.Locale()).ProfileInfo() }
+
+// ProfileInfo says "Details"
+// in the language of msgs.
+func (msgs Messages) ProfileInfo() string {
+	return Catalog.Format(msgs.locale, "profileInfo", nil)
+}
+
+// TagsLabel says "Tags"
+// in the language the app shows.
+func TagsLabel() string { return In(i18n.Locale()).TagsLabel() }
+
+// TagsLabel says "Tags"
+// in the language of msgs.
+func (msgs Messages) TagsLabel() string {
+	return Catalog.Format(msgs.locale, "tagsLabel", nil)
+}
+
+// FieldType says "Type"
+// in the language the app shows.
+func FieldType() string { return In(i18n.Locale()).FieldType() }
+
+// FieldType says "Type"
+// in the language of msgs.
+func (msgs Messages) FieldType() string {
+	return Catalog.Format(msgs.locale, "fieldType", nil)
+}
+
+// FieldArea says "Region"
+// in the language the app shows.
+func FieldArea() string { return In(i18n.Locale()).FieldArea() }
+
+// FieldArea says "Region"
+// in the language of msgs.
+func (msgs Messages) FieldArea() string {
+	return Catalog.Format(msgs.locale, "fieldArea", nil)
+}
+
+// FieldYear says "Year"
+// in the language the app shows.
+func FieldYear() string { return In(i18n.Locale()).FieldYear() }
+
+// FieldYear says "Year"
+// in the language of msgs.
+func (msgs Messages) FieldYear() string {
+	return Catalog.Format(msgs.locale, "fieldYear", nil)
+}
+
+// FieldEpisodes says "Episodes"
+// in the language the app shows.
+func FieldEpisodes() string { return In(i18n.Locale()).FieldEpisodes() }
+
+// FieldEpisodes says "Episodes"
+// in the language of msgs.
+func (msgs Messages) FieldEpisodes() string {
+	return Catalog.Format(msgs.locale, "fieldEpisodes", nil)
+}
+
+// FieldDirectors says "Director"
+// in the language the app shows.
+func FieldDirectors() string { return In(i18n.Locale()).FieldDirectors() }
+
+// FieldDirectors says "Director"
+// in the language of msgs.
+func (msgs Messages) FieldDirectors() string {
+	return Catalog.Format(msgs.locale, "fieldDirectors", nil)
+}
+
+// FieldActors says "Cast"
+// in the language the app shows.
+func FieldActors() string { return In(i18n.Locale()).FieldActors() }
+
+// FieldActors says "Cast"
+// in the language of msgs.
+func (msgs Messages) FieldActors() string {
+	return Catalog.Format(msgs.locale, "fieldActors", nil)
+}
+
+// FieldStatus says "Status"
+// in the language the app shows.
+func FieldStatus() string { return In(i18n.Locale()).FieldStatus() }
+
+// FieldStatus says "Status"
+// in the language of msgs.
+func (msgs Messages) FieldStatus() string {
+	return Catalog.Format(msgs.locale, "fieldStatus", nil)
+}
+
+// FieldLanguage says "Language"
+// in the language the app shows.
+func FieldLanguage() string { return In(i18n.Locale()).FieldLanguage() }
+
+// FieldLanguage says "Language"
+// in the language of msgs.
+func (msgs Messages) FieldLanguage() string {
+	return Catalog.Format(msgs.locale, "fieldLanguage", nil)
+}
+
+// EmptyTab says "Nothing here yet"
+// in the language the app shows.
+func EmptyTab() string { return In(i18n.Locale()).EmptyTab() }
+
+// EmptyTab says "Nothing here yet"
+// in the language of msgs.
+func (msgs Messages) EmptyTab() string {
+	return Catalog.Format(msgs.locale, "emptyTab", nil)
+}
+
+// NowPlaying says "NOW PLAYING"
+// in the language the app shows.
+func NowPlaying() string { return In(i18n.Locale()).NowPlaying() }
+
+// NowPlaying says "NOW PLAYING"
+// in the language of msgs.
+func (msgs Messages) NowPlaying() string {
+	return Catalog.Format(msgs.locale, "nowPlaying", nil)
+}
+
+// ClosePlayer says "Close"
+// in the language the app shows.
+func ClosePlayer() string { return In(i18n.Locale()).ClosePlayer() }
+
+// ClosePlayer says "Close"
+// in the language of msgs.
+func (msgs Messages) ClosePlayer() string {
+	return Catalog.Format(msgs.locale, "closePlayer", nil)
+}
+
+// Share says "Share"
+// in the language the app shows.
+func Share() string { return In(i18n.Locale()).Share() }
+
+// Share says "Share"
+// in the language of msgs.
+func (msgs Messages) Share() string {
+	return Catalog.Format(msgs.locale, "share", nil)
+}
+
+// CastToDevice says "Cast to device"
+// in the language the app shows.
+func CastToDevice() string { return In(i18n.Locale()).CastToDevice() }
+
+// CastToDevice says "Cast to device"
+// in the language of msgs.
+func (msgs Messages) CastToDevice() string {
+	return Catalog.Format(msgs.locale, "castToDevice", nil)
+}
+
+// CloseWindow says "Close window"
+// in the language the app shows.
+func CloseWindow() string { return In(i18n.Locale()).CloseWindow() }
+
+// CloseWindow says "Close window"
+// in the language of msgs.
+func (msgs Messages) CloseWindow() string {
+	return Catalog.Format(msgs.locale, "closeWindow", nil)
+}
+
+// MinimizeWindow says "Minimize window"
+// in the language the app shows.
+func MinimizeWindow() string { return In(i18n.Locale()).MinimizeWindow() }
+
+// MinimizeWindow says "Minimize window"
+// in the language of msgs.
+func (msgs Messages) MinimizeWindow() string {
+	return Catalog.Format(msgs.locale, "minimizeWindow", nil)
+}
+
+// MaximizeWindow says "Maximize window"
+// in the language the app shows.
+func MaximizeWindow() string { return In(i18n.Locale()).MaximizeWindow() }
+
+// MaximizeWindow says "Maximize window"
+// in the language of msgs.
+func (msgs Messages) MaximizeWindow() string {
+	return Catalog.Format(msgs.locale, "maximizeWindow", nil)
+}
+
+// VolumeLabel says "Volume"
+// in the language the app shows.
+func VolumeLabel() string { return In(i18n.Locale()).VolumeLabel() }
+
+// VolumeLabel says "Volume"
+// in the language of msgs.
+func (msgs Messages) VolumeLabel() string {
+	return Catalog.Format(msgs.locale, "volumeLabel", nil)
+}
+
+// MuteLabel says "Mute"
+// in the language the app shows.
+func MuteLabel() string { return In(i18n.Locale()).MuteLabel() }
+
+// MuteLabel says "Mute"
+// in the language of msgs.
+func (msgs Messages) MuteLabel() string {
+	return Catalog.Format(msgs.locale, "muteLabel", nil)
+}
+
+// UnmuteLabel says "Unmute"
+// in the language the app shows.
+func UnmuteLabel() string { return In(i18n.Locale()).UnmuteLabel() }
+
+// UnmuteLabel says "Unmute"
+// in the language of msgs.
+func (msgs Messages) UnmuteLabel() string {
+	return Catalog.Format(msgs.locale, "unmuteLabel", nil)
+}
+
+// FullscreenLabel says "Fullscreen"
+// in the language the app shows.
+func FullscreenLabel() string { return In(i18n.Locale()).FullscreenLabel() }
+
+// FullscreenLabel says "Fullscreen"
+// in the language of msgs.
+func (msgs Messages) FullscreenLabel() string {
+	return Catalog.Format(msgs.locale, "fullscreenLabel", nil)
+}
+
+// ExitFullscreenLabel says "Exit fullscreen"
+// in the language the app shows.
+func ExitFullscreenLabel() string { return In(i18n.Locale()).ExitFullscreenLabel() }
+
+// ExitFullscreenLabel says "Exit fullscreen"
+// in the language of msgs.
+func (msgs Messages) ExitFullscreenLabel() string {
+	return Catalog.Format(msgs.locale, "exitFullscreenLabel", nil)
+}
+
+// PauseLabel says "Pause"
+// in the language the app shows.
+func PauseLabel() string { return In(i18n.Locale()).PauseLabel() }
+
+// PauseLabel says "Pause"
+// in the language of msgs.
+func (msgs Messages) PauseLabel() string {
+	return Catalog.Format(msgs.locale, "pauseLabel", nil)
+}
+
+// NextEpisode says "Next episode"
+// in the language the app shows.
+func NextEpisode() string { return In(i18n.Locale()).NextEpisode() }
+
+// NextEpisode says "Next episode"
+// in the language of msgs.
+func (msgs Messages) NextEpisode() string {
+	return Catalog.Format(msgs.locale, "nextEpisode", nil)
+}
+
+// PreviousEpisode says "Previous episode"
+// in the language the app shows.
+func PreviousEpisode() string { return In(i18n.Locale()).PreviousEpisode() }
+
+// PreviousEpisode says "Previous episode"
+// in the language of msgs.
+func (msgs Messages) PreviousEpisode() string {
+	return Catalog.Format(msgs.locale, "previousEpisode", nil)
+}
+
+// PlaybackSpeed says "Playback speed"
+// in the language the app shows.
+func PlaybackSpeed() string { return In(i18n.Locale()).PlaybackSpeed() }
+
+// PlaybackSpeed says "Playback speed"
+// in the language of msgs.
+func (msgs Messages) PlaybackSpeed() string {
+	return Catalog.Format(msgs.locale, "playbackSpeed", nil)
+}
+
+// SubtitlesLabel says "Subtitles"
+// in the language the app shows.
+func SubtitlesLabel() string { return In(i18n.Locale()).SubtitlesLabel() }
+
+// SubtitlesLabel says "Subtitles"
+// in the language of msgs.
+func (msgs Messages) SubtitlesLabel() string {
+	return Catalog.Format(msgs.locale, "subtitlesLabel", nil)
+}
+
+// DanmakuLabel says "Danmaku"
+// in the language the app shows.
+func DanmakuLabel() string { return In(i18n.Locale()).DanmakuLabel() }
+
+// DanmakuLabel says "Danmaku"
+// in the language of msgs.
+func (msgs Messages) DanmakuLabel() string {
+	return Catalog.Format(msgs.locale, "danmakuLabel", nil)
+}
+
+// DanmakuBadge says "Dan"
+// in the language the app shows.
+func DanmakuBadge() string { return In(i18n.Locale()).DanmakuBadge() }
+
+// DanmakuBadge says "Dan"
+// in the language of msgs.
+func (msgs Messages) DanmakuBadge() string {
+	return Catalog.Format(msgs.locale, "danmakuBadge", nil)
+}
+
+// DanmakuTurnedOn says "Danmaku on"
+// in the language the app shows.
+func DanmakuTurnedOn() string { return In(i18n.Locale()).DanmakuTurnedOn() }
+
+// DanmakuTurnedOn says "Danmaku on"
+// in the language of msgs.
+func (msgs Messages) DanmakuTurnedOn() string {
+	return Catalog.Format(msgs.locale, "danmakuTurnedOn", nil)
+}
+
+// DanmakuTurnedOff says "Danmaku off"
+// in the language the app shows.
+func DanmakuTurnedOff() string { return In(i18n.Locale()).DanmakuTurnedOff() }
+
+// DanmakuTurnedOff says "Danmaku off"
+// in the language of msgs.
+func (msgs Messages) DanmakuTurnedOff() string {
+	return Catalog.Format(msgs.locale, "danmakuTurnedOff", nil)
+}
+
+// DanmakuGroupDisplay says "Display"
+// in the language the app shows.
+func DanmakuGroupDisplay() string { return In(i18n.Locale()).DanmakuGroupDisplay() }
+
+// DanmakuGroupDisplay says "Display"
+// in the language of msgs.
+func (msgs Messages) DanmakuGroupDisplay() string {
+	return Catalog.Format(msgs.locale, "danmakuGroupDisplay", nil)
+}
+
+// DanmakuGroupFilter says "Filter"
+// in the language the app shows.
+func DanmakuGroupFilter() string { return In(i18n.Locale()).DanmakuGroupFilter() }
+
+// DanmakuGroupFilter says "Filter"
+// in the language of msgs.
+func (msgs Messages) DanmakuGroupFilter() string {
+	return Catalog.Format(msgs.locale, "danmakuGroupFilter", nil)
+}
+
+// DanmakuLoading says "Looking for danmaku…"
+// in the language the app shows.
+func DanmakuLoading() string { return In(i18n.Locale()).DanmakuLoading() }
+
+// DanmakuLoading says "Looking for danmaku…"
+// in the language of msgs.
+func (msgs Messages) DanmakuLoading() string {
+	return Catalog.Format(msgs.locale, "danmakuLoading", nil)
+}
+
+// DanmakuNoMatch says "No danmaku source matched this show"
+// in the language the app shows.
+func DanmakuNoMatch() string { return In(i18n.Locale()).DanmakuNoMatch() }
+
+// DanmakuNoMatch says "No danmaku source matched this show"
+// in the language of msgs.
+func (msgs Messages) DanmakuNoMatch() string {
+	return Catalog.Format(msgs.locale, "danmakuNoMatch", nil)
+}
+
+// DanmakuNoEpisode says "The show was found, but not this episode"
+// in the language the app shows.
+func DanmakuNoEpisode() string { return In(i18n.Locale()).DanmakuNoEpisode() }
+
+// DanmakuNoEpisode says "The show was found, but not this episode"
+// in the language of msgs.
+func (msgs Messages) DanmakuNoEpisode() string {
+	return Catalog.Format(msgs.locale, "danmakuNoEpisode", nil)
+}
+
+// DanmakuEmpty says "This episode has no danmaku yet"
+// in the language the app shows.
+func DanmakuEmpty() string { return In(i18n.Locale()).DanmakuEmpty() }
+
+// DanmakuEmpty says "This episode has no danmaku yet"
+// in the language of msgs.
+func (msgs Messages) DanmakuEmpty() string {
+	return Catalog.Format(msgs.locale, "danmakuEmpty", nil)
+}
+
+// DanmakuFailed says "The danmaku source did not answer"
+// in the language the app shows.
+func DanmakuFailed() string { return In(i18n.Locale()).DanmakuFailed() }
+
+// DanmakuFailed says "The danmaku source did not answer"
+// in the language of msgs.
+func (msgs Messages) DanmakuFailed() string {
+	return Catalog.Format(msgs.locale, "danmakuFailed", nil)
+}
+
+// DanmakuUnsupported says "This source carries no danmaku"
+// in the language the app shows.
+func DanmakuUnsupported() string { return In(i18n.Locale()).DanmakuUnsupported() }
+
+// DanmakuUnsupported says "This source carries no danmaku"
+// in the language of msgs.
+func (msgs Messages) DanmakuUnsupported() string {
+	return Catalog.Format(msgs.locale, "danmakuUnsupported", nil)
+}
+
+// DanmakuSettings says "Danmaku settings"
+// in the language the app shows.
+func DanmakuSettings() string { return In(i18n.Locale()).DanmakuSettings() }
+
+// DanmakuSettings says "Danmaku settings"
+// in the language of msgs.
+func (msgs Messages) DanmakuSettings() string {
+	return Catalog.Format(msgs.locale, "danmakuSettings", nil)
+}
+
+// DanmakuOpacity says "Opacity"
+// in the language the app shows.
+func DanmakuOpacity() string { return In(i18n.Locale()).DanmakuOpacity() }
+
+// DanmakuOpacity says "Opacity"
+// in the language of msgs.
+func (msgs Messages) DanmakuOpacity() string {
+	return Catalog.Format(msgs.locale, "danmakuOpacity", nil)
+}
+
+// DanmakuSize says "Text size"
+// in the language the app shows.
+func DanmakuSize() string { return In(i18n.Locale()).DanmakuSize() }
+
+// DanmakuSize says "Text size"
+// in the language of msgs.
+func (msgs Messages) DanmakuSize() string {
+	return Catalog.Format(msgs.locale, "danmakuSize", nil)
+}
+
+// DanmakuLanes says "Rows"
+// in the language the app shows.
+func DanmakuLanes() string { return In(i18n.Locale()).DanmakuLanes() }
+
+// DanmakuLanes says "Rows"
+// in the language of msgs.
+func (msgs Messages) DanmakuLanes() string {
+	return Catalog.Format(msgs.locale, "danmakuLanes", nil)
+}
+
+// DanmakuArea says "Screen area"
+// in the language the app shows.
+func DanmakuArea() string { return In(i18n.Locale()).DanmakuArea() }
+
+// DanmakuArea says "Screen area"
+// in the language of msgs.
+func (msgs Messages) DanmakuArea() string {
+	return Catalog.Format(msgs.locale, "danmakuArea", nil)
+}
+
+// DanmakuAreaFull says "Whole picture"
+// in the language the app shows.
+func DanmakuAreaFull() string { return In(i18n.Locale()).DanmakuAreaFull() }
+
+// DanmakuAreaFull says "Whole picture"
+// in the language of msgs.
+func (msgs Messages) DanmakuAreaFull() string {
+	return Catalog.Format(msgs.locale, "danmakuAreaFull", nil)
+}
+
+// DanmakuAreaTop says "Top"
+// in the language the app shows.
+func DanmakuAreaTop() string { return In(i18n.Locale()).DanmakuAreaTop() }
+
+// DanmakuAreaTop says "Top"
+// in the language of msgs.
+func (msgs Messages) DanmakuAreaTop() string {
+	return Catalog.Format(msgs.locale, "danmakuAreaTop", nil)
+}
+
+// DanmakuAreaMiddle says "Middle"
+// in the language the app shows.
+func DanmakuAreaMiddle() string { return In(i18n.Locale()).DanmakuAreaMiddle() }
+
+// DanmakuAreaMiddle says "Middle"
+// in the language of msgs.
+func (msgs Messages) DanmakuAreaMiddle() string {
+	return Catalog.Format(msgs.locale, "danmakuAreaMiddle", nil)
+}
+
+// DanmakuAreaBottom says "Bottom"
+// in the language the app shows.
+func DanmakuAreaBottom() string { return In(i18n.Locale()).DanmakuAreaBottom() }
+
+// DanmakuAreaBottom says "Bottom"
+// in the language of msgs.
+func (msgs Messages) DanmakuAreaBottom() string {
+	return Catalog.Format(msgs.locale, "danmakuAreaBottom", nil)
+}
+
+// DanmakuAreaHint says "The band comments fly through"
+// in the language the app shows.
+func DanmakuAreaHint() string { return In(i18n.Locale()).DanmakuAreaHint() }
+
+// DanmakuAreaHint says "The band comments fly through"
+// in the language of msgs.
+func (msgs Messages) DanmakuAreaHint() string {
+	return Catalog.Format(msgs.locale, "danmakuAreaHint", nil)
+}
+
+// DanmakuBold says "Bold"
+// in the language the app shows.
+func DanmakuBold() string { return In(i18n.Locale()).DanmakuBold() }
+
+// DanmakuBold says "Bold"
+// in the language of msgs.
+func (msgs Messages) DanmakuBold() string {
+	return Catalog.Format(msgs.locale, "danmakuBold", nil)
+}
+
+// DanmakuFont says "Typeface"
+// in the language the app shows.
+func DanmakuFont() string { return In(i18n.Locale()).DanmakuFont() }
+
+// DanmakuFont says "Typeface"
+// in the language of msgs.
+func (msgs Messages) DanmakuFont() string {
+	return Catalog.Format(msgs.locale, "danmakuFont", nil)
+}
+
+// DanmakuSpeed says "Speed"
+// in the language the app shows.
+func DanmakuSpeed() string { return In(i18n.Locale()).DanmakuSpeed() }
+
+// DanmakuSpeed says "Speed"
+// in the language of msgs.
+func (msgs Messages) DanmakuSpeed() string {
+	return Catalog.Format(msgs.locale, "danmakuSpeed", nil)
+}
+
+// DanmakuSpeedSlow says "Slow"
+// in the language the app shows.
+func DanmakuSpeedSlow() string { return In(i18n.Locale()).DanmakuSpeedSlow() }
+
+// DanmakuSpeedSlow says "Slow"
+// in the language of msgs.
+func (msgs Messages) DanmakuSpeedSlow() string {
+	return Catalog.Format(msgs.locale, "danmakuSpeedSlow", nil)
+}
+
+// DanmakuSpeedFast says "Fast"
+// in the language the app shows.
+func DanmakuSpeedFast() string { return In(i18n.Locale()).DanmakuSpeedFast() }
+
+// DanmakuSpeedFast says "Fast"
+// in the language of msgs.
+func (msgs Messages) DanmakuSpeedFast() string {
+	return Catalog.Format(msgs.locale, "danmakuSpeedFast", nil)
+}
+
+// DanmakuBlockScroll says "Hide scrolling"
+// in the language the app shows.
+func DanmakuBlockScroll() string { return In(i18n.Locale()).DanmakuBlockScroll() }
+
+// DanmakuBlockScroll says "Hide scrolling"
+// in the language of msgs.
+func (msgs Messages) DanmakuBlockScroll() string {
+	return Catalog.Format(msgs.locale, "danmakuBlockScroll", nil)
+}
+
+// DanmakuBlockTop says "Hide pinned above"
+// in the language the app shows.
+func DanmakuBlockTop() string { return In(i18n.Locale()).DanmakuBlockTop() }
+
+// DanmakuBlockTop says "Hide pinned above"
+// in the language of msgs.
+func (msgs Messages) DanmakuBlockTop() string {
+	return Catalog.Format(msgs.locale, "danmakuBlockTop", nil)
+}
+
+// DanmakuBlockBottom says "Hide pinned below"
+// in the language the app shows.
+func DanmakuBlockBottom() string { return In(i18n.Locale()).DanmakuBlockBottom() }
+
+// DanmakuBlockBottom says "Hide pinned below"
+// in the language of msgs.
+func (msgs Messages) DanmakuBlockBottom() string {
+	return Catalog.Format(msgs.locale, "danmakuBlockBottom", nil)
+}
+
+// DanmakuDensity says "Most on screen"
+// in the language the app shows.
+func DanmakuDensity() string { return In(i18n.Locale()).DanmakuDensity() }
+
+// DanmakuDensity says "Most on screen"
+// in the language of msgs.
+func (msgs Messages) DanmakuDensity() string {
+	return Catalog.Format(msgs.locale, "danmakuDensity", nil)
+}
+
+// DanmakuPinnedTop says "Pinned above"
+// in the language the app shows.
+func DanmakuPinnedTop() string { return In(i18n.Locale()).DanmakuPinnedTop() }
+
+// DanmakuPinnedTop says "Pinned above"
+// in the language of msgs.
+func (msgs Messages) DanmakuPinnedTop() string {
+	return Catalog.Format(msgs.locale, "danmakuPinnedTop", nil)
+}
+
+// DanmakuPinnedBottom says "Pinned below"
+// in the language the app shows.
+func DanmakuPinnedBottom() string { return In(i18n.Locale()).DanmakuPinnedBottom() }
+
+// DanmakuPinnedBottom says "Pinned below"
+// in the language of msgs.
+func (msgs Messages) DanmakuPinnedBottom() string {
+	return Catalog.Format(msgs.locale, "danmakuPinnedBottom", nil)
+}
+
+// PictureInPicture says "Picture in picture"
+// in the language the app shows.
+func PictureInPicture() string { return In(i18n.Locale()).PictureInPicture() }
+
+// PictureInPicture says "Picture in picture"
+// in the language of msgs.
+func (msgs Messages) PictureInPicture() string {
+	return Catalog.Format(msgs.locale, "pictureInPicture", nil)
+}
+
+// PlayLabel says "Play"
+// in the language the app shows.
+func PlayLabel() string { return In(i18n.Locale()).PlayLabel() }
+
+// PlayLabel says "Play"
+// in the language of msgs.
+func (msgs Messages) PlayLabel() string {
+	return Catalog.Format(msgs.locale, "playLabel", nil)
+}
+
+// MuteTrackLabel says "Volume level"
+// in the language the app shows.
+func MuteTrackLabel() string { return In(i18n.Locale()).MuteTrackLabel() }
+
+// MuteTrackLabel says "Volume level"
+// in the language of msgs.
+func (msgs Messages) MuteTrackLabel() string {
+	return Catalog.Format(msgs.locale, "muteTrackLabel", nil)
+}
+
+// DanmakuPanelUnfold says "Show danmaku settings"
+// in the language the app shows.
+func DanmakuPanelUnfold() string { return In(i18n.Locale()).DanmakuPanelUnfold() }
+
+// DanmakuPanelUnfold says "Show danmaku settings"
+// in the language of msgs.
+func (msgs Messages) DanmakuPanelUnfold() string {
+	return Catalog.Format(msgs.locale, "danmakuPanelUnfold", nil)
+}
+
+// DanmakuPanelFold says "Hide danmaku settings"
+// in the language the app shows.
+func DanmakuPanelFold() string { return In(i18n.Locale()).DanmakuPanelFold() }
+
+// DanmakuPanelFold says "Hide danmaku settings"
+// in the language of msgs.
+func (msgs Messages) DanmakuPanelFold() string {
+	return Catalog.Format(msgs.locale, "danmakuPanelFold", nil)
+}
+
+// Rewind10 says "Rewind 10 seconds"
+// in the language the app shows.
+func Rewind10() string { return In(i18n.Locale()).Rewind10() }
+
+// Rewind10 says "Rewind 10 seconds"
+// in the language of msgs.
+func (msgs Messages) Rewind10() string {
+	return Catalog.Format(msgs.locale, "rewind10", nil)
+}
+
+// Forward10 says "Forward 10 seconds"
+// in the language the app shows.
+func Forward10() string { return In(i18n.Locale()).Forward10() }
+
+// Forward10 says "Forward 10 seconds"
+// in the language of msgs.
+func (msgs Messages) Forward10() string {
+	return Catalog.Format(msgs.locale, "forward10", nil)
+}
+
+// PlaybackSource says "Source"
+// in the language the app shows.
+func PlaybackSource() string { return In(i18n.Locale()).PlaybackSource() }
+
+// PlaybackSource says "Source"
+// in the language of msgs.
+func (msgs Messages) PlaybackSource() string {
+	return Catalog.Format(msgs.locale, "playbackSource", nil)
+}
+
+// CurrentPlaying says "Now: {title}"
+// in the language the app shows.
+func CurrentPlaying(title string) string { return In(i18n.Locale()).CurrentPlaying(title) }
+
+// CurrentPlaying says "Now: {title}"
+// in the language of msgs.
+func (msgs Messages) CurrentPlaying(title string) string {
+	return Catalog.Format(msgs.locale, "currentPlaying", map[string]any{"title": title})
+}
+
+// DurationLabel says "Duration"
+// in the language the app shows.
+func DurationLabel() string { return In(i18n.Locale()).DurationLabel() }
+
+// DurationLabel says "Duration"
+// in the language of msgs.
+func (msgs Messages) DurationLabel() string {
+	return Catalog.Format(msgs.locale, "durationLabel", nil)
+}
+
+// EpisodeUnavailable says "This episode has no playable address."
+// in the language the app shows.
+func EpisodeUnavailable() string { return In(i18n.Locale()).EpisodeUnavailable() }
+
+// EpisodeUnavailable says "This episode has no playable address."
+// in the language of msgs.
+func (msgs Messages) EpisodeUnavailable() string {
+	return Catalog.Format(msgs.locale, "episodeUnavailable", nil)
+}
+
+// VideoUnsupported says "This system cannot play video here."
+// in the language the app shows.
+func VideoUnsupported() string { return In(i18n.Locale()).VideoUnsupported() }
+
+// VideoUnsupported says "This system cannot play video here."
+// in the language of msgs.
+func (msgs Messages) VideoUnsupported() string {
+	return Catalog.Format(msgs.locale, "videoUnsupported", nil)
+}
+
+// SourceUnreachable says "The source could not be reached. Check the network and try again."
+// in the language the app shows.
+func SourceUnreachable() string { return In(i18n.Locale()).SourceUnreachable() }
+
+// SourceUnreachable says "The source could not be reached. Check the network and try again."
+// in the language of msgs.
+func (msgs Messages) SourceUnreachable() string {
+	return Catalog.Format(msgs.locale, "sourceUnreachable", nil)
+}
+
+// PlaybackFailed says "Playback failed"
+// in the language the app shows.
+func PlaybackFailed() string { return In(i18n.Locale()).PlaybackFailed() }
+
+// PlaybackFailed says "Playback failed"
+// in the language of msgs.
+func (msgs Messages) PlaybackFailed() string {
+	return Catalog.Format(msgs.locale, "playbackFailed", nil)
+}
+
+// Buffering says "Buffering…"
+// in the language the app shows.
+func Buffering() string { return In(i18n.Locale()).Buffering() }
+
+// Buffering says "Buffering…"
+// in the language of msgs.
+func (msgs Messages) Buffering() string {
+	return Catalog.Format(msgs.locale, "buffering", nil)
+}
+
+// Preparing says "Preparing playback…"
+// in the language the app shows.
+func Preparing() string { return In(i18n.Locale()).Preparing() }
+
+// Preparing says "Preparing playback…"
+// in the language of msgs.
+func (msgs Messages) Preparing() string {
+	return Catalog.Format(msgs.locale, "preparing", nil)
+}
+
+// Waited says "Waiting {time}"
+// in the language the app shows.
+func Waited(time_ string) string { return In(i18n.Locale()).Waited(time_) }
+
+// Waited says "Waiting {time}"
+// in the language of msgs.
+func (msgs Messages) Waited(time_ string) string {
+	return Catalog.Format(msgs.locale, "waited", map[string]any{"time": time_})
+}
+
+// NoPicture says "The stream gave no picture."
+// in the language the app shows.
+func NoPicture() string { return In(i18n.Locale()).NoPicture() }
+
+// NoPicture says "The stream gave no picture."
+// in the language of msgs.
+func (msgs Messages) NoPicture() string {
+	return Catalog.Format(msgs.locale, "noPicture", nil)
+}
+
+// LoadSpeed says "{speed} MB/s"
+// in the language the app shows.
+func LoadSpeed(speed string) string { return In(i18n.Locale()).LoadSpeed(speed) }
+
+// LoadSpeed says "{speed} MB/s"
+// in the language of msgs.
+func (msgs Messages) LoadSpeed(speed string) string {
+	return Catalog.Format(msgs.locale, "loadSpeed", map[string]any{"speed": speed})
+}
+
+// LoadSpeedKB says "{speed} KB/s"
+// in the language the app shows.
+func LoadSpeedKB(speed string) string { return In(i18n.Locale()).LoadSpeedKB(speed) }
+
+// LoadSpeedKB says "{speed} KB/s"
+// in the language of msgs.
+func (msgs Messages) LoadSpeedKB(speed string) string {
+	return Catalog.Format(msgs.locale, "loadSpeedKB", map[string]any{"speed": speed})
+}
+
+// EpisodeNumber says "Episode {number}"
+// in the language the app shows.
+func EpisodeNumber(number string) string { return In(i18n.Locale()).EpisodeNumber(number) }
+
+// EpisodeNumber says "Episode {number}"
+// in the language of msgs.
+func (msgs Messages) EpisodeNumber(number string) string {
+	return Catalog.Format(msgs.locale, "episodeNumber", map[string]any{"number": number})
+}
+
+// CollapsePanel says "Hide panel"
+// in the language the app shows.
+func CollapsePanel() string { return In(i18n.Locale()).CollapsePanel() }
+
+// CollapsePanel says "Hide panel"
+// in the language of msgs.
+func (msgs Messages) CollapsePanel() string {
+	return Catalog.Format(msgs.locale, "collapsePanel", nil)
+}
+
+// ExpandPanel says "Show panel"
+// in the language the app shows.
+func ExpandPanel() string { return In(i18n.Locale()).ExpandPanel() }
+
+// ExpandPanel says "Show panel"
+// in the language of msgs.
+func (msgs Messages) ExpandPanel() string {
+	return Catalog.Format(msgs.locale, "expandPanel", nil)
+}
+
+// ListSeparator says ", "
+// in the language the app shows.
+func ListSeparator() string { return In(i18n.Locale()).ListSeparator() }
+
+// ListSeparator says ", "
+// in the language of msgs.
+func (msgs Messages) ListSeparator() string {
+	return Catalog.Format(msgs.locale, "listSeparator", nil)
+}
+
+// SearchPlaceholder says "Search titles, cast"
+// in the language the app shows.
+func SearchPlaceholder() string { return In(i18n.Locale()).SearchPlaceholder() }
+
+// SearchPlaceholder says "Search titles, cast"
+// in the language of msgs.
+func (msgs Messages) SearchPlaceholder() string {
+	return Catalog.Format(msgs.locale, "searchPlaceholder", nil)
+}
+
+// SearchIdle says "Search the catalog"
+// in the language the app shows.
+func SearchIdle() string { return In(i18n.Locale()).SearchIdle() }
+
+// SearchIdle says "Search the catalog"
+// in the language of msgs.
+func (msgs Messages) SearchIdle() string {
+	return Catalog.Format(msgs.locale, "searchIdle", nil)
+}
+
+// SearchRecent says "Recently"
+// in the language the app shows.
+//
+// Label of the keywords searched this session, beside the search box
+func SearchRecent() string { return In(i18n.Locale()).SearchRecent() }
+
+// SearchRecent says "Recently"
+// in the language of msgs.
+//
+// Label of the keywords searched this session, beside the search box
+func (msgs Messages) SearchRecent() string {
+	return Catalog.Format(msgs.locale, "searchRecent", nil)
+}
+
+// SearchIdleHint says "Search titles, people and tags from the source."
+// in the language the app shows.
+//
+// Line under the idle search page's heading
+func SearchIdleHint() string { return In(i18n.Locale()).SearchIdleHint() }
+
+// SearchIdleHint says "Search titles, people and tags from the source."
+// in the language of msgs.
+//
+// Line under the idle search page's heading
+func (msgs Messages) SearchIdleHint() string {
+	return Catalog.Format(msgs.locale, "searchIdleHint", nil)
+}
+
+// SearchIdleExample says "Try a title such as “dune”, or an actor's name."
+// in the language the app shows.
+//
+// Example keywords of the idle search page
+func SearchIdleExample() string { return In(i18n.Locale()).SearchIdleExample() }
+
+// SearchIdleExample says "Try a title such as “dune”, or an actor's name."
+// in the language of msgs.
+//
+// Example keywords of the idle search page
+func (msgs Messages) SearchIdleExample() string {
+	return Catalog.Format(msgs.locale, "searchIdleExample", nil)
+}
+
+// SearchRecentSession says "This session"
+// in the language the app shows.
+//
+// Note that the recent keywords last only for this session
+func SearchRecentSession() string { return In(i18n.Locale()).SearchRecentSession() }
+
+// SearchRecentSession says "This session"
+// in the language of msgs.
+//
+// Note that the recent keywords last only for this session
+func (msgs Messages) SearchRecentSession() string {
+	return Catalog.Format(msgs.locale, "searchRecentSession", nil)
+}
+
+// SearchNoResults says "“{keyword}” has no match"
+// in the language the app shows.
+//
+// Heading of a search that answered no titles
+func SearchNoResults(keyword string) string { return In(i18n.Locale()).SearchNoResults(keyword) }
+
+// SearchNoResults says "“{keyword}” has no match"
+// in the language of msgs.
+//
+// Heading of a search that answered no titles
+func (msgs Messages) SearchNoResults(keyword string) string {
+	return Catalog.Format(msgs.locale, "searchNoResults", map[string]any{"keyword": keyword})
+}
+
+// SearchNoResultsHint says "{source} answered nothing. Check the spelling, or search for what the title is known as."
+// in the language the app shows.
+//
+// Explanation of a search that answered no titles; {source} is the source's
+// name
+func SearchNoResultsHint(source string) string { return In(i18n.Locale()).SearchNoResultsHint(source) }
+
+// SearchNoResultsHint says "{source} answered nothing. Check the spelling, or search for what the title is known as."
+// in the language of msgs.
+//
+// Explanation of a search that answered no titles; {source} is the source's
+// name
+func (msgs Messages) SearchNoResultsHint(source string) string {
+	return Catalog.Format(msgs.locale, "searchNoResultsHint", map[string]any{"source": source})
+}
+
+// SearchStatus says "{status} · {episodes}"
+// in the language the app shows.
+//
+// A show's second line under a search result: whether it is still updating
+// or complete, then its episodes when the source names a count, as in
+// “Updating · 8 episodes”.
+func SearchStatus(status string, episodes string) string {
+	return In(i18n.Locale()).SearchStatus(status, episodes)
+}
+
+// SearchStatus says "{status} · {episodes}"
+// in the language of msgs.
+//
+// A show's second line under a search result: whether it is still updating
+// or complete, then its episodes when the source names a count, as in
+// “Updating · 8 episodes”.
+func (msgs Messages) SearchStatus(status string, episodes string) string {
+	return Catalog.Format(msgs.locale, "searchStatus", map[string]any{"status": status, "episodes": episodes})
+}
+
+// SearchTitles says "{count, plural, one {# title} other {# titles}}"
+// in the language the app shows.
+//
+// How many titles a shelf holds, beside its name
+func SearchTitles(count int) string { return In(i18n.Locale()).SearchTitles(count) }
+
+// SearchTitles says "{count, plural, one {# title} other {# titles}}"
+// in the language of msgs.
+//
+// How many titles a shelf holds, beside its name
+func (msgs Messages) SearchTitles(count int) string {
+	return Catalog.Format(msgs.locale, "searchTitles", map[string]any{"count": count})
+}
+
+// SearchLastQuery says "Last search"
+// in the language the app shows.
+//
+// Shelf head over the titles the last keyword answered, while the box is
+// empty.
+func SearchLastQuery() string { return In(i18n.Locale()).SearchLastQuery() }
+
+// SearchLastQuery says "Last search"
+// in the language of msgs.
+//
+// Shelf head over the titles the last keyword answered, while the box is
+// empty.
+func (msgs Messages) SearchLastQuery() string {
+	return Catalog.Format(msgs.locale, "searchLastQuery", nil)
+}
+
+// SearchSearchAgain says "Search again"
+// in the language the app shows.
+//
+// Button that runs the last keyword once more.
+func SearchSearchAgain() string { return In(i18n.Locale()).SearchSearchAgain() }
+
+// SearchSearchAgain says "Search again"
+// in the language of msgs.
+//
+// Button that runs the last keyword once more.
+func (msgs Messages) SearchSearchAgain() string {
+	return Catalog.Format(msgs.locale, "searchSearchAgain", nil)
+}
+
+// SearchNoResultsHintAgain says "Try another spelling, or a cast member's name."
+// in the language the app shows.
+//
+// Says how to search again after a keyword answered nothing, without naming
+// keywords.
+func SearchNoResultsHintAgain() string { return In(i18n.Locale()).SearchNoResultsHintAgain() }
+
+// SearchNoResultsHintAgain says "Try another spelling, or a cast member's name."
+// in the language of msgs.
+//
+// Says how to search again after a keyword answered nothing, without naming
+// keywords.
+func (msgs Messages) SearchNoResultsHintAgain() string {
+	return Catalog.Format(msgs.locale, "searchNoResultsHintAgain", nil)
+}
+
+// SearchBrowseLibrary says "You can also browse the library by category."
+// in the language the app shows.
+//
+// Line that points to the resource library under an empty search
+func SearchBrowseLibrary() string { return In(i18n.Locale()).SearchBrowseLibrary() }
+
+// SearchBrowseLibrary says "You can also browse the library by category."
+// in the language of msgs.
+//
+// Line that points to the resource library under an empty search
+func (msgs Messages) SearchBrowseLibrary() string {
+	return Catalog.Format(msgs.locale, "searchBrowseLibrary", nil)
+}
+
+// SearchBrowseLibraryAction says "Browse Library"
+// in the language the app shows.
+//
+// Primary button on empty search state that navigates to the library page
+func SearchBrowseLibraryAction() string { return In(i18n.Locale()).SearchBrowseLibraryAction() }
+
+// SearchBrowseLibraryAction says "Browse Library"
+// in the language of msgs.
+//
+// Primary button on empty search state that navigates to the library page
+func (msgs Messages) SearchBrowseLibraryAction() string {
+	return Catalog.Format(msgs.locale, "searchBrowseLibraryAction", nil)
+}
+
+// SearchClearQuery says "Clear keyword"
+// in the language the app shows.
+//
+// Lightweight button on empty search state that clears the search input
+func SearchClearQuery() string { return In(i18n.Locale()).SearchClearQuery() }
+
+// SearchClearQuery says "Clear keyword"
+// in the language of msgs.
+//
+// Lightweight button on empty search state that clears the search input
+func (msgs Messages) SearchClearQuery() string {
+	return Catalog.Format(msgs.locale, "searchClearQuery", nil)
+}
+
+// EpisodesUpdating says "Up to episode {count}"
+// in the language the app shows.
+//
+// Episodes a show that still airs has reached, as its search card says
+func EpisodesUpdating(count string) string { return In(i18n.Locale()).EpisodesUpdating(count) }
+
+// EpisodesUpdating says "Up to episode {count}"
+// in the language of msgs.
+//
+// Episodes a show that still airs has reached, as its search card says
+func (msgs Messages) EpisodesUpdating(count string) string {
+	return Catalog.Format(msgs.locale, "episodesUpdating", map[string]any{"count": count})
+}
+
+// EpisodesComplete says "{count, plural, one {# episode} other {# episodes}}"
+// in the language the app shows.
+//
+// Episodes a finished show holds, as its search card says
+func EpisodesComplete(count int) string { return In(i18n.Locale()).EpisodesComplete(count) }
+
+// EpisodesComplete says "{count, plural, one {# episode} other {# episodes}}"
+// in the language of msgs.
+//
+// Episodes a finished show holds, as its search card says
+func (msgs Messages) EpisodesComplete(count int) string {
+	return Catalog.Format(msgs.locale, "episodesComplete", map[string]any{"count": count})
+}
+
+// PanelView says "Episode view"
+// in the language the app shows.
+//
+// Name of the control that switches the episode panel between its layouts.
+func PanelView() string { return In(i18n.Locale()).PanelView() }
+
+// PanelView says "Episode view"
+// in the language of msgs.
+//
+// Name of the control that switches the episode panel between its layouts.
+func (msgs Messages) PanelView() string {
+	return Catalog.Format(msgs.locale, "panelView", nil)
+}
+
+// PanelViewAuto says "Auto"
+// in the language the app shows.
+//
+// Layout chosen by what the episode titles look like.
+func PanelViewAuto() string { return In(i18n.Locale()).PanelViewAuto() }
+
+// PanelViewAuto says "Auto"
+// in the language of msgs.
+//
+// Layout chosen by what the episode titles look like.
+func (msgs Messages) PanelViewAuto() string {
+	return Catalog.Format(msgs.locale, "panelViewAuto", nil)
+}
+
+// PanelViewList says "List"
+// in the language the app shows.
+//
+// Rows of episodes with their stills.
+func PanelViewList() string { return In(i18n.Locale()).PanelViewList() }
+
+// PanelViewList says "List"
+// in the language of msgs.
+//
+// Rows of episodes with their stills.
+func (msgs Messages) PanelViewList() string {
+	return Catalog.Format(msgs.locale, "panelViewList", nil)
+}
+
+// PanelViewGrid says "Grid"
+// in the language the app shows.
+//
+// A numbered matrix of episodes.
+func PanelViewGrid() string { return In(i18n.Locale()).PanelViewGrid() }
+
+// PanelViewGrid says "Grid"
+// in the language of msgs.
+//
+// A numbered matrix of episodes.
+func (msgs Messages) PanelViewGrid() string {
+	return Catalog.Format(msgs.locale, "panelViewGrid", nil)
+}
+
+// PanelViewGrouped says "Grouped"
+// in the language the app shows.
+//
+// Episodes grouped by number, then by the version of each.
+func PanelViewGrouped() string { return In(i18n.Locale()).PanelViewGrouped() }
+
+// PanelViewGrouped says "Grouped"
+// in the language of msgs.
+//
+// Episodes grouped by number, then by the version of each.
+func (msgs Messages) PanelViewGrouped() string {
+	return Catalog.Format(msgs.locale, "panelViewGrouped", nil)
+}
+
+// PanelViewFilter says "Filter"
+// in the language the app shows.
+//
+// A searchable list narrowed to one kind of video.
+func PanelViewFilter() string { return In(i18n.Locale()).PanelViewFilter() }
+
+// PanelViewFilter says "Filter"
+// in the language of msgs.
+//
+// A searchable list narrowed to one kind of video.
+func (msgs Messages) PanelViewFilter() string {
+	return Catalog.Format(msgs.locale, "panelViewFilter", nil)
+}
+
+// PanelSortLabel says "Sort episodes"
+// in the language the app shows.
+//
+// Name of the control that picks the order inside a group.
+func PanelSortLabel() string { return In(i18n.Locale()).PanelSortLabel() }
+
+// PanelSortLabel says "Sort episodes"
+// in the language of msgs.
+//
+// Name of the control that picks the order inside a group.
+func (msgs Messages) PanelSortLabel() string {
+	return Catalog.Format(msgs.locale, "panelSortLabel", nil)
+}
+
+// PanelSortByDate says "By date"
+// in the language the app shows.
+//
+// Order episodes by the day they aired.
+func PanelSortByDate() string { return In(i18n.Locale()).PanelSortByDate() }
+
+// PanelSortByDate says "By date"
+// in the language of msgs.
+//
+// Order episodes by the day they aired.
+func (msgs Messages) PanelSortByDate() string {
+	return Catalog.Format(msgs.locale, "panelSortByDate", nil)
+}
+
+// PanelSortByKind says "By kind"
+// in the language the app shows.
+//
+// Order episodes by what kind of video they are.
+func PanelSortByKind() string { return In(i18n.Locale()).PanelSortByKind() }
+
+// PanelSortByKind says "By kind"
+// in the language of msgs.
+//
+// Order episodes by what kind of video they are.
+func (msgs Messages) PanelSortByKind() string {
+	return Catalog.Format(msgs.locale, "panelSortByKind", nil)
+}
+
+// PanelJumpTo says "Jump to"
+// in the language the app shows.
+//
+// Head over the row of episode numbers that scrolls to a group.
+func PanelJumpTo() string { return In(i18n.Locale()).PanelJumpTo() }
+
+// PanelJumpTo says "Jump to"
+// in the language of msgs.
+//
+// Head over the row of episode numbers that scrolls to a group.
+func (msgs Messages) PanelJumpTo() string {
+	return Catalog.Format(msgs.locale, "panelJumpTo", nil)
+}
+
+// PanelSpecials says "Specials"
+// in the language the app shows.
+//
+// Group of videos whose titles carry no episode number.
+func PanelSpecials() string { return In(i18n.Locale()).PanelSpecials() }
+
+// PanelSpecials says "Specials"
+// in the language of msgs.
+//
+// Group of videos whose titles carry no episode number.
+func (msgs Messages) PanelSpecials() string {
+	return Catalog.Format(msgs.locale, "panelSpecials", nil)
+}
+
+// PanelWatched says "{watched} of {total} watched"
+// in the language the app shows.
+//
+// How much of a numbered run the viewer has seen.
+func PanelWatched(watched string, total string) string {
+	return In(i18n.Locale()).PanelWatched(watched, total)
+}
+
+// PanelWatched says "{watched} of {total} watched"
+// in the language of msgs.
+//
+// How much of a numbered run the viewer has seen.
+func (msgs Messages) PanelWatched(watched string, total string) string {
+	return Catalog.Format(msgs.locale, "panelWatched", map[string]any{"watched": watched, "total": total})
+}
+
+// PanelShowMore says "Show {count} more"
+// in the language the app shows.
+//
+// Reveals the versions of an episode the panel keeps folded.
+func PanelShowMore(count string) string { return In(i18n.Locale()).PanelShowMore(count) }
+
+// PanelShowMore says "Show {count} more"
+// in the language of msgs.
+//
+// Reveals the versions of an episode the panel keeps folded.
+func (msgs Messages) PanelShowMore(count string) string {
+	return Catalog.Format(msgs.locale, "panelShowMore", map[string]any{"count": count})
+}
+
+// PanelNoMatch says "No episode matches"
+// in the language the app shows.
+//
+// Said when a search narrows the list to nothing.
+func PanelNoMatch() string { return In(i18n.Locale()).PanelNoMatch() }
+
+// PanelNoMatch says "No episode matches"
+// in the language of msgs.
+//
+// Said when a search narrows the list to nothing.
+func (msgs Messages) PanelNoMatch() string {
+	return Catalog.Format(msgs.locale, "panelNoMatch", nil)
+}
+
+// PanelFilterOn says "Autoplay keeps to {kind}"
+// in the language the app shows.
+//
+// Warns that playing on stays inside the filtered kind of video.
+func PanelFilterOn(kind string) string { return In(i18n.Locale()).PanelFilterOn(kind) }
+
+// PanelFilterOn says "Autoplay keeps to {kind}"
+// in the language of msgs.
+//
+// Warns that playing on stays inside the filtered kind of video.
+func (msgs Messages) PanelFilterOn(kind string) string {
+	return Catalog.Format(msgs.locale, "panelFilterOn", map[string]any{"kind": kind})
+}
+
+// PanelFilterOff says "Clear the filter to play in episode order"
+// in the language the app shows.
+//
+// Says how to get back to plain episode order.
+func PanelFilterOff() string { return In(i18n.Locale()).PanelFilterOff() }
+
+// PanelFilterOff says "Clear the filter to play in episode order"
+// in the language of msgs.
+//
+// Says how to get back to plain episode order.
+func (msgs Messages) PanelFilterOff() string {
+	return Catalog.Format(msgs.locale, "panelFilterOff", nil)
+}
+
+// PanelFound says "{count} in {kind}"
+// in the language the app shows.
+//
+// How many videos of the filtered kind there are.
+func PanelFound(count string, kind string) string { return In(i18n.Locale()).PanelFound(count, kind) }
+
+// PanelFound says "{count} in {kind}"
+// in the language of msgs.
+//
+// How many videos of the filtered kind there are.
+func (msgs Messages) PanelFound(count string, kind string) string {
+	return Catalog.Format(msgs.locale, "panelFound", map[string]any{"count": count, "kind": kind})
+}
+
+// PanelIssueCount says "{count} issues"
+// in the language the app shows.
+//
+// How many issues the collected videos belong to.
+func PanelIssueCount(count string) string { return In(i18n.Locale()).PanelIssueCount(count) }
+
+// PanelIssueCount says "{count} issues"
+// in the language of msgs.
+//
+// How many issues the collected videos belong to.
+func (msgs Messages) PanelIssueCount(count string) string {
+	return Catalog.Format(msgs.locale, "panelIssueCount", map[string]any{"count": count})
+}
+
+// PanelVideoCount says "{count} videos"
+// in the language the app shows.
+//
+// How many videos the title offers on this line.
+func PanelVideoCount(count string) string { return In(i18n.Locale()).PanelVideoCount(count) }
+
+// PanelVideoCount says "{count} videos"
+// in the language of msgs.
+//
+// How many videos the title offers on this line.
+func (msgs Messages) PanelVideoCount(count string) string {
+	return Catalog.Format(msgs.locale, "panelVideoCount", map[string]any{"count": count})
+}
+
+// PanelIssueLabel says "Issue {number}"
+// in the language the app shows.
+//
+// Head over a grouped list, naming the issue being watched.
+func PanelIssueLabel(number string) string { return In(i18n.Locale()).PanelIssueLabel(number) }
+
+// PanelIssueLabel says "Issue {number}"
+// in the language of msgs.
+//
+// Head over a grouped list, naming the issue being watched.
+func (msgs Messages) PanelIssueLabel(number string) string {
+	return Catalog.Format(msgs.locale, "panelIssueLabel", map[string]any{"number": number})
+}
+
+// PanelIssueVideos says "{count} videos"
+// in the language the app shows.
+//
+// Sits under an issue number in a grouped list, saying how many videos that
+// one issue holds.
+func PanelIssueVideos(count string) string { return In(i18n.Locale()).PanelIssueVideos(count) }
+
+// PanelIssueVideos says "{count} videos"
+// in the language of msgs.
+//
+// Sits under an issue number in a grouped list, saying how many videos that
+// one issue holds.
+func (msgs Messages) PanelIssueVideos(count string) string {
+	return Catalog.Format(msgs.locale, "panelIssueVideos", map[string]any{"count": count})
+}
+
+// PanelUnnumberedVideos says "{count} unnumbered"
+// in the language the app shows.
+//
+// Sits under the unnumbered group of a grouped list, saying how many videos
+// carry no issue number.
+func PanelUnnumberedVideos(count string) string {
+	return In(i18n.Locale()).PanelUnnumberedVideos(count)
+}
+
+// PanelUnnumberedVideos says "{count} unnumbered"
+// in the language of msgs.
+//
+// Sits under the unnumbered group of a grouped list, saying how many videos
+// carry no issue number.
+func (msgs Messages) PanelUnnumberedVideos(count string) string {
+	return Catalog.Format(msgs.locale, "panelUnnumberedVideos", map[string]any{"count": count})
+}
+
+// PanelShowLess says "Show less"
+// in the language the app shows.
+//
+// Folds an episode the viewer opened back to its first few versions.
+func PanelShowLess() string { return In(i18n.Locale()).PanelShowLess() }
+
+// PanelShowLess says "Show less"
+// in the language of msgs.
+//
+// Folds an episode the viewer opened back to its first few versions.
+func (msgs Messages) PanelShowLess() string {
+	return Catalog.Format(msgs.locale, "panelShowLess", nil)
+}
+
+// PanelStatePlaying says "Playing"
+// in the language the app shows.
+//
+// Legend word for the episode on screen.
+func PanelStatePlaying() string { return In(i18n.Locale()).PanelStatePlaying() }
+
+// PanelStatePlaying says "Playing"
+// in the language of msgs.
+//
+// Legend word for the episode on screen.
+func (msgs Messages) PanelStatePlaying() string {
+	return Catalog.Format(msgs.locale, "panelStatePlaying", nil)
+}
+
+// PanelKindMain says "Main"
+// in the language the app shows.
+//
+// The episode itself, without the extras around it.
+func PanelKindMain() string { return In(i18n.Locale()).PanelKindMain() }
+
+// PanelKindMain says "Main"
+// in the language of msgs.
+//
+// The episode itself, without the extras around it.
+func (msgs Messages) PanelKindMain() string {
+	return Catalog.Format(msgs.locale, "panelKindMain", nil)
+}
+
+// PanelKindPure says "Pure"
+// in the language the app shows.
+//
+// A cut of the episode without the studio's inserts.
+func PanelKindPure() string { return In(i18n.Locale()).PanelKindPure() }
+
+// PanelKindPure says "Pure"
+// in the language of msgs.
+//
+// A cut of the episode without the studio's inserts.
+func (msgs Messages) PanelKindPure() string {
+	return Catalog.Format(msgs.locale, "panelKindPure", nil)
+}
+
+// PanelKindExtra says "Extras"
+// in the language the app shows.
+//
+// A side clip that is not part of the episode.
+func PanelKindExtra() string { return In(i18n.Locale()).PanelKindExtra() }
+
+// PanelKindExtra says "Extras"
+// in the language of msgs.
+//
+// A side clip that is not part of the episode.
+func (msgs Messages) PanelKindExtra() string {
+	return Catalog.Format(msgs.locale, "panelKindExtra", nil)
+}
+
+// PanelKindTrailer says "Trailer"
+// in the language the app shows.
+//
+// A preview that comes before the episode.
+func PanelKindTrailer() string { return In(i18n.Locale()).PanelKindTrailer() }
+
+// PanelKindTrailer says "Trailer"
+// in the language of msgs.
+//
+// A preview that comes before the episode.
+func (msgs Messages) PanelKindTrailer() string {
+	return Catalog.Format(msgs.locale, "panelKindTrailer", nil)
+}
+
+// PanelKindBehind says "Behind the scenes"
+// in the language the app shows.
+//
+// Footage of how the episode was made.
+func PanelKindBehind() string { return In(i18n.Locale()).PanelKindBehind() }
+
+// PanelKindBehind says "Behind the scenes"
+// in the language of msgs.
+//
+// Footage of how the episode was made.
+func (msgs Messages) PanelKindBehind() string {
+	return Catalog.Format(msgs.locale, "panelKindBehind", nil)
+}
+
+// PanelPartTop says "Part one"
+// in the language the app shows.
+//
+// The first half of a two-part episode.
+func PanelPartTop() string { return In(i18n.Locale()).PanelPartTop() }
+
+// PanelPartTop says "Part one"
+// in the language of msgs.
+//
+// The first half of a two-part episode.
+func (msgs Messages) PanelPartTop() string {
+	return Catalog.Format(msgs.locale, "panelPartTop", nil)
+}
+
+// PanelPartBottom says "Part two"
+// in the language the app shows.
+//
+// The second half of a two-part episode.
+func PanelPartBottom() string { return In(i18n.Locale()).PanelPartBottom() }
+
+// PanelPartBottom says "Part two"
+// in the language of msgs.
+//
+// The second half of a two-part episode.
+func (msgs Messages) PanelPartBottom() string {
+	return Catalog.Format(msgs.locale, "panelPartBottom", nil)
+}
+
+// PanelPartMiddle says "Middle part"
+// in the language the app shows.
+//
+// The middle of a three-part episode.
+func PanelPartMiddle() string { return In(i18n.Locale()).PanelPartMiddle() }
+
+// PanelPartMiddle says "Middle part"
+// in the language of msgs.
+//
+// The middle of a three-part episode.
+func (msgs Messages) PanelPartMiddle() string {
+	return Catalog.Format(msgs.locale, "panelPartMiddle", nil)
+}
+
+// PanelStateWatched says "Watched"
+// in the language the app shows.
+//
+// An episode the viewer has already played.
+func PanelStateWatched() string { return In(i18n.Locale()).PanelStateWatched() }
+
+// PanelStateWatched says "Watched"
+// in the language of msgs.
+//
+// An episode the viewer has already played.
+func (msgs Messages) PanelStateWatched() string {
+	return Catalog.Format(msgs.locale, "panelStateWatched", nil)
+}
+
+// PanelStateUnwatched says "Not watched"
+// in the language the app shows.
+//
+// An episode the viewer has not played.
+func PanelStateUnwatched() string { return In(i18n.Locale()).PanelStateUnwatched() }
+
+// PanelStateUnwatched says "Not watched"
+// in the language of msgs.
+//
+// An episode the viewer has not played.
+func (msgs Messages) PanelStateUnwatched() string {
+	return Catalog.Format(msgs.locale, "panelStateUnwatched", nil)
+}
+
+// PanelStateMissing says "No source"
+// in the language the app shows.
+//
+// A number the source has no video for.
+func PanelStateMissing() string { return In(i18n.Locale()).PanelStateMissing() }
+
+// PanelStateMissing says "No source"
+// in the language of msgs.
+//
+// A number the source has no video for.
+func (msgs Messages) PanelStateMissing() string {
+	return Catalog.Format(msgs.locale, "panelStateMissing", nil)
+}
+
+// PanelSearchLabel says "Search episodes"
+// in the language the app shows.
+//
+// Name of the box that searches this title's episodes.
+func PanelSearchLabel() string { return In(i18n.Locale()).PanelSearchLabel() }
+
+// PanelSearchLabel says "Search episodes"
+// in the language of msgs.
+//
+// Name of the box that searches this title's episodes.
+func (msgs Messages) PanelSearchLabel() string {
+	return Catalog.Format(msgs.locale, "panelSearchLabel", nil)
+}
+
+// CheckForUpdates says "Check for Updates…"
+// in the language the app shows.
+//
+// Application menu command that checks for a newer version
+func CheckForUpdates() string { return In(i18n.Locale()).CheckForUpdates() }
+
+// CheckForUpdates says "Check for Updates…"
+// in the language of msgs.
+//
+// Application menu command that checks for a newer version
+func (msgs Messages) CheckForUpdates() string {
+	return Catalog.Format(msgs.locale, "checkForUpdates", nil)
+}
+
+// AutomaticChecks says "Check automatically"
+// in the language the app shows.
+//
+// Update setting that checks for new versions in the background
+func AutomaticChecks() string { return In(i18n.Locale()).AutomaticChecks() }
+
+// AutomaticChecks says "Check automatically"
+// in the language of msgs.
+//
+// Update setting that checks for new versions in the background
+func (msgs Messages) AutomaticChecks() string {
+	return Catalog.Format(msgs.locale, "automaticChecks", nil)
+}
+
+// UpdateVersion says "Version {version}"
+// in the language the app shows.
+//
+// Settings row naming the version in force; {version} is the running
+// version
+func UpdateVersion(version string) string { return In(i18n.Locale()).UpdateVersion(version) }
+
+// UpdateVersion says "Version {version}"
+// in the language of msgs.
+//
+// Settings row naming the version in force; {version} is the running
+// version
+func (msgs Messages) UpdateVersion(version string) string {
+	return Catalog.Format(msgs.locale, "updateVersion", map[string]any{"version": version})
+}
+
+// UpdateAvailable says "Version {version} is available"
+// in the language the app shows.
+//
+// Settings row naming the newer version a check found; {version} is the new
+// version
+func UpdateAvailable(version string) string { return In(i18n.Locale()).UpdateAvailable(version) }
+
+// UpdateAvailable says "Version {version} is available"
+// in the language of msgs.
+//
+// Settings row naming the newer version a check found; {version} is the new
+// version
+func (msgs Messages) UpdateAvailable(version string) string {
+	return Catalog.Format(msgs.locale, "updateAvailable", map[string]any{"version": version})
+}
+
+// UpdateUpToDate says "Up to date"
+// in the language the app shows.
+//
+// Settings row when the running version is the newest
+func UpdateUpToDate() string { return In(i18n.Locale()).UpdateUpToDate() }
+
+// UpdateUpToDate says "Up to date"
+// in the language of msgs.
+//
+// Settings row when the running version is the newest
+func (msgs Messages) UpdateUpToDate() string {
+	return Catalog.Format(msgs.locale, "updateUpToDate", nil)
+}
+
+// UpdateSettings says "App version"
+// in the language the app shows.
+//
+// Group title for the update settings
+func UpdateSettings() string { return In(i18n.Locale()).UpdateSettings() }
+
+// UpdateSettings says "App version"
+// in the language of msgs.
+//
+// Group title for the update settings
+func (msgs Messages) UpdateSettings() string {
+	return Catalog.Format(msgs.locale, "updateSettings", nil)
+}
+
+// AutomaticChecksSwitch says "Automatic update checks"
+// in the language the app shows.
+//
+// Accessible name of the switch that turns background update checks on or
+// off
+func AutomaticChecksSwitch() string { return In(i18n.Locale()).AutomaticChecksSwitch() }
+
+// AutomaticChecksSwitch says "Automatic update checks"
+// in the language of msgs.
+//
+// Accessible name of the switch that turns background update checks on or
+// off
+func (msgs Messages) AutomaticChecksSwitch() string {
+	return Catalog.Format(msgs.locale, "automaticChecksSwitch", nil)
 }

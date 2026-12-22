@@ -12,6 +12,7 @@ import (
 	"luvia/apps/desktop/internal/design"
 	"luvia/apps/desktop/internal/icons"
 	"luvia/apps/desktop/internal/library"
+	"luvia/apps/desktop/internal/poster"
 	"luvia/apps/desktop/internal/source"
 	"luvia/apps/desktop/locales"
 )
@@ -20,39 +21,76 @@ const (
 	// minCardWidth keeps a continue-watching card legible when the window
 	// narrows; the column count follows from it.
 	minCardWidth  = 150
-	heroMinHeight = 380
-	heroMaxHeight = 620
-	captionWidth  = 760
-	actionHeight  = 46
-	sectionGap    = 44
-	cardGap       = 12
-	slideWidth    = 66
-	slideHeight   = 38
-	posterGap     = 14
+	heroMinHeight = 320
+	heroMaxHeight = 460
+	// heroWideShare is the share of the window's height the full-bleed hero
+	// takes in the wide layout; a docked page uses heroDockedShare so copy
+	// and actions stay comfortable above the fold.
+	heroWideShare   = 0.50
+	heroDockedShare = 0.46
+	captionWidth    = 580
+	actionHeight    = 46
+	sectionGap      = 40
+	cardGap         = 14
+	posterGap       = 14
+
+	// dayPosterRows caps what one day shows: two rows of posters, which is six
+	// cards in the wide layout's three columns.
+	dayPosterRows = 2
+	// dayPosterMinWidth is the narrowest artwork a title stays recognizable
+	// at, and what decides how many columns a day's row takes.
+	dayPosterMinWidth = 110
+
+	// continueScrim is how tall the shading under a continue-watching frame's
+	// track and play mark is, in share of the frame's height and in pixels.
+	continueScrimShare = 0.55
+	continueScrimMin   = 56
+
+	// dayDot is the mark a day with updates wears in a window too narrow for
+	// its count: the count is dropped, the news is not.
+	dayDot = 5
+	// dayCountWidth is the width under which the day drops its count.
+	dayCountWidth = 76
 )
+
+// margins are the page's left and right gutters. The left clears the floating
+// AppShell; the right uses PageGutter so wide pages align with Catalog and Search.
+func margins(width float32) (left, right float32) {
+	if design.Docked(width) {
+		return design.NarrowGutter, design.NarrowGutter
+	}
+	return design.Inset(width), design.PageGutter
+}
 
 // View builds the Discover page inside the AppShell's content area.
 func (p *Page) View(c *ui.Context) ui.Element {
 	p.Start()
-	p.redraw = c.Invalidate
+	p.setRedraw(c.Invalidate)
 	t := c.Theme()
 	m := locales.In(c.Locale())
 	width, height := c.Size()
 	snap := p.snapshot()
+	// One frame, one banner: the sections and the slide the picture shows are
+	// read together, so a source answer that lands mid-frame cannot leave the
+	// frame a slide index its cards no longer have.
+	featured, _ := p.banner()
+	_, err := p.state()
 
-	scroll := ui.Scroll(c).Fill().Background(t.Background).ScrollbarAxes(false, true)
+	scroll := ui.Scroll(c).Fill().Background(t.Background).ScrollbarAxes(false, true).TrackScroll(&p.scroll)
 	scroll.Children(func() {
 		ui.Column(c).FillWidth().Children(func() {
 			switch {
-			case len(p.featured) > 0:
+			case len(featured) > 0:
 				p.heroView(c, t, m, width, height)
 				p.sectionView(c, t, m, snap, width)
-			case p.err != nil:
-				p.errorView(c, t, m)
+			case err != nil:
+				p.errorView(c, t, m, err)
 			default:
-				ui.Column(c).FillWidth().Padding(60, design.Inset(width)).Gap(8).Children(func() {
-					ui.Text(c, m.HomeLoading()).FontSize(14).TextColor(t.TextMuted)
-				})
+				ui.Column(c).FillWidth().
+					Padding(design.PageTopInset(c.TitleBar().Bottom), design.Inset(width)).Gap(8).
+					Children(func() {
+						ui.Text(c, m.HomeLoading()).FontSize(14).TextColor(t.TextMuted)
+					})
 			}
 		})
 	})
@@ -61,11 +99,12 @@ func (p *Page) View(c *ui.Context) ui.Element {
 
 func (p *Page) heroView(c *ui.Context, t *ui.Theme, m locales.Messages, width, height float32) {
 	art := design.OnArtwork(t)
-	card := p.featured[p.hero]
-	heroHeight := clamp(height*0.62, heroMinHeight, heroMaxHeight)
-	if design.Docked(width) {
-		heroHeight = clamp(height*0.58, 300, heroMaxHeight)
+	featured, slide := p.banner()
+	if slide >= len(featured) {
+		return
 	}
+	card := featured[slide]
+	heroHeight := heroBand(c.TitleBar().Bottom, width, height)
 	hero := ui.Box(c).FillWidth().Height(heroHeight).Clip()
 	hero.Children(func() {
 		p.artwork(c, t, card.BackdropURL, card.PosterURL)
@@ -80,8 +119,9 @@ func (p *Page) heroView(c *ui.Context, t *ui.Theme, m locales.Messages, width, h
 			Angle: 90,
 			Stops: []ui.GradientStop{
 				{Color: art.ScrimSides, At: 0},
-				{Color: art.Deep, At: art.SideMid},
-				{Color: ui.Transparent, At: art.SideEnd},
+				{Color: art.ScrimSides.Mix(art.Deep, art.SideMid), At: art.SideMid},
+				{Color: art.Deep.Mix(ui.Transparent, art.SideEnd), At: art.SideEnd},
+				{Color: ui.Transparent, At: 1},
 			},
 		})
 		ui.Box(c).Absolute().Left(0).Right(0).Top(0).Bottom(0).LinearGradient(ui.LinearGradient{
@@ -101,24 +141,33 @@ func (p *Page) heroView(c *ui.Context, t *ui.Theme, m locales.Messages, width, h
 			},
 		})
 
-		p.heroCaption(c, t, m, card, heroHeight, width)
+		bandBottom := p.heroCaption(c, t, m, card, heroHeight, width)
 		if !design.Docked(width) {
-			p.heroSlides(c, t, width, false)
+			p.heroSlides(c, t, width, false, bandBottom)
 		}
 	})
 	p.hovering = hero.Hovered()
 }
 
-// artwork paints the slide image, or a quiet gradient while it downloads.
-func (p *Page) artwork(c *ui.Context, t *ui.Theme, backdrop, poster string) {
+// heroBand returns the full-bleed banner's height. It scales smoothly with the
+// window while keeping enough room for the bottom-left caption and actions.
+func heroBand(barBottom, width, height float32) float32 {
+	if design.Docked(width) {
+		return clamp(height*heroDockedShare, 280, 400)
+	}
+	floor := max(heroMinHeight, design.ChromeTop(barBottom)+240)
+	return clamp(height*heroWideShare, floor, heroMaxHeight)
+}
+
+// artwork paints the slide's full-bleed still across the banner, crisp and
+// unblurred, fading smoothly into the page background at the bottom.
+func (p *Page) artwork(c *ui.Context, t *ui.Theme, backdrop, posterURL string) {
 	url := backdrop
 	if url == "" {
-		url = poster
+		url = posterURL
 	}
 	if p.deps.Images != nil {
 		if bitmap := p.deps.Images.Bitmap(url); bitmap != nil {
-			// Masking the artwork keeps the banner immersive: it melts into
-			// the page instead of ending on a hard edge, whatever it shows.
 			ui.Image(c, bitmap).Absolute().Left(0).Right(0).Top(0).Bottom(0).Fit(ui.Cover).
 				MaskLinearGradient(ui.LinearGradient{
 					Angle: 180,
@@ -134,26 +183,40 @@ func (p *Page) artwork(c *ui.Context, t *ui.Theme, backdrop, poster string) {
 	ui.Box(c).Absolute().Left(0).Right(0).Top(0).Bottom(0).Gradient(t.Surface, t.Background, 160)
 }
 
-func (p *Page) heroCaption(c *ui.Context, t *ui.Theme, m locales.Messages, card source.Card, heroHeight, width float32) {
+// heroCaption lays the title, compact metadata, overview and actions at the
+// bottom-left of the full-bleed banner, Apple TV style.
+func (p *Page) heroCaption(c *ui.Context, t *ui.Theme, m locales.Messages, card source.Card, heroHeight, width float32) float32 {
 	art := design.OnArtwork(t)
-	inset := design.Inset(width)
-	titleSize := clamp(heroHeight*0.135, 32, 54)
-	column := ui.Column(c).Absolute().Left(inset).Bottom(36).Gap(14)
-	if design.Docked(width) {
-		// Narrow: copy owns the full width and keeps clear of the dock.
-		titleSize = clamp(heroHeight*0.12, 24, 34)
-		column.Right(inset).Bottom(20).Gap(10)
-	} else {
-		column.Width(clamp(width*0.52, 420, captionWidth))
+	left, right := margins(width)
+	titleSize := clamp(heroHeight*0.11, 30, 46)
+	available := width - left - right
+	copyWidth := clamp(available*0.58, 360, captionWidth)
+	bottom := float32(36)
+	docked := design.Docked(width)
+	if docked {
+		titleSize = clamp(heroHeight*0.10, 22, 32)
+		copyWidth = available
+		bottom = 18
+	} else if copyWidth > available {
+		copyWidth = available
+	}
+
+	column := ui.Column(c).Absolute().Left(left).Bottom(bottom).Width(copyWidth).Gap(12)
+	if docked {
+		column.Gap(9)
 	}
 	column.Children(func() {
-		ui.Text(c, card.Title).FontSize(titleSize).Bold().
-			TextColor(art.Ink).MaxLines(1)
+		title := ui.Text(c, card.Title).FontSize(titleSize).Bold().TextColor(art.Ink)
+		if docked {
+			title.MaxLines(2)
+		} else {
+			title.MaxLines(1)
+		}
 
 		p.heroMeta(c, t, m, card)
 
 		if card.Overview != "" {
-			ui.Text(c, card.Overview).FontSize(13).LineHeight(1.6).
+			ui.Text(c, card.Overview).FontSize(13.5).LineHeight(1.55).
 				TextColor(art.Muted).MaxLines(2)
 		}
 
@@ -163,10 +226,11 @@ func (p *Page) heroCaption(c *ui.Context, t *ui.Theme, m locales.Messages, card 
 			ui.Text(c, message).FontSize(11).TextColor(art.Muted)
 		}
 
-		if design.Docked(width) {
-			p.heroSlides(c, t, width, true)
+		if docked {
+			p.heroSlides(c, t, width, true, 0)
 		}
 	})
+	return bottom
 }
 
 func (p *Page) heroMeta(c *ui.Context, t *ui.Theme, m locales.Messages, card source.Card) {
@@ -181,18 +245,83 @@ func (p *Page) heroMeta(c *ui.Context, t *ui.Theme, m locales.Messages, card sou
 		}
 		parts = append(parts, tag)
 	}
-	if len(parts) == 0 {
-		return
-	}
 	ui.Row(c).AlignItems(ui.Center).Gap(10).Children(func() {
-		ui.Text(c, strings.Join(parts, " · ")).FontSize(12).TextColor(art.Muted)
-		for i, tag := range card.Tags {
-			if i < len(parts) || i > 4 {
-				continue
-			}
-			ui.Badge(c, tag).FontSize(11).Radius(5).TextColor(art.Ink).Background(art.Veil)
+		if len(parts) > 0 {
+			ui.Text(c, strings.Join(parts, m.ListSeparator())).FontSize(12).TextColor(art.Muted)
+		}
+		p.qualityBadge(c, t, m, card)
+		p.brandBadge(c, t, m, card)
+	})
+}
+
+// qualityBadge states the hero print's resolution as a subtle frosted pill so
+// it never competes with the primary play action.
+func (p *Page) qualityBadge(c *ui.Context, t *ui.Theme, m locales.Messages, card source.Card) {
+	art := design.OnArtwork(t)
+	label := m.QualityHd()
+	if hasQuality(card, "4K") {
+		label = m.Quality4k()
+	}
+	ui.Row(c).AlignItems(ui.Center).Gap(4).Radius(6).Padding(3, 8).
+		Background(art.Veil).Border(1, art.Border).Children(func() {
+		head, tail := splitBadge(label)
+		ui.Text(c, head).FontSize(11).Bold().TextColor(art.Ink)
+		if tail != "" {
+			ui.Text(c, tail).FontSize(10.5).TextColor(art.Muted)
 		}
 	})
+}
+
+// brandBadge tags a title with its brand pill, and only when the source itself
+// states the brand: a print's remarks or tags carry the mark, so a title that
+// says nothing gets no chip. An unconditional badge would put a brand on every
+// slide, which is a claim about the print that no source made.
+func (p *Page) brandBadge(c *ui.Context, t *ui.Theme, m locales.Messages, card source.Card) {
+	if !hasBrand(card) {
+		return
+	}
+	bg, mark, fg := design.BrandBadge()
+	ui.Row(c).AlignItems(ui.Center).Gap(6).Radius(6).Padding(4, 9).Background(bg).Children(func() {
+		ui.Box(c).Size(11, 11).Radius(3).Background(mark)
+		ui.Text(c, m.DolbyVision()).FontSize(11).TextColor(fg)
+	})
+}
+
+// hasQuality reports whether a card advertises want in its remarks or tags,
+// which is how a source flags a print's resolution.
+func hasQuality(card source.Card, want string) bool {
+	if strings.Contains(strings.ToUpper(card.Remarks), want) {
+		return true
+	}
+	for _, tag := range card.Tags {
+		if strings.Contains(strings.ToUpper(tag), want) {
+			return true
+		}
+	}
+	return false
+}
+
+// hasBrand reports whether the source states the title's print is Dolby Vision.
+// The mark is the brand's, so it is only shown on the source's own word: in the
+// remarks, or among one of the tags.
+func hasBrand(card source.Card) bool {
+	for _, candidate := range append([]string{card.Remarks}, card.Tags...) {
+		lower := strings.ToLower(candidate)
+		if strings.Contains(lower, "dolby vision") || strings.Contains(lower, "dolby-vision") {
+			return true
+		}
+	}
+	return false
+}
+
+// splitBadge separates a quality label into its headline figure and the words
+// after it, so "4K Ultra HD" reads as a bold "4K" beside a quieter "Ultra HD".
+func splitBadge(label string) (head, tail string) {
+	label = strings.TrimSpace(label)
+	if i := strings.IndexAny(label, " \u3000"); i >= 0 {
+		return label[:i], strings.TrimSpace(label[i:])
+	}
+	return label, ""
 }
 
 func (p *Page) heroActions(c *ui.Context, t *ui.Theme, m locales.Messages, card source.Card) {
@@ -240,7 +369,11 @@ func (p *Page) heroActions(c *ui.Context, t *ui.Theme, m locales.Messages, card 
 			follow.TextColor(t.Accent)
 		}
 		follow.Children(func() {
-			ui.Icon(c, icons.Parse("bookmark-linear")).Size(17, 17)
+			name := "bookmark-linear"
+			if following {
+				name = "bookmark-bold"
+			}
+			ui.Icon(c, icons.Parse(name)).Size(17, 17)
 		})
 		if follow.Clicked() {
 			p.toggleFollow(card)
@@ -248,56 +381,47 @@ func (p *Page) heroActions(c *ui.Context, t *ui.Theme, m locales.Messages, card 
 	})
 }
 
-func (p *Page) heroSlides(c *ui.Context, t *ui.Theme, width float32, inline bool) {
+// heroSlides is the minimal pill indicator in the banner's bottom-right corner
+// (or inline under the actions on a docked window), Apple TV style.
+func (p *Page) heroSlides(c *ui.Context, t *ui.Theme, width float32, inline bool, bottom float32) {
 	art := design.OnArtwork(t)
-	if len(p.featured) < 2 {
+	featured, hero := p.banner()
+	if len(featured) < 2 {
 		return
 	}
-	w, h := float32(slideWidth), float32(slideHeight)
-	row := ui.Row(c).AlignItems(ui.End).Gap(8)
+	_, right := margins(width)
+	row := ui.Row(c).AlignItems(ui.Center).Gap(6)
 	if inline {
-		w, h = 46, 28
-		row.FillWidth().Gap(6)
+		row.FillWidth().Padding(4, 0, 0, 0)
 	} else {
-		row.Absolute().Right(design.ContentMargin).Bottom(30)
+		row.Absolute().Right(right).Bottom(bottom)
 	}
 	row.Children(func() {
-		ui.Text(c, fmt.Sprintf("%02d / %02d", p.hero+1, len(p.featured))).FontSize(11).
-			TextColor(art.Muted).MarginEnd(4)
-		for i, slide := range p.featured {
+		for i, slide := range featured {
 			index := i
-			ui.Column(c).Width(w).Gap(5).Children(func() {
-				thumb := ui.ButtonBase(c).Size(w, h).Radius(5).Clip().
-					Background(t.Surface).Label(slide.Title).Tooltip(slide.Title)
-				if index == p.hero {
-					thumb.Border(1.5, art.Ink)
-				}
-				thumb.Children(func() {
-					url := slide.BackdropURL
-					if url == "" {
-						url = slide.PosterURL
-					}
-					if p.deps.Images != nil {
-						if bitmap := p.deps.Images.Bitmap(url); bitmap != nil {
-							ui.Image(c, bitmap).Fill().Fit(ui.Cover)
-						}
-					}
-				})
-				if thumb.Clicked() {
-					p.Show(index)
-				}
-				bar := ui.Box(c).FillWidth().Height(2).Radius(1).Background(art.Track)
-				if index == p.hero {
-					bar.Background(t.Accent)
-				}
-			})
+			active := index == hero
+			w := float32(8)
+			if active {
+				w = 24
+			}
+			pill := ui.ButtonBase(c).Size(w, 6).Radius(3).Label(slide.Title).Tooltip(slide.Title)
+			if active {
+				pill.Background(art.Ink)
+			} else if pill.Hovered() {
+				pill.Background(art.Muted)
+			} else {
+				pill.Background(art.Track)
+			}
+			if pill.Clicked() {
+				p.Show(index)
+			}
 		}
 	})
 }
 
 func (p *Page) sectionView(c *ui.Context, t *ui.Theme, m locales.Messages, snap library.Snapshot, width float32) {
-	inset := design.Inset(width)
-	ui.Column(c).FillWidth().Padding(24, inset, 64+design.BottomClearance(width), inset).
+	left, right := margins(width)
+	ui.Column(c).FillWidth().Padding(design.PageTop, right, 64+design.BottomClearance(width), left).
 		Gap(sectionGap).Children(func() {
 		p.continueSection(c, t, m, snap, width)
 		p.weekSection(c, t, m, snap, width)
@@ -338,7 +462,8 @@ func (p *Page) continueSection(c *ui.Context, t *ui.Theme, m locales.Messages, s
 			p.emptyPanel(c, t, m.EmptyContinue(), m.EmptyContinueHint())
 			return
 		}
-		available := width - 2*design.Inset(width)
+		left, right := margins(width)
+		available := width - left - right
 		columns := 4
 		switch {
 		case available < 2*minCardWidth+cardGap:
@@ -348,7 +473,7 @@ func (p *Page) continueSection(c *ui.Context, t *ui.Theme, m locales.Messages, s
 		case available < 4*minCardWidth+3*cardGap:
 			columns = 3
 		}
-		cardW := clamp((available-float32(columns-1)*cardGap)/float32(columns), minCardWidth, 260)
+		cardW := clamp((available-float32(columns-1)*cardGap)/float32(columns), minCardWidth, 290)
 		ui.Row(c).FillWidth().Gap(cardGap).AlignItems(ui.Start).Children(func() {
 			for i, progress := range snap.Continues {
 				if i >= columns {
@@ -373,11 +498,26 @@ func (p *Page) continueCard(c *ui.Context, t *ui.Theme, m locales.Messages, prog
 						ui.Image(c, bitmap).Fill().Fit(ui.Cover)
 					}
 				}
+				// A still can be almost white, so the track and the play mark
+				// get a foot of their own: the shading is the frame's height,
+				// so it holds on a wide card and a narrow one alike.
+				height := float32(continueScrimMin)
+				if share := w * 9 / 16 * continueScrimShare; share > height {
+					height = share
+				}
+				ui.Box(c).Absolute().Left(0).Right(0).Bottom(0).Height(height).LinearGradient(ui.LinearGradient{
+					Angle: 180,
+					Stops: []ui.GradientStop{
+						{Color: ui.Transparent, At: 0},
+						{Color: art.Foot.Mix(ui.Transparent, 0.35), At: 0.45},
+						{Color: art.Foot, At: 1},
+					},
+				})
 				if progress.Duration > 0 {
-					p.track(c, t, progress, w)
+					p.track(c, t, progress)
 				}
 				ui.Icon(c, icons.Parse("play-bold")).Absolute().Right(10).Bottom(14).Size(12, 12).
-					TextColor(art.Ink)
+					TextColor(art.Ink).Shadow(0, 1, 2, 0, design.PlayMarkShadow())
 			})
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
 				ui.Text(c, progress.Title).FontSize(13).Bold().TextColor(t.Text).MaxLines(1)
@@ -394,8 +534,10 @@ func (p *Page) continueCard(c *ui.Context, t *ui.Theme, m locales.Messages, prog
 	}
 }
 
-// track draws the watched part of an episode along the bottom of its frame.
-func (p *Page) track(c *ui.Context, t *ui.Theme, progress library.Progress, w float32) {
+// track draws the watched part of an episode along the bottom of its frame. The
+// filled part goes first and the unfilled one covers the rest of the line, so
+// the accent is what a viewer sees as progress.
+func (p *Page) track(c *ui.Context, t *ui.Theme, progress library.Progress) {
 	art := design.OnArtwork(t)
 	watched := float32(progress.Position.Seconds() / progress.Duration.Seconds() * 100)
 	ui.Row(c).Absolute().Left(10).Right(10).Bottom(10).Height(3).Radius(2).Children(func() {
@@ -417,6 +559,8 @@ func (p *Page) weekSection(c *ui.Context, t *ui.Theme, m locales.Messages, snap 
 	}
 	day := days[p.selected]
 	updates := updatesOn(snap.Follows, day)
+	scheduled, asked := p.dayUpdates(p.selected)
+	loading := p.dayLoading(p.selected)
 
 	ui.Column(c).FillWidth().Gap(16).Children(func() {
 		p.sectionHeader(c, t, m.ThisWeek(), func() {
@@ -427,7 +571,8 @@ func (p *Page) weekSection(c *ui.Context, t *ui.Theme, m locales.Messages, snap 
 			)).FontSize(12).TextColor(t.TextMuted)
 		})
 
-		available := width - 2*design.Inset(width)
+		left, right := margins(width)
+		available := width - left - right
 		gap, low := float32(8), float32(84)
 		if design.Docked(width) {
 			gap, low = 6, 44
@@ -443,14 +588,26 @@ func (p *Page) weekSection(c *ui.Context, t *ui.Theme, m locales.Messages, snap 
 			ui.Text(c, i18n.FormatDate(c.Locale(), day, i18n.DateOptions{Skeleton: "MMMMd"})).
 				FontSize(12).TextColor(t.TextMuted)
 			ui.Spacer(c)
-			if len(updates) > 0 {
+			if loading {
+				ui.Text(c, m.LibraryLoading()).FontSize(12).TextColor(t.TextMuted)
+			} else if count := len(scheduled); asked && count > 0 {
+				ui.Text(c, m.Updates(count)).FontSize(12).TextColor(t.TextMuted)
+			} else if len(updates) > 0 {
 				ui.Text(c, m.Updates(len(updates))).FontSize(12).TextColor(t.TextMuted)
 			}
 		})
 
 		switch {
-		case len(snap.Follows) == 0:
+		case len(snap.Follows) == 0 && len(scheduled) == 0 && !loading:
 			p.emptyPanel(c, t, m.EmptyWeek(), m.EmptyContinueHint())
+		case len(scheduled) > 0:
+			columns := float32(3)
+			if design.Docked(width) {
+				columns = 2
+			}
+			p.dayPosters(c, t, m, scheduled, available, columns)
+		case loading:
+			p.emptyPanel(c, t, m.LibraryLoading(), m.EmptyContinueHint())
 		case len(updates) > 0:
 			columns := float32(3)
 			if design.Docked(width) {
@@ -458,26 +615,57 @@ func (p *Page) weekSection(c *ui.Context, t *ui.Theme, m locales.Messages, snap 
 			}
 			posterW := clamp((available-(columns-1)*posterGap)/columns, 120, 220)
 			ui.Row(c).FillWidth().Gap(posterGap).AlignItems(ui.Start).Wrap().Children(func() {
-				for _, follow := range updates {
-					p.posterCard(c, t, follow, posterW)
+				for i, follow := range updates {
+					p.posterCard(c, t, m, follow, posterW, i)
 				}
 			})
 		}
 	})
 }
 
+// dayPosters lays out one day's scheduled titles, as narrow as the column count
+// allows: a busy day then shows six posters in the room three wide ones take,
+// and a quiet one stays legible. The column count is the widest the width fits,
+// capped so one day never floods the page.
+func (p *Page) dayPosters(c *ui.Context, t *ui.Theme, m locales.Messages, scheduled []source.Update, available, maxColumns float32) {
+	columns := float32(1)
+	for candidate := maxColumns; candidate > 1; candidate-- {
+		if fit := (available - (candidate-1)*posterGap) / candidate; fit >= dayPosterMinWidth {
+			columns = candidate
+			break
+		}
+	}
+	limit := int(columns) * dayPosterRows
+	if limit > len(scheduled) {
+		limit = len(scheduled)
+	}
+	posterW := clamp((available-(columns-1)*posterGap)/columns, 96, 220)
+	ui.Row(c).FillWidth().Gap(posterGap).AlignItems(ui.Start).Wrap().Children(func() {
+		for i := 0; i < limit; i++ {
+			p.updateCard(c, t, m, scheduled[i], posterW, i)
+		}
+	})
+}
+
+// dayCell is one day of the week strip. The day the viewer picked is the cell's
+// focus: it takes the accent ring and an accent wash. Today is only a quiet
+// marker on top of that, a small accent dot beside its weekday, so the two
+// states never fight for the same cell and picking another day stays visible.
+// A narrow cell drops its count for a dot, so a day with news still says so.
 func (p *Page) dayCell(c *ui.Context, t *ui.Theme, m locales.Messages, day time.Time, index, today int, w float32, snap library.Snapshot) {
 	count := len(updatesOn(snap.Follows, day))
+	if scheduled, ok := p.dayUpdates(index); ok && len(scheduled) > 0 {
+		count = len(scheduled)
+	}
+	selected := index == p.selected
 	cell := ui.ButtonBase(c).Width(w).Radius(14).Padding(10, 12).Label(m.Updates(count))
 	ink := t.TextMuted
 	switch {
-	case index == today:
-		cell.Background(t.Inverse)
-		ink = t.InverseText
-	case index == p.selected:
-		cell.Background(t.Surface)
+	case selected:
+		cell.Background(design.CategoryWash(t)).Border(1.5, t.Accent)
 		ink = t.Text
 	default:
+		cell.Background(t.Surface)
 		if cell.Hovered() {
 			cell.Background(t.SurfaceHover)
 			ink = t.Text
@@ -486,75 +674,117 @@ func (p *Page) dayCell(c *ui.Context, t *ui.Theme, m locales.Messages, day time.
 	cell.Children(func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
 			ui.Column(c).Gap(2).Children(func() {
-				weekday := strings.ToUpper(i18n.FormatDate(c.Locale(), day, i18n.DateOptions{Skeleton: "EEE"}))
-				if index == today {
-					weekday = m.Today()
-				}
-				ui.Text(c, weekday).FontSize(10).TextColor(ink)
+				ui.Row(c).AlignItems(ui.Center).Gap(4).Children(func() {
+					weekday := strings.ToUpper(i18n.FormatDate(c.Locale(), day, i18n.DateOptions{Skeleton: "EEE"}))
+					if index == today {
+						weekday = m.Today()
+					}
+					ui.Text(c, weekday).FontSize(10).TextColor(ink)
+					if index == today {
+						ui.Box(c).Size(4, 4).Radius(2).Background(t.Accent)
+					}
+				})
 				ui.Text(c, fmt.Sprintf("%02d", day.Day())).FontSize(19).Bold().TextColor(ink)
 			})
 			ui.Spacer(c)
-			if count > 0 && w >= 76 {
+			switch {
+			case count == 0:
+			case w >= dayCountWidth:
 				ui.Text(c, fmt.Sprint(count)).FontSize(12).TextColor(ink)
+			default:
+				ui.Box(c).Size(dayDot, dayDot).Radius(dayDot / 2).Background(t.Accent)
 			}
 		})
 	})
 	if cell.Clicked() {
-		p.selected = index
-		p.invalidate()
+		p.selectDay(index)
 	}
 }
 
-func (p *Page) posterCard(c *ui.Context, t *ui.Theme, follow library.Follow, w float32) {
+// updateCard is one title the source schedules for a day: its poster, its title
+// and the status line the source states, e.g. how far the episodes have come.
+func (p *Page) updateCard(c *ui.Context, t *ui.Theme, m locales.Messages, update source.Update, w float32, index int) {
+	bg, fg := design.PosterStatus(true)
+	p.poster.View(c, t, m, poster.Card{
+		Ref:       update.Card.Ref,
+		Title:     update.Title,
+		PosterURL: update.Card.PosterURL,
+		// These cards are the week's fresh updates, so they wear the updating
+		// status pill. The note is the source's own status line, data rather
+		// than interface copy, so it shows as reported.
+		Badges:   []poster.Badge{{Label: m.StatusUpdating(), Background: bg, Ink: fg}},
+		Subtitle: update.Note,
+	}, w, index, poster.Actions{Open: func() { p.detail(update.Card) }})
+}
+
+func (p *Page) posterCard(c *ui.Context, t *ui.Theme, m locales.Messages, follow library.Follow, w float32, index int) {
 	card := source.Card{Ref: follow.Media, Title: follow.Title, PosterURL: follow.PosterURL}
-	button := ui.ButtonBase(c).Width(w).Radius(12).Label(follow.Title).Background(ui.Transparent)
-	button.Children(func() {
-		ui.Column(c).FillWidth().Gap(8).Children(func() {
-			frame := ui.Box(c).FillWidth().Height(w * 1.5).Radius(12).Clip().Background(t.Surface)
-			frame.Children(func() {
-				if p.deps.Images != nil {
-					if bitmap := p.deps.Images.Bitmap(follow.PosterURL); bitmap != nil {
-						ui.Image(c, bitmap).Fill().Fit(ui.Cover)
-					}
-				}
-			})
-			ui.Text(c, follow.Title).FontSize(12).Bold().TextColor(t.Text).MaxLines(1)
-		})
-	})
-	if button.Clicked() {
-		p.detail(card)
+	p.poster.View(c, t, m, poster.Card{
+		Ref:       follow.Media,
+		Title:     follow.Title,
+		PosterURL: follow.PosterURL,
+		// The update date under the title, the one fact the library keeps
+		// about a follow besides its artwork.
+		Subtitle: p.followMeta(c, follow),
+	}, w, index, poster.Actions{Open: func() { p.detail(card) }})
+}
+
+// followMeta writes the day a followed series last updated, the one fact the
+// library keeps about each follow beyond its title and artwork.
+func (p *Page) followMeta(c *ui.Context, follow library.Follow) string {
+	if follow.UpdatedAt.IsZero() {
+		return ""
 	}
+	return i18n.FormatDate(c.Locale(), follow.UpdatedAt, i18n.DateOptions{Skeleton: "MMMd"})
 }
 
 func (p *Page) emptyPanel(c *ui.Context, t *ui.Theme, title, hint string) {
-	ui.Column(c).FillWidth().Radius(14).Background(t.Surface).Padding(18, 20).Gap(4).Children(func() {
+	ui.Column(c).FillWidth().Radius(14).Background(t.Surface).Border(1, t.Border).
+		Padding(18, 20).Gap(4).Children(func() {
 		ui.Text(c, title).FontSize(13).Bold().TextColor(t.Text)
 		ui.Text(c, hint).FontSize(12).TextColor(t.TextMuted)
 	})
 }
 
-func (p *Page) errorView(c *ui.Context, t *ui.Theme, m locales.Messages) {
-	ui.Column(c).FillWidth().Padding(80, design.NarrowGutter).Gap(12).Children(func() {
+// errorView is the page's failure: the text stays clear of the floating
+// navigation, and the failure itself is passed in rather than read from the
+// page, so one frame draws one answer.
+func (p *Page) errorView(c *ui.Context, t *ui.Theme, m locales.Messages, err error) {
+	// The inset keeps the text clear of the floating navigation, and the
+	// retry button is sized to its label rather than the page: a failure to
+	// load is a short message, and a full-width button reads as the point of
+	// the page.
+	width, _ := c.Size()
+	ui.Column(c).FillWidth().Padding(design.PageTopInset(c.TitleBar().Bottom), design.Inset(width)).
+		Gap(12).Children(func() {
 		ui.Text(c, m.HomeError()).FontSize(18).Bold().TextColor(t.Text)
-		if p.err != nil {
-			ui.Text(c, p.err.Error()).FontSize(12).TextColor(t.TextMuted).MaxLines(3)
+		if err != nil {
+			ui.Text(c, err.Error()).FontSize(12).TextColor(t.TextMuted).MaxLines(3)
 		}
-		retry := ui.ButtonBase(c).Height(34).Radius(10).Padding(16, 0).Label(m.Retry()).
-			Background(t.Inverse).TextColor(t.InverseText)
-		if retry.Hovered() {
-			retry.Background(t.Inverse.Mix(t.InverseText, 0.08))
+		// A signed source fails this way for one fixable reason: the machine
+		// has no value for the variable the rule names. Saying so here saves
+		// a reader from reading a signature error that looks like a bug.
+		if kind, ok := source.KindOf(err); ok && (kind == source.ErrUnauthorized || kind == source.ErrMissingCredential) {
+			ui.Text(c, m.AccessKeyNeeded()).FontSize(12).TextColor(t.TextMuted)
 		}
-		retry.Children(func() {
-			ui.Text(c, m.Retry()).FontSize(12).Bold().TextColor(t.InverseText)
+		ui.Row(c).Children(func() {
+			retry := ui.ButtonBase(c).Height(34).Radius(10).PaddingX(16).Label(m.Retry()).
+				Background(t.Inverse).TextColor(t.InverseText)
+			if retry.Hovered() {
+				retry.Background(t.Inverse.Mix(t.InverseText, 0.08))
+			}
+			retry.Children(func() {
+				ui.Text(c, m.Retry()).FontSize(12).Bold().TextColor(t.InverseText)
+			})
+			if retry.Clicked() {
+				p.Retry()
+			}
 		})
-		if retry.Clicked() {
-			p.Retry()
-		}
 	})
 }
 
 func (p *Page) noticeText(m locales.Messages) (string, bool) {
-	switch p.notice {
+	switch p.currentNotice() {
 	case noticePlayer:
 		return m.PlayerSoon(), true
 	case noticeDetail:
@@ -580,8 +810,6 @@ func (p *Page) timeLeft(m locales.Messages, d time.Duration) string {
 	}
 	return m.TimeLeft(strings.Join(parts, " "))
 }
-
-func cardWidth(heroHeight float32) float32 { return heroHeight * 1.1 }
 
 func clamp(value, low, high float32) float32 {
 	if value < low {

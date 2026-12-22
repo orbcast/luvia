@@ -12,7 +12,8 @@ import (
 )
 
 func TestSelectorFormsAndResolution(t *testing.T) {
-	valid := []string{"id", "res.sections[*]", "res.list[0].title", "res.paging.total"}
+	valid := []string{"id", "res.sections[*]", "res.list[0].title", "res.paging.total",
+		"res.days[*].groups.preview[*]", "res.days[weekday].preview[*]", "res.days[by:weekday].preview[*]"}
 	for _, text := range valid {
 		selector, err := rule.ParseSelector(text)
 		if err != nil {
@@ -22,7 +23,7 @@ func TestSelectorFormsAndResolution(t *testing.T) {
 			t.Fatalf("round trip %q -> %q", text, selector.String())
 		}
 	}
-	for _, text := range []string{"", "res[*].cards", "[*]", "res.", "res..id", "res[abc]"} {
+	for _, text := range []string{"", "[*]", "res.", "res..id", "res[1abc]", "res[by:]"} {
 		if _, err := rule.ParseSelector(text); err == nil {
 			t.Fatalf("ParseSelector(%q) must fail", text)
 		}
@@ -281,11 +282,20 @@ func TestLoaderLoadsCheckedInRules(t *testing.T) {
 		t.Fatalf("checked-in rules must load cleanly: %v", diagnostics)
 	}
 	sources := set.Sources()
-	if len(sources) != 1 || sources[0].ID() != "kanju" {
-		t.Fatalf("sources = %v", sources)
+	// Every checked-in rule must load, so the assertion names all of them
+	// instead of only counting: a rule that silently stops loading shows up as
+	// a shorter list here.
+	want := []string{"hongguo", "kanju"}
+	if len(sources) != len(want) {
+		t.Fatalf("want %d sources, got %d: %v", len(want), len(sources), sources)
 	}
-	if sources[0].Name() == "" {
-		t.Fatal("source name is empty")
+	for index, id := range want {
+		if sources[index].ID() != id {
+			t.Fatalf("source %d = %q, want %q", index, sources[index].ID(), id)
+		}
+		if sources[index].Name() == "" {
+			t.Fatalf("source %q has no name", id)
+		}
 	}
 	if set.Dir() != rulesDir {
 		t.Fatalf("dir = %q", set.Dir())
@@ -320,5 +330,92 @@ func writeRule(t *testing.T, dir, name, content string) {
 	}
 	if err := os.WriteFile(filepath.Join(path, loader.RuleFile), []byte(content), 0o644); err != nil {
 		t.Fatalf("write rule %s: %v", name, err)
+	}
+}
+
+// TestLoaderListsAccessKeys covers the variables the settings page offers a
+// field for: every ${env:NAME} a rule sends, wherever it writes one, sorted
+// and without duplicates.
+func TestLoaderListsAccessKeys(t *testing.T) {
+	dir := t.TempDir()
+	writeRule(t, dir, "signed", `{
+		"schemaVersion": 1, "id": "signed", "name": "Signed", "baseURL": "https://signed.test",
+		"http": {"headers": [{"name": "x-extra", "value": "${env:FROM_HTTP}"}]},
+		"sign": {
+			"secret": "${env:KANJU_SECRET}",
+			"message": "{method}\n{path}\n{timestamp}\n{nonce}",
+			"headers": [{"name": "x-signature", "value": "{signature}"}]
+		},
+		"home": {
+			"steps": [{
+				"op": "request", "as": "res", "path": "/v1/home",
+				"query": [{"key": "k", "value": "static"}]
+			}],
+			"output": {"from": "res.sections[*]", "fields": {"id": "id", "title": "title"},
+				"cards": {"from": "cards[*]", "fields": {"id": "id", "title": "title"}}}
+		},
+		"resolve": {
+			"steps": [{"op": "request", "as": "res", "path": "/v1/playback/{payload}"}],
+			"lines": {
+				"from": "res.lines[*]", "fields": {"id": "id", "url": "url"},
+				"exchange": {"ticket": "res.ticket", "url": "res.url", "urlKind": {"literal": "mp4"},
+					"request": {"method": "POST", "path": "/v1/exchange"}}
+			}
+		}
+	}`)
+	writeRule(t, dir, "plain", minimalRule("plain", "Plain"))
+	set, err := loader.Load(dir, engine.Options{})
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	want := []string{"FROM_HTTP", "KANJU_SECRET"}
+	got := set.SecretNames()
+	if len(got) != len(want) {
+		t.Fatalf("names = %v, want %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("names = %v, want %v", got, want)
+		}
+	}
+}
+
+// TestVariablesCannotHideInTemplates pins why SecretNames only reads plain
+// string fields: a template field rejects ${env:X} at load time, so the
+// settings page cannot miss a variable written in one.
+func TestVariablesCannotHideInTemplates(t *testing.T) {
+	dir := t.TempDir()
+	writeRule(t, dir, "hidden", `{
+		"schemaVersion": 1, "id": "hidden", "name": "Hidden", "baseURL": "https://hidden.test",
+		"home": {
+			"steps": [{"op": "request", "as": "res", "path": "/v1/home",
+				"headers": [{"name": "x-token", "value": "${env:FROM_HEADER}"}]}],
+			"output": {"from": "res.sections[*]", "fields": {"id": "id", "title": "title"},
+				"cards": {"from": "cards[*]", "fields": {"id": "id", "title": "title"}}}
+		}
+	}`)
+	set, err := loader.Load(dir, engine.Options{})
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	if len(set.Sources()) != 0 || len(set.Diagnostics()) != 1 {
+		t.Fatalf("sources = %v, diagnostics = %v", set.Sources(), set.Diagnostics())
+	}
+	if names := set.SecretNames(); len(names) != 0 {
+		t.Fatalf("names = %v, want none", names)
+	}
+}
+
+// TestLoaderReportsNoAccessKeysWithoutPlaceholders keeps a rule that writes
+// its own constants from growing an empty section in the settings page.
+func TestLoaderReportsNoAccessKeysWithoutPlaceholders(t *testing.T) {
+	dir := t.TempDir()
+	writeRule(t, dir, "plain", minimalRule("plain", "Plain"))
+	set, err := loader.Load(dir, engine.Options{})
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	if names := set.SecretNames(); len(names) != 0 {
+		t.Fatalf("names = %v, want none", names)
 	}
 }

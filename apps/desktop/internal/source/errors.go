@@ -18,6 +18,11 @@ const (
 	ErrCanceled ErrorKind = "canceled"
 	// ErrUnauthorized means the upstream rejected the request credentials.
 	ErrUnauthorized ErrorKind = "unauthorized"
+	// ErrMissingCredential means the rule names a secret the machine has no
+	// value for, so no request was sent. It is told apart from
+	// ErrUnauthorized because the remedy is local: the reader fills the key
+	// in, rather than the upstream changing its mind.
+	ErrMissingCredential ErrorKind = "missing_credential"
 	// ErrNotFound means the requested media, episode or line does not exist.
 	ErrNotFound ErrorKind = "not_found"
 	// ErrRateLimited means the upstream asked the caller to slow down.

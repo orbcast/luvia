@@ -102,20 +102,54 @@ type Page struct {
 	HasMore bool
 }
 
+// Day asks for the titles a source reports as updating on one weekday of the
+// week in progress. Weekday is Monday-based, 1 through 7; a zero value means
+// "every day", which the engine reports as ErrInvalidRule because no rule can
+// answer it.
+type Day struct {
+	Weekday int
+	Kind    Kind
+}
+
+// Update is one title a source schedules for a day, with the status line that
+// explains why it is there ("updated to episode 26" and the like).
+type Update struct {
+	Card
+	Note string
+}
+
+// CastMember is one person the detail page credits, with the role the
+// upstream gave them: a character an actor plays, a job a crew member did. The
+// role is empty when the source only names people, and Roster says which list
+// of the record the member came from so a page can tell an actor from a
+// director it happens to list in both places.
+type CastMember struct {
+	Name  string
+	Role  string
+	Image string
+}
+
 // Detail is the full record for one media item.
 type Detail struct {
 	Ref
-	Title        string
-	Kind         Kind
-	Year         int
-	Area         string
-	Tags         []string
-	Overview     string
-	PosterURL    string
-	BackdropURL  string
-	Remarks      string
-	Actors       []string
-	Directors    []string
+	Title       string
+	Kind        Kind
+	Year        int
+	Area        string
+	Tags        []string
+	Overview    string
+	PosterURL   string
+	BackdropURL string
+	Remarks     string
+	Actors      []string
+	Directors   []string
+	// Cast is the roster the source published with the roles it named:
+	// "钱小卉 / 饰 苏小满" reads as one card, which a bare list of names
+	// cannot. It is empty on a source that only lists actors and directors,
+	// and the two lists above stay the answer there.
+	Cast []CastMember
+	// Crew is the roster behind the camera, with the job each member did.
+	Crew         []CastMember
 	EpisodeCount int
 }
 
@@ -123,11 +157,12 @@ type Detail struct {
 // whatever the upstream needs later, for example a playback token, and the
 // caller must treat it as opaque.
 type Episode struct {
-	Media   Ref
-	ID      string
-	Number  int
-	Title   string
-	Payload string
+	Media    Ref
+	ID       string
+	Number   int
+	Title    string
+	Duration time.Duration
+	Payload  string
 }
 
 // Line is one playback route offered for an episode.
@@ -141,10 +176,15 @@ type Line struct {
 // Playback is a resolved media address plus the lines the source reported, so
 // the caller can offer switching without resolving again from scratch.
 type Playback struct {
-	URL       string
-	URLKind   string
-	Line      Line
-	Lines     []Line
+	URL     string
+	URLKind string
+	Line    Line
+	Lines   []Line
+	// Headers are the request headers the address has to be fetched with: a
+	// signed CDN rejects a request that arrives without the Referer, Origin or
+	// User-Agent its own page would have sent. The source decides them, and the
+	// player and the cache only pass them on.
+	Headers   map[string]string
 	ExpiresIn time.Duration
 }
 
@@ -160,6 +200,10 @@ type Source interface {
 	Home(ctx context.Context) (Home, error)
 	// List returns one page of browse or search results.
 	List(ctx context.Context, query ListQuery) (Page, error)
+	// Updates returns the titles a source reports as updating on day. A
+	// source without an updates block returns ErrUnsupported, and a caller
+	// then shows nothing rather than making a calendar up.
+	Updates(ctx context.Context, day Day) ([]Update, error)
 	// Detail returns the full record for ref.
 	Detail(ctx context.Context, ref Ref) (Detail, error)
 	// Episodes returns every episode of ref, already flattened.
@@ -172,3 +216,42 @@ type Source interface {
 
 // Describe is a small helper for diagnostics.
 func Describe(s Source) string { return fmt.Sprintf("%s (%s)", s.Name(), s.ID()) }
+
+// Danmaku is one comment pinned to a moment of an episode.
+type Danmaku struct {
+	// At is the position in the episode the comment was sent at.
+	At time.Duration
+	// Text is what the viewer wrote, already trimmed for display.
+	Text string
+	// Author is the nickname the comment was sent under, when the source
+	// reports one.
+	Author string
+	// Color is the text color the comment asked for, as 0xRRGGBB, or zero
+	// when the source leaves it to the reader.
+	Color uint32
+}
+
+// Commenter is a Source that also reports the comments an episode carries, so
+// the player can lay them over the picture. A source without the capability
+// keeps the danmaku switch off and says so.
+type Commenter interface {
+	// Comments returns the comments of episode, oldest first, at most limit
+	// of them. An empty list is not an error: an episode may have none.
+	Comments(ctx context.Context, episode Episode, limit int) ([]Danmaku, error)
+}
+
+// Manifest is a Source that publishes its own dated comments for an episode,
+// shipped as the windows the upstream cut the episode into.
+//
+// This is the capability a rule declares with its manifest and segments blocks.
+// It differs from Commenter in intent rather than shape: comments a rule reads
+// from a review list are a fallback, while comments an upstream publishes on
+// its own timeline are the title's real layer and are preferred over anything
+// matched from outside. A source that has neither keeps the switch off; a
+// source that has only Commenter falls back to it.
+type Manifest interface {
+	// Manifest returns the dated comments of episode, oldest first, at most
+	// limit of them. An episode the upstream published none for returns an
+	// empty list, not an error.
+	Manifest(ctx context.Context, episode Episode, limit int) ([]Danmaku, error)
+}

@@ -9,10 +9,10 @@ import (
 
 	"luvia/apps/desktop/internal/appshell"
 	"luvia/apps/desktop/internal/design"
+	"luvia/apps/desktop/internal/following"
 	"luvia/apps/desktop/internal/home"
 	"luvia/apps/desktop/internal/library"
 	"luvia/apps/desktop/internal/source"
-	"luvia/apps/desktop/locales"
 )
 
 // homeSource answers Home with a small document and nothing else.
@@ -38,6 +38,9 @@ func (h *homeSource) Episodes(context.Context, source.Ref) ([]source.Episode, er
 }
 func (h *homeSource) Resolve(context.Context, source.Episode, string) (source.Playback, error) {
 	return source.Playback{}, &source.Error{Kind: source.ErrUnsupported, Source: "fake", Op: "resolve"}
+}
+func (h *homeSource) Updates(context.Context, source.Day) ([]source.Update, error) {
+	return nil, &source.Error{Kind: source.ErrUnsupported, Source: "fake", Op: "updates"}
 }
 
 func discoverSource() *homeSource {
@@ -85,9 +88,10 @@ func waitFor(t *testing.T, finished <-chan struct{}) {
 
 func TestDiscoverRendersHeroAndLibraryState(t *testing.T) {
 	page, store, _, finished := newDiscoverPage(t)
+	page.Start()
+	waitFor(t, finished)
 	tt := ui.NewTester(func(c *ui.Context) { page.View(c) }, 1100, 720)
 	tt.SetLocale("en")
-	waitFor(t, finished)
 	tt.Frame()
 
 	for _, text := range []string{"Dune", "Continue Watching", "This Week", "Nothing watched yet"} {
@@ -109,9 +113,10 @@ func TestDiscoverRendersHeroAndLibraryState(t *testing.T) {
 
 func TestDiscoverShowsDetailsHint(t *testing.T) {
 	page, _, _, finished := newDiscoverPage(t)
+	page.Start()
+	waitFor(t, finished)
 	tt := ui.NewTester(func(c *ui.Context) { page.View(c) }, 1100, 720)
 	tt.SetLocale("en")
-	waitFor(t, finished)
 	tt.Frame()
 	if err := tt.Click("Details"); err != nil {
 		t.Fatalf("details button: %v", err)
@@ -121,28 +126,33 @@ func TestDiscoverShowsDetailsHint(t *testing.T) {
 	}
 }
 
-func TestShellShowsDiscoverAndPlaceholder(t *testing.T) {
+// TestShellShowsDiscoverAndFollowing mirrors the window wiring: the shell's
+// content follows the selected destination, so Discover hands over to the
+// Following page and comes back.
+func TestShellShowsDiscoverAndFollowing(t *testing.T) {
 	shell := appshell.New()
-	page, _, _, finished := newDiscoverPage(t)
+	page, store, _, finished := newDiscoverPage(t)
+	follows := following.New(following.Deps{Library: store})
 	shell.SetContent(func(c *ui.Context) ui.Element {
-		if shell.Selected() != appshell.Discover {
-			return placeholderLike(c, shell.Selected())
+		if shell.Selected() == appshell.Following {
+			return follows.View(c)
 		}
 		return page.View(c)
 	})
+	page.Start()
+	waitFor(t, finished)
 	tt := ui.NewTester(shell.View, 1100, 720)
 	tt.SetLocale("en")
-	waitFor(t, finished)
 	tt.Frame()
 	if !tt.HasText("Dune") {
 		t.Fatalf("discover content missing in %v", tt.Texts())
 	}
-	if err := tt.Click(appshell.Library.Label(english)); err != nil {
+	if err := tt.Click(appshell.Following.Label(english)); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if !tt.HasText(english.PageComing()) {
-		t.Fatalf("placeholder missing in %v", tt.Texts())
+	if !tt.HasText(english.FollowingEmpty()) {
+		t.Fatalf("following page missing in %v", tt.Texts())
 	}
 	if err := tt.Click(appshell.Discover.Label(english)); err != nil {
 		t.Fatal(err)
@@ -153,24 +163,12 @@ func TestShellShowsDiscoverAndPlaceholder(t *testing.T) {
 	}
 }
 
-// placeholderLike mirrors the window's placeholder page without pulling the
-// main package into a test binary.
-func placeholderLike(c *ui.Context, page appshell.Page) ui.Element {
-	t := c.Theme()
-	m := locales.In(c.Locale())
-	column := ui.Column(c).Fill().Background(t.Background)
-	column.Children(func() {
-		ui.Text(c, page.Label(m)).FontSize(20)
-		ui.Text(c, m.PageComing()).FontSize(13)
-	})
-	return column
-}
-
 func TestHeroActionsShareOneHeight(t *testing.T) {
 	page, _, _, finished := newDiscoverPage(t)
+	page.Start()
+	waitFor(t, finished)
 	tt := ui.NewTester(func(c *ui.Context) { page.View(c) }, 1100, 720)
 	tt.SetLocale("en")
-	waitFor(t, finished)
 
 	// Find returns the labeled button itself, which is the box the design is
 	// about: both actions sit on one line and take one height.
@@ -195,9 +193,10 @@ func TestHeroActionsShareOneHeight(t *testing.T) {
 
 func TestDiscoverFitsANarrowWindow(t *testing.T) {
 	page, _, _, finished := newDiscoverPage(t)
+	page.Start()
+	waitFor(t, finished)
 	tt := ui.NewTester(func(c *ui.Context) { page.View(c) }, 460, 760)
 	tt.SetLocale("en")
-	waitFor(t, finished)
 
 	inset := float32(design.NarrowGutter)
 	play, ok := tt.Find("Continue Playing")
@@ -213,5 +212,28 @@ func TestDiscoverFitsANarrowWindow(t *testing.T) {
 	}
 	if title.X < inset-1 || title.X+title.W > float32(460)-inset+1 {
 		t.Fatalf("hero title overflows the narrow page: %+v", title)
+	}
+}
+
+// TestErrorPageClearsTheNavigation keeps the failure text readable on a wide
+// window: the floating navigation sits in the first 56 DIPs, so the page
+// starts at the page inset rather than the narrow gutter it used to.
+func TestErrorPageClearsTheNavigation(t *testing.T) {
+	page := home.New(home.Deps{
+		Source: failingSource{},
+		Run:    func(fn func()) { fn() },
+		Now:    func() time.Time { return time.Date(2026, 11, 15, 20, 0, 0, 0, time.Local) },
+	})
+	tt := ui.NewTester(func(c *ui.Context) { page.View(c) }, 1400, 900)
+	tt.Frame()
+	rect, ok := tt.Find("This source could not load")
+	if !ok {
+		t.Fatalf("error title not drawn: %v", tt.Texts())
+	}
+	if rect.X < design.ContentInset {
+		t.Fatalf("title starts at %v, inside the navigation at %v", rect.X, design.ContentInset)
+	}
+	if w, ok := tt.Find("Retry"); ok && w.W > 200 {
+		t.Fatalf("retry button is %v wide, want its label", w.W)
 	}
 }
