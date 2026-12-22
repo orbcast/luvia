@@ -199,8 +199,13 @@ type Page struct {
 	// setting, and cleared when the page has written it out, so a dragged
 	// slider writes the file once it settles instead of at every step.
 	danmakuDirty bool
-	comments     []source.Danmaku
-	commentGen   uint64
+	// prefsDirty tracks changes to volume, mute, or danmaku enabled state.
+	prefsDirty bool
+	// danmakuToast tracks brief feedback when danmaku is toggled.
+	danmakuToastAt time.Time
+	danmakuToastOn bool
+	comments       []source.Danmaku
+	commentGen     uint64
 	// layer is where the layer over the picture believes the playhead is, which
 	// is between the samples the player gives, so a comment glides on every
 	// frame instead of stepping on each one. It is set aside while the picture
@@ -277,9 +282,10 @@ type Page struct {
 }
 
 var rates = []float64{1, 1.25, 1.5, 2, 0.75, 0.5}
+var orderedRates = []float64{0.5, 0.75, 1, 1.25, 1.5, 2}
 
-// defaultVolume is the level a new player keeps in reserve: playback starts
-// muted, and unmuting restores this level.
+// defaultVolume is the level a new player starts with: playback opens unmuted
+// at this level unless the viewer muted or changed it previously.
 const defaultVolume = 0.7
 
 // New prepares the player. Call Open with a title and episode to start it.
@@ -290,17 +296,35 @@ func New(deps Deps) *Page {
 	if deps.OpenVideo == nil {
 		deps.OpenVideo = video.OpenURL
 	}
-	// The comment layer opens off: a viewer who has not asked for comments
-	// gets the picture alone, and the danmaku button is one press away.
-	p := &Page{deps: deps, index: -1, muted: true, volume: defaultVolume, restore: defaultVolume, rate: 1, playing: true, now: time.Now}
-	// The layer opens on the viewer's own settings when the file holds one,
-	// and on the defaults otherwise, so a player nobody has set up yet draws
-	// comments instead of nothing.
-	p.danmakuSettings, _ = LoadDanmakuSettings(deps.SettingsPath)
-	// The way each title was last read is kept beside those settings, in the
-	// same file, so a viewer who chose a list keeps it on the next open.
-	if _, panels, ok := loadPlayerFile(deps.SettingsPath); ok {
-		p.panelChoice = panels
+	vol, muted, danmakuOn := defaultPlayerPrefs()
+	settings, panels, prefs, ok := loadPlayerState(deps.SettingsPath)
+	if ok {
+		if prefs.Volume != nil {
+			vol = clampF(*prefs.Volume, 0, 1)
+		}
+		if prefs.Muted != nil {
+			muted = *prefs.Muted
+		}
+		if prefs.DanmakuEnabled != nil {
+			danmakuOn = *prefs.DanmakuEnabled
+		}
+	}
+	restore := vol
+	if restore <= 0 {
+		restore = defaultVolume
+	}
+	p := &Page{
+		deps:            deps,
+		index:           -1,
+		muted:           muted,
+		volume:          vol,
+		restore:         restore,
+		rate:            1,
+		playing:         true,
+		danmaku:         danmakuOn,
+		danmakuSettings: settings,
+		panelChoice:     panels,
+		now:             time.Now,
 	}
 	p.watch = watchlog.Open(deps.WatchPath)
 	if deps.Images != nil {
@@ -309,16 +333,31 @@ func New(deps Deps) *Page {
 	return p
 }
 
+// SetSource updates the source the player resolves episodes and lines from.
+func (p *Page) SetSource(src source.Source) {
+	if src != nil {
+		p.deps.Source = src
+	}
+}
+
 // Open resets the player to the chosen episode and resolves it.
 func (p *Page) Open(detail source.Detail, list []source.Episode, index int) {
+	p.OpenWithLine(detail, list, index, "")
+}
+
+// OpenWithLine resets the player to the chosen episode and preferred playback line.
+func (p *Page) OpenWithLine(detail source.Detail, list []source.Episode, index int, lineID string) {
 	p.cancelOpen()
 	p.releasePlayer()
 	p.detail, p.episodes, p.index = detail, list, index
-	p.lineID, p.playback = "", source.Playback{}
+	p.lineID, p.appliedLine, p.playback = lineID, "", source.Playback{}
 	p.passed, p.lastFailure = nil, nil
 	p.loading, p.err, p.notice, p.started = false, nil, noticeNone, false
-	p.playing, p.muted, p.showSubtitle, p.danmaku, p.panelHidden, p.cinema = true, true, false, false, true, false
+	// Keep the viewer's volume, mute, and danmaku preferences across episodes
+	// and titles instead of resetting them on every open.
+	p.playing, p.showSubtitle, p.panelHidden, p.cinema = true, false, true, false
 	p.expanded, p.scrub, p.scrubbing = false, 0, false
+	p.danmakuOpen = false
 	p.items = episodes.Parse(p.episodes)
 	p.reading = episodes.Read(p.items)
 	p.panelSearch, p.panelKind, p.panelSegment, p.scrollTo, p.open = "", 0, 0, 0, nil
@@ -872,6 +911,29 @@ func (p *Page) CycleRate() {
 	p.invalidate()
 }
 
+// StepRate moves playback speed down (delta < 0) or up (delta > 0) along orderedRates.
+func (p *Page) StepRate(delta int) {
+	idx := 2 // 1x default
+	for i, r := range orderedRates {
+		if r == p.rate {
+			idx = i
+			break
+		}
+	}
+	idx += delta
+	if idx < 0 {
+		idx = 0
+	}
+	if idx >= len(orderedRates) {
+		idx = len(orderedRates) - 1
+	}
+	p.rate = orderedRates[idx]
+	if p.player != nil {
+		p.player.SetRate(p.rate)
+	}
+	p.invalidate()
+}
+
 // ToggleMute mutes or unmutes the video. Unmuting a slider left at zero brings
 // the level back to the last audible one, so the speaker always restores sound.
 func (p *Page) ToggleMute() {
@@ -894,6 +956,7 @@ func (p *Page) ToggleMute() {
 		p.player.SetVolume(p.volume)
 		p.player.SetMuted(p.muted)
 	}
+	p.prefsDirty = true
 	p.invalidate()
 }
 
@@ -912,6 +975,7 @@ func (p *Page) SetVolume(v float64) {
 		p.player.SetVolume(p.volume)
 		p.player.SetMuted(p.muted)
 	}
+	p.prefsDirty = true
 	p.invalidate()
 }
 
@@ -928,13 +992,34 @@ func (p *Page) Volume() float64 { return p.volume }
 // Episode is the position of the episode on screen in the source's own list.
 func (p *Page) Episode() int { return p.index }
 
-// ToggleDanmaku shows or hides the comment layer over the picture. The settings
-// box is the viewer's own business and stays where it was: turning the comments
-// off is not a request to close it, and turning them back on is not a request to
-// open it.
+// ToggleDanmaku shows or hides the comment layer over the picture, saves the
+// preference, and displays a brief confirmation toast.
 func (p *Page) ToggleDanmaku() {
 	p.danmaku = !p.danmaku
+	p.danmakuToastOn = p.danmaku
+	p.danmakuToastAt = p.clockNow()
+	p.prefsDirty = true
 	p.invalidate()
+}
+
+// Rate reports the current playback rate multiplier.
+func (p *Page) Rate() float64 { return p.rate }
+
+// Playing reports whether playback is active.
+func (p *Page) Playing() bool { return p.playing }
+
+// SelectedLine returns the currently active or requested playback line ID.
+func (p *Page) SelectedLine() string { return p.lineID }
+
+// Title returns the currently loaded title metadata.
+func (p *Page) Title() source.Detail { return p.detail }
+
+// EpisodeLabel returns the formatted label for the active episode.
+func (p *Page) CurrentEpisodeTitle() string {
+	if ep, ok := p.current(); ok {
+		return ep.Title
+	}
+	return ""
 }
 
 // DanmakuOn reports whether the layer is drawing comments over the picture.
@@ -999,14 +1084,16 @@ func (p *Page) editDanmakuSettings(change func(*Settings)) {
 // so one frame of dragging is one write at most and a settled drag is one write
 // in all.
 func (p *Page) flushSettings() {
-	if !p.danmakuDirty && !p.panelDirty {
+	if !p.danmakuDirty && !p.panelDirty && !p.prefsDirty {
 		return
 	}
-	p.danmakuDirty, p.panelDirty = false, false
+	p.danmakuDirty, p.panelDirty, p.prefsDirty = false, false, false
 	if p.deps.SettingsPath == "" {
 		return
 	}
-	if err := savePlayerFile(p.deps.SettingsPath, p.danmakuSettings, p.panelChoice); err != nil {
+	vol, muted, dm := p.volume, p.muted, p.danmaku
+	prefs := playerPrefs{Volume: &vol, Muted: &muted, DanmakuEnabled: &dm}
+	if err := savePlayerState(p.deps.SettingsPath, p.danmakuSettings, p.panelChoice, prefs); err != nil {
 		log.Printf("player_settings_save_failed: %v", err)
 	}
 }

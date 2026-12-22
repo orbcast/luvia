@@ -86,10 +86,10 @@ func TestPlayerControlsWithVideo(t *testing.T) {
 	}
 	tt.Frame()
 
-	// A player opens silent, with the level track already beside the speaker
-	// as the system's player keeps it, not a slider that folds out on a press.
-	if page.Audible() {
-		t.Fatal("a fresh player must start muted")
+	// A fresh player opens unmuted at the default volume, with the level track
+	// beside the speaker.
+	if !page.Audible() {
+		t.Fatal("a fresh player must start unmuted")
 	}
 	if _, ok := tt.Find("Volume"); !ok {
 		t.Fatalf("the level track is missing among %v", tt.Texts())
@@ -98,15 +98,22 @@ func TestPlayerControlsWithVideo(t *testing.T) {
 		t.Fatalf("click speaker: %v", err)
 	}
 	tt.Frame()
-	if !page.Audible() {
-		t.Fatal("the speaker did not unmute the video")
+	if page.Audible() {
+		t.Fatal("the speaker did not mute the video")
 	}
 	if err := tt.Click("Mute"); err != nil {
 		t.Fatalf("click speaker again: %v", err)
 	}
 	tt.Frame()
+	if !page.Audible() {
+		t.Fatalf("the second press must unmute the video: %v", tt.Texts())
+	}
+	if err := tt.Click("Mute"); err != nil {
+		t.Fatalf("click speaker a third time: %v", err)
+	}
+	tt.Frame()
 	if page.Audible() {
-		t.Fatalf("the second press must silence the video: %v", tt.Texts())
+		t.Fatalf("the third press must silence the video: %v", tt.Texts())
 	}
 
 	// The track is the level: pressing it at a place sets the level there, and
