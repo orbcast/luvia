@@ -94,19 +94,6 @@ jobs:
           go-version-file: apps/desktop/go.mod
           cache-dependency-path: apps/desktop/go.sum
 
-      # 差分包要把已发布的旧版本下载下来做对比。GitHub 的 release 下载在
-      # Actions 里匿名会被 403 限流，而 mygo build 只从环境里取 GH_TOKEN，
-      # 没有别的开关能传；所以这里用跨平台的方式把它读进 GITHUB_ENV。
-      - name: Expose the token for delta downloads
-        shell: bash
-        env:
-          TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set -euo pipefail
-          if [ -n "$GITHUB_ENV" ]; then
-            printf 'GH_TOKEN=%s\n' "$TOKEN" >> "$GITHUB_ENV"
-          fi
-
       - name: Build
         shell: bash
         working-directory: apps/desktop
@@ -131,36 +118,29 @@ jobs:
           MYGO_LDFLAGS: -X luvia/apps/desktop/internal/preferences.releaseSeedSalt=${{ vars.LUVIA_SEED_SALT }}
         run: |
           set -euo pipefail
-          out="$(mktemp -d)"
+          # 在 mygo build 前把 access.seed 放进 resources/，让 mygo 自动把它收进
+          # 资源根目录（macOS 为 Contents/Resources，Linux/Windows 为可执行文件同级），
+          # 这样 .mygo-files、macOS 签名和自动更新用的 .tar.gz 都会一致包含种子。
           # 打包和应用必须用同一份盐。MYGO_LDFLAGS 只有 mygo build 认，
           # go run 不认，所以这里显式再传一次 -ldflags；漏了它，种子会用
           # 开发盐封，包发出去谁也打不开。
+          trap 'rm -f resources/access.seed' EXIT
           salt_flag="-X luvia/apps/desktop/internal/preferences.releaseSeedSalt=$LUVIA_SEED_SALT"
-          go run -tags prodseed -ldflags "$salt_flag" ./cmd/seedpack -out "$out/access.seed"
+          go run -tags prodseed -ldflags "$salt_flag" ./cmd/seedpack -out resources/access.seed
           go tool mygo build -platform ${{ matrix.platform }}
           dir="build/$(echo '${{ matrix.platform }}' | tr / -)"
-          # 种子要落在资源根上，不是规则目录里。mygo.App.Path(PathResources)
-          # 返回的是产物目录本身（macOS 上是 Contents/Resources），启动时
-          # ApplyAccessKeys 就在那里找 access.seed（并兼容旧版 kanju.seed）；规则目录是它下面的
-          # luvia-rules。放错一层，构建照样绿，运行时却当作没有种子。
           rules="$(find "$dir" -type d -name luvia-rules | head -1)"
           if [ -z "$rules" ]; then
-            echo "发布包里没有 luvia-rules，种子无处可放" >&2
+            echo "发布包里没有 luvia-rules，资源根无法确认" >&2
             exit 1
           fi
           root="$(dirname "$rules")"
-          cp "$out/access.seed" "$root/access.seed"
+          test -f "$root/access.seed" || { echo "发布包资源根缺少 access.seed: $root" >&2; exit 1; }
           ls -l "$root/access.seed" "$rules"
 
-          # On macOS, adding access.seed after mygo build invalidates the ad-hoc
-          # signature sealed during build, causing Gatekeeper to report the app
-          # as damaged. Re-sign AFTER placing access.seed, then verify before
-          # creating zip or dmg archives.
           case "${{ matrix.platform }}" in
             darwin/*)
-              app="$dir/Luvia.app"
-              codesign --force --deep --sign - "$app"
-              codesign --verify --deep --strict --verbose=2 "$app"
+              codesign --verify --deep --strict --verbose=2 "$dir/Luvia.app"
               ;;
           esac
 
@@ -225,7 +205,7 @@ jobs:
           # 存档的发布同样是坏的。清单的 url 是发布地址，文件按 basename 在
           # 清单所在目录里找。
           python3 - "$manifest" "$(dirname "$manifest")" <<'PY'
-          import json, os, sys
+          import json, os, sys, tarfile
 
           manifest, build = sys.argv[1], sys.argv[2]
           data = json.load(open(manifest, encoding="utf-8"))
@@ -240,14 +220,22 @@ jobs:
                      if e.get("url") and not os.path.exists(os.path.join(build, os.path.basename(e["url"])))]
           if missing:
               raise SystemExit(f"清单提到的文件不在 build/ 里: {missing}")
+          archive_path = os.path.join(build, os.path.basename(data["url"]))
+          with tarfile.open(archive_path, "r:gz") as tf:
+              members = tf.getnames()
+          if not any(n == "access.seed" or n.endswith("/access.seed") for n in members):
+              raise SystemExit(f"更新存档里缺少 access.seed: {archive_path}")
           deltas = len(data.get("deltas") or [])
           previous = len(data.get("previous") or [])
           print(f"signed updates for {version}: {len(entries)} file(s), {deltas} delta(s), {previous} previous ref(s)")
           PY
 
-      # 产物目录名形如 build/darwin-arm64、build/windows-amd64，随平台变化，
-      # 所以用 find 找，不猜路径。
+      # macOS 已单独发布 DMG，不再重复上传 zip。非 macOS 平台按 mygo 生成的
+      # .mygo-files 清单只打运行时文件（access.seed 已在 mygo build 前放入
+      # resources/，会随构建写入该清单），避免把同目录下的 .tar.gz、.deb、
+      # .rpm、update-*.json 等更新或打包产物一并塞进安装包。
       - name: Collect archive
+        if: "!startsWith(matrix.platform, 'darwin/')"
         shell: bash
         env:
           PLATFORM: ${{ matrix.platform }}
@@ -264,22 +252,33 @@ jobs:
           echo "打包 $dir → $archive"
           # 不能用 PowerShell 的 Compress-Archive：它把条目名写成反斜杠
           # （windows-amd64\Luvia.exe），多数解压器只认正斜杠，Windows 资源管理器
-          # 会解出一堆文件名里带反斜杠的碎片。改用 Go 的 archive/zip，两边一致。
+          # 会解出一堆文件名里带反斜杠的碎片。改用 Python zipfile，条目统一正斜杠。
           python3 - "$dir" "$archive" <<'PY'
           import os, sys, zipfile
 
           source, archive = sys.argv[1], sys.argv[2]
+          filelist = os.path.join(source, ".mygo-files")
+          if not os.path.isfile(filelist):
+              raise SystemExit(f"缺少运行时文件清单: {filelist}")
+          names = [line.strip() for line in open(filelist, encoding="utf-8") if line.strip()]
+          if ".mygo-files" not in names:
+              names.append(".mygo-files")
           root = os.path.basename(source.rstrip("/\\"))
           with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as out:
-              for base, dirs, files in os.walk(source):
-                  dirs.sort()
-                  files.sort()
-                  rel = os.path.relpath(base, source)
-                  prefix = root if rel == "." else f"{root}/{rel}"
-                  prefix = prefix.replace(os.sep, "/")
-                  for name in files:
-                      path = os.path.join(base, name)
-                      out.write(path, f"{prefix}/{name}")
+              for name in sorted(names):
+                  path = os.path.join(source, name)
+                  if not os.path.exists(path):
+                      raise SystemExit(f"清单提到的文件不存在: {path}")
+                  if os.path.isdir(path):
+                      for base, dirs, files in os.walk(path):
+                          dirs.sort()
+                          files.sort()
+                          rel = os.path.relpath(base, source).replace(os.sep, "/")
+                          for fname in files:
+                              out.write(os.path.join(base, fname), f"{root}/{rel}/{fname}")
+                  else:
+                      rel = name.replace(os.sep, "/")
+                      out.write(path, f"{root}/{rel}")
           print(f"{len(zipfile.ZipFile(archive).namelist())} entries written")
           PY
           python3 - "$archive" <<'PY'
@@ -362,6 +361,7 @@ jobs:
           PY
 
       - uses: actions/upload-artifact@v4
+        if: "!startsWith(matrix.platform, 'darwin/')"
         with:
           name: ${{ matrix.artifact }}
           path: ${{ matrix.artifact }}.zip
