@@ -1644,6 +1644,56 @@ func (msgs Messages) DanmakuLabel() string {
 	return Catalog.Format(msgs.locale, "danmakuLabel", nil)
 }
 
+// DanmakuBadge says "Dan"
+// in the language the app shows.
+func DanmakuBadge() string { return In(i18n.Locale()).DanmakuBadge() }
+
+// DanmakuBadge says "Dan"
+// in the language of msgs.
+func (msgs Messages) DanmakuBadge() string {
+	return Catalog.Format(msgs.locale, "danmakuBadge", nil)
+}
+
+// DanmakuTurnedOn says "Danmaku on"
+// in the language the app shows.
+func DanmakuTurnedOn() string { return In(i18n.Locale()).DanmakuTurnedOn() }
+
+// DanmakuTurnedOn says "Danmaku on"
+// in the language of msgs.
+func (msgs Messages) DanmakuTurnedOn() string {
+	return Catalog.Format(msgs.locale, "danmakuTurnedOn", nil)
+}
+
+// DanmakuTurnedOff says "Danmaku off"
+// in the language the app shows.
+func DanmakuTurnedOff() string { return In(i18n.Locale()).DanmakuTurnedOff() }
+
+// DanmakuTurnedOff says "Danmaku off"
+// in the language of msgs.
+func (msgs Messages) DanmakuTurnedOff() string {
+	return Catalog.Format(msgs.locale, "danmakuTurnedOff", nil)
+}
+
+// DanmakuGroupDisplay says "Display"
+// in the language the app shows.
+func DanmakuGroupDisplay() string { return In(i18n.Locale()).DanmakuGroupDisplay() }
+
+// DanmakuGroupDisplay says "Display"
+// in the language of msgs.
+func (msgs Messages) DanmakuGroupDisplay() string {
+	return Catalog.Format(msgs.locale, "danmakuGroupDisplay", nil)
+}
+
+// DanmakuGroupFilter says "Filter"
+// in the language the app shows.
+func DanmakuGroupFilter() string { return In(i18n.Locale()).DanmakuGroupFilter() }
+
+// DanmakuGroupFilter says "Filter"
+// in the language of msgs.
+func (msgs Messages) DanmakuGroupFilter() string {
+	return Catalog.Format(msgs.locale, "danmakuGroupFilter", nil)
+}
+
 // DanmakuLoading says "Looking for danmaku…"
 // in the language the app shows.
 func DanmakuLoading() string { return In(i18n.Locale()).DanmakuLoading() }

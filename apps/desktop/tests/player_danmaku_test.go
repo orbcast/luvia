@@ -89,10 +89,9 @@ func TestPlayerShowsCommentsAsDanmaku(t *testing.T) {
 	tt.SetLocale("en")
 	tt.Frame()
 
-	// The layer opens off, so the viewer asks for it first; a source's own
-	// comments crossing the picture is what the switch is for.
-	if page.DanmakuOn() {
-		t.Fatal("the comment layer must open off")
+	// The layer opens enabled by default; toggling off hides comments.
+	if !page.DanmakuOn() {
+		t.Fatal("the comment layer must open on by default")
 	}
 	showDanmaku(t, page, tt)
 	if !pumpUntil(t, run, tt, "Opening line") {

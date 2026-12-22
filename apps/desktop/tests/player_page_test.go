@@ -107,30 +107,26 @@ func TestPlayerRendersSwitchesEpisodeAndCloses(t *testing.T) {
 	if !tt.HasText("Show panel") {
 		t.Fatal("the picture should offer to show the panel again")
 	}
-	// The reveal control lives in the same capsule as the speaker and the
-	// danmaku toggle, so the cluster stays one piece when the panel is away.
+	// The reveal control sits in the top-right pill beside the speaker, while
+	// Danmaku and Danmaku settings live side by side in the bottom control bar.
 	boxes = make(map[string]ui.Rect, 4)
 	for _, node := range tt.AccessAll() {
 		if node.Role == ui.RoleButton {
 			boxes[node.Name] = node.Bounds
 		}
 	}
+	mute, okMute := boxes["Mute"]
 	danmaku, okDanmaku := boxes["Danmaku"]
 	settings, okSettings := boxes["Danmaku settings"]
 	reveal, okReveal := boxes["Show panel"]
-	if !okDanmaku || !okSettings || !okReveal {
-		t.Fatalf("the pill lost a button among %v", boxes)
+	if !okMute || !okDanmaku || !okSettings || !okReveal {
+		t.Fatalf("missing control button among %v", boxes)
 	}
-	// The reveal control sits beside the layer's own two buttons, so the gap to
-	// check is the one after the last of them rather than after the switch.
-	if gap := reveal.X - (settings.X + settings.W); gap > 8 {
-		t.Fatalf("the reveal control floats %v away from the pill instead of sitting in it", gap)
+	if reveal.Y != mute.Y || reveal.H != mute.H {
+		t.Fatalf("the reveal control sits at %v, not in the top pill row at %v", reveal, mute)
 	}
-	if reveal.Y != danmaku.Y || reveal.H != danmaku.H {
-		t.Fatalf("the reveal control sits at %v, not in the pill's row at %v", reveal, danmaku)
-	}
-	if settings.X < danmaku.X+danmaku.W {
-		t.Fatalf("the settings control sits at %v, before the switch at %v", settings, danmaku)
+	if settings.Y != danmaku.Y || settings.X < danmaku.X+danmaku.W {
+		t.Fatalf("the settings control sits at %v, expected beside Danmaku at %v", settings, danmaku)
 	}
 
 	// The close button rides on the expanded panel: it comes back with it and

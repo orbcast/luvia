@@ -59,17 +59,27 @@ func TestDanmakuButtonUnfoldsTheSettings(t *testing.T) {
 		t.Fatal("the settings are on screen before they were asked for")
 	}
 
-	// The switch turns the comments on and leaves the settings folded: a viewer
-	// who wants danmaku is not asking for a box over the picture.
+	// The comment layer opens enabled by default, with its settings popover closed.
+	if !page.DanmakuOn() {
+		t.Fatal("the danmaku layer must open enabled by default")
+	}
 	if err := tt.Click("Danmaku"); err != nil {
 		t.Fatalf("danmaku button: %v", err)
 	}
 	tt.Frame()
-	if !page.DanmakuOn() {
-		t.Fatal("the danmaku button did not turn the layer on")
+	if page.DanmakuOn() {
+		t.Fatal("the danmaku button did not turn the layer off")
 	}
 	if page.DanmakuOpen() {
-		t.Fatal("turning the layer on unfolded the settings by itself")
+		t.Fatal("turning the layer off unfolded the settings by itself")
+	}
+
+	if err := tt.Click("Danmaku"); err != nil {
+		t.Fatalf("danmaku button again: %v", err)
+	}
+	tt.Frame()
+	if !page.DanmakuOn() {
+		t.Fatal("the danmaku button did not turn the layer back on")
 	}
 
 	if err := tt.Click("Danmaku settings"); err != nil {
@@ -80,6 +90,7 @@ func TestDanmakuButtonUnfoldsTheSettings(t *testing.T) {
 		t.Fatal("pressing the settings button did not unfold the settings")
 	}
 	for _, want := range []string{
+		"Display", "Filter",
 		"Screen area", "Whole picture", "Top", "Middle", "Bottom",
 		"Opacity", "Text size", "Speed", "Rows",
 		"Hide scrolling", "Hide pinned above", "Hide pinned below", "Bold",
@@ -89,25 +100,7 @@ func TestDanmakuButtonUnfoldsTheSettings(t *testing.T) {
 		}
 	}
 
-	// The settings are the viewer's own business: turning the layer off leaves
-	// them exactly where they were, so the same box is there again when the
-	// layer comes back.
-	if err := tt.Click("Danmaku"); err != nil {
-		t.Fatalf("danmaku button: %v", err)
-	}
-	tt.Frame()
-	if page.DanmakuOn() {
-		t.Fatal("the danmaku button did not turn the layer off")
-	}
-	if !page.DanmakuOpen() {
-		t.Fatal("turning the layer off folded the settings the viewer left open")
-	}
-	if !tt.HasText("Opacity") {
-		t.Fatal("turning the layer off took the settings off screen")
-	}
-
-	// A press on the settings button folds them again while the layer is on,
-	// and the next press on the switch does not bring them back.
+	// Dismissing via the settings button folds the popover again.
 	if err := tt.Click("Danmaku settings"); err != nil {
 		t.Fatalf("danmaku settings button: %v", err)
 	}
@@ -115,18 +108,8 @@ func TestDanmakuButtonUnfoldsTheSettings(t *testing.T) {
 	if page.DanmakuOpen() {
 		t.Fatal("the settings button did not fold the settings")
 	}
-	if err := tt.Click("Danmaku"); err != nil {
-		t.Fatalf("danmaku button: %v", err)
-	}
-	tt.Frame()
-	if !page.DanmakuOn() {
-		t.Fatal("the danmaku button did not turn the layer back on")
-	}
-	if page.DanmakuOpen() {
-		t.Fatal("turning the layer on unfolded the settings by itself")
-	}
 	if tt.HasText("Opacity") {
-		t.Fatal("turning the layer on put the folded settings back on screen")
+		t.Fatal("folding the settings left Opacity on screen")
 	}
 }
 

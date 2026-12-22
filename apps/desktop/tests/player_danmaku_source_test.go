@@ -257,14 +257,15 @@ func TestPlayerSaysWhenTheSourceHasNoComments(t *testing.T) {
 	tt.SetLocale("en")
 	page.RevealPanel()
 	tt.Frame()
-	// A source without comments says nothing until the layer is asked for: the
-	// stage is not a place to list what a source lacks before the viewer wants it.
-	if pumpUntil(t, run, tt, "This source carries no danmaku") {
-		t.Fatalf("the stage named a missing capability nobody asked for: %v", tt.Texts())
-	}
-	showDanmaku(t, page, tt)
+	// Danmaku opens enabled by default, so an unsupported source immediately
+	// explains why no comments appear; toggling danmaku off hides that hint.
 	if !pumpUntil(t, run, tt, "This source carries no danmaku") {
 		t.Fatalf("the stage does not name the missing capability: %v", tt.Texts())
+	}
+	page.ToggleDanmaku()
+	tt.Frame()
+	if tt.HasText("This source carries no danmaku") {
+		t.Fatalf("turning danmaku off left the unsupported hint visible: %v", tt.Texts())
 	}
 }
 

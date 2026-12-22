@@ -117,6 +117,29 @@ func (p *Page) View(c *ui.Context) ui.Element {
 	return root
 }
 
+const danmakuToastDuration = 1500 * time.Millisecond
+
+// stageDanmakuToast briefly confirms a danmaku toggle right above the bottom bar.
+func (p *Page) stageDanmakuToast(c *ui.Context, m locales.Messages) {
+	if p.danmakuToastAt.IsZero() {
+		return
+	}
+	elapsed := p.clockNow().Sub(p.danmakuToastAt)
+	if elapsed < 0 || elapsed >= danmakuToastDuration {
+		return
+	}
+	c.After(danmakuToastDuration - elapsed + time.Millisecond)
+	label := m.DanmakuTurnedOff()
+	if p.danmakuToastOn {
+		label = m.DanmakuTurnedOn()
+	}
+	ui.Row(c).Absolute().Left(0).Right(0).Bottom(bottomBarHeight + 12).Justify(ui.Center).Children(func() {
+		ui.Row(c).Radius(999).Padding(6, 14).Background(design.PlayerWaitingVeil()).Children(func() {
+			ui.Text(c, label).FontSize(12).TextColor(design.PlayerInk())
+		})
+	})
+}
+
 // stage is the picture plus the overlay chrome laid over it. The video is
 // always mounted, whether its first frame has come or not: an engine delivers
 // that frame on its own clock, and taking the element away until Ready would
@@ -200,6 +223,7 @@ func (p *Page) stage(c *ui.Context, t *ui.Theme, m locales.Messages, width, heig
 	// is the episode list now, so this line is the only place a viewer can read
 	// the reason the comments did not come.
 	p.stageDanmakuWhy(c, m)
+	p.stageDanmakuToast(c, m)
 	// The bars' own clock: the pointer's place this frame, then the idle window
 	// it restarts. Hidden bars are not drawn at all, so nothing they would show
 	// can be clicked while the picture is what a viewer is looking at.
@@ -320,9 +344,15 @@ func (p *Page) stageDanmaku(c *ui.Context, width float32) {
 			})
 		})
 	}
-	// The settings stay open while the layer is off: they are the viewer's box,
-	// and turning danmaku off to see the picture is not a reason to take it away.
+	// The settings popover floats above the bottom-right control bar with an
+	// outside click-catcher so clicking anywhere else dismisses it cleanly.
 	if p.danmakuOpen {
+		m := locales.In(c.Locale())
+		dismiss := ui.ButtonBase(c).Key("dm-dismiss").Absolute().Left(0).Right(0).Top(0).Bottom(0).
+			Background(ui.Transparent).Label(m.DanmakuPanelFold())
+		if dismiss.Clicked() {
+			p.SetDanmakuOpen(false)
+		}
 		p.danmakuControls(c, width)
 	}
 }
@@ -339,15 +369,14 @@ func (p *Page) danmakuText(c *ui.Context, text string, fade float32) {
 	}
 }
 
-// danmakuControls is the settings box under the pill: the screen area as four
-// presets, then opacity, size, speed and how many rows, then the kinds of
-// comment that fly. It floats over the picture at the top-right, level with the
-// pill's own right edge, so opening it never moves the button that opened it.
+// danmakuControls is the compact floating settings popover anchored above the
+// bottom-right control bar, grouped into Display and Filter sections.
 func (p *Page) danmakuControls(c *ui.Context, width float32) {
 	m := locales.In(c.Locale())
-	ui.Column(c).Absolute().Right(danmakuBoxMargin).Top(stageTopHeight+danmakuBoxGap).
-		Width(danmakuBoxWidth(width)).Radius(18).Padding(16).Gap(14).Background(design.PlayerPanelGlassFill()).
+	ui.Column(c).Absolute().Right(danmakuBoxMargin).Bottom(bottomBarHeight-8).
+		Width(danmakuBoxWidth(width)).Radius(16).Padding(14).Gap(10).Background(design.PlayerPanelGlassFill()).
 		Border(1, design.PlayerPanelGlassBorder()).Children(func() {
+		ui.Text(c, m.DanmakuGroupDisplay()).FontSize(11).Bold().TextColor(design.PlayerInk())
 		p.danmakuPresets(c, m)
 		p.danmakuSlider(c, "opacity", m.DanmakuOpacity(),
 			float64(p.danmakuSettings.Opacity)*100, 10, 100,
@@ -361,6 +390,8 @@ func (p *Page) danmakuControls(c *ui.Context, width float32) {
 		p.danmakuSlider(c, "lanes", m.DanmakuLanes(),
 			float64(p.danmakuSettings.Lanes), 1, 14,
 			func(v float64) { p.editDanmakuSettings(func(s *Settings) { s.Lanes = int(v + 0.5) }) })
+		ui.Box(c).FillWidth().Height(1).Background(design.PlayerPanelGlassBorder())
+		ui.Text(c, m.DanmakuGroupFilter()).FontSize(11).Bold().TextColor(design.PlayerInk())
 		ui.Row(c).FillWidth().Gap(6).Children(func() {
 			p.danmakuToggle(c, "scroll", m.DanmakuBlockScroll(), p.danmakuSettings.Scroll,
 				func(on bool) { p.editDanmakuSettings(func(s *Settings) { s.Scroll = on }) })
@@ -748,13 +779,6 @@ func (p *Page) playerPill(c *ui.Context, m locales.Messages, top, opacity float3
 		Padding(pillPadding).Material(glass.Glass{}).Opacity(opacity).Children(func() {
 		p.volumeTrack(c, m)
 		p.speaker(c, m)
-		// One press turns the comments on and off, and a second, separate press
-		// folds and unfolds the settings: a viewer who wants a clean picture
-		// turns the layer off without losing the box they were adjusting, and
-		// one who wants it back does not get a box dropped over the picture
-		// again.
-		p.danmakuButton(c, m)
-		p.danmakuSettingsButton(c, m)
 		if p.panelHidden {
 			p.panelReveal(c, m)
 			return
@@ -763,27 +787,32 @@ func (p *Page) playerPill(c *ui.Context, m locales.Messages, top, opacity float3
 	})
 }
 
-// danmakuButton is the layer's switch: a press turns the comments on the
-// picture on and off, and nothing else. The settings are their own button, so
-// turning the comments off keeps the box exactly where the viewer left it.
+// danmakuButton is the clear "弹" / "Dan" toggle on the bottom control bar,
+// showing an active filled pill when on and a muted slashed badge when off.
 func (p *Page) danmakuButton(c *ui.Context, m locales.Messages) {
-	// The button keeps its own name whatever state it is in: the label a reader
-	// hears is the control ("Danmaku"), while the tooltip says what the next
-	// press will do.
-	button := ui.ButtonBase(c).Key("p-danmaku").Size(stageButtonSize, stageButtonSize).Radius(999).
-		Label(m.DanmakuLabel()).Tooltip(m.DanmakuLabel()).Background(ui.Transparent)
+	tip := m.DanmakuTurnedOff()
+	if p.danmaku {
+		tip = m.DanmakuTurnedOn()
+	}
+	button := ui.ButtonBase(c).Key("p-danmaku").Height(stageButtonSize).MinWidth(stageButtonSize).PaddingX(8).Radius(9).
+		Label(m.DanmakuLabel()).Tooltip(tip).Background(ui.Transparent)
 	ink := design.PlayerMuted()
 	switch {
 	case p.danmaku:
-		// On is a filled pill, the same figure the speaker and the panel
-		// toggle take when they are on.
 		button.Background(design.PlayerInk())
 		ink = design.PlayerOnArtworkInk()
 	case button.Hovered():
 		button.Background(design.PlayerHover())
 		ink = design.PlayerInk()
 	}
-	button.Children(func() { ui.Icon(c, icons.Parse("chat-round-linear")).Size(18, 18).TextColor(ink) })
+	button.Children(func() {
+		ui.Text(c, m.DanmakuBadge()).FontSize(12).Bold().TextColor(ink).NoWrap()
+	})
+	if !p.danmaku {
+		button.DrawOver(func(painter *ui.Painter, r ui.Rect) {
+			painter.Line(r.X+8, r.Y+r.H-8, r.X+r.W-8, r.Y+8, 1.6, design.PlayerMuted())
+		})
+	}
 	if button.Clicked() {
 		p.ToggleDanmaku()
 	}
@@ -951,6 +980,8 @@ func (p *Page) stageControls(c *ui.Context, t *ui.Theme, m locales.Messages, sho
 			})
 			ui.Spacer(c)
 			ui.Row(c).AlignItems(ui.Center).Gap(2).Radius(999).Padding(4).Material(glass.Glass{}).Children(func() {
+				p.danmakuButton(c, m)
+				p.danmakuSettingsButton(c, m)
 				p.iconButton(c, "prev", "skip-previous-linear", m.PreviousEpisode(), p.Previous)
 				p.iconButton(c, "next", "skip-next-linear", m.NextEpisode(), p.Next)
 				p.rateButton(c, m)
