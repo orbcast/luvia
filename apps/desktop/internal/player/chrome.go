@@ -77,6 +77,12 @@ func (p *Page) revealChrome(now time.Time) {
 	p.pointerOverChrome = false
 }
 
+// wakeChrome reveals the overlay controls after keyboard input.
+func (p *Page) wakeChrome() {
+	p.revealChrome(p.clockNow())
+	p.invalidate()
+}
+
 // chromeStays reports the states in which the bars never hide: no picture yet,
 // a notice covering the stage, a paused film, and the unfolded settings box.
 // They are read from the player's state rather than from a timer, so a viewer

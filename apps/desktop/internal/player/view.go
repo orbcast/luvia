@@ -87,6 +87,7 @@ func (p *Page) View(c *ui.Context) ui.Element {
 	t := c.Theme()
 	m := locales.In(c.Locale())
 	width, height := c.Size()
+	p.registerShortcuts(c)
 
 	root := ui.Box(c).Fill().Background(design.PlayerStage(t)).Clip()
 	root.Children(func() {
@@ -115,6 +116,45 @@ func (p *Page) View(c *ui.Context) ui.Element {
 	p.noteProgress()
 	p.flushSettings()
 	return root
+}
+
+// registerShortcuts binds common playback shortcuts when keyboard focus is not
+// inside a text input (such as episode search). Every action reveals the chrome
+// briefly so the viewer gets immediate visual feedback.
+func (p *Page) registerShortcuts(c *ui.Context) {
+	c.OnShortcut(0, ui.KeyEscape, func() {
+		if p.danmakuOpen {
+			p.SetDanmakuOpen(false)
+			return
+		}
+		if p.cinema {
+			p.ToggleFullScreen()
+			p.wakeChrome()
+			return
+		}
+		p.Back()
+	})
+	if c.FocusTakesText() {
+		return
+	}
+	bind := func(mods ui.Modifiers, key ui.Key, fn func()) {
+		c.OnShortcut(mods, key, func() {
+			fn()
+			p.wakeChrome()
+		})
+	}
+	bind(0, ui.KeySpace, p.TogglePlay)
+	bind(0, ui.KeyLeft, func() { p.SeekBy(-10 * time.Second) })
+	bind(0, ui.KeyRight, func() { p.SeekBy(10 * time.Second) })
+	bind(0, ui.KeyUp, func() { p.SetVolume(p.volume + 0.05) })
+	bind(0, ui.KeyDown, func() { p.SetVolume(p.volume - 0.05) })
+	bind(0, ui.KeyM, p.ToggleMute)
+	bind(0, ui.KeyF, p.ToggleFullScreen)
+	bind(0, ui.KeyD, p.ToggleDanmaku)
+	bind(0, ui.KeyBracketLeft, func() { p.StepRate(-1) })
+	bind(0, ui.KeyBracketRight, func() { p.StepRate(1) })
+	bind(0, ui.KeyPageUp, p.Previous)
+	bind(0, ui.KeyPageDown, p.Next)
 }
 
 const danmakuToastDuration = 1500 * time.Millisecond
