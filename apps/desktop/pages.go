@@ -80,11 +80,12 @@ func newPageSet(deps pageDeps) *pageSet {
 		OnDetail: openTitle,
 	})
 	set.search = search.New(search.Deps{
-		Source:   deps.profile.source,
-		Library:  deps.profile.library,
-		Images:   deps.profile.images,
-		OnPlay:   openTitle,
-		OnDetail: openTitle,
+		Source:          deps.profile.source,
+		Library:         deps.profile.library,
+		Images:          deps.profile.images,
+		OnPlay:          openTitle,
+		OnDetail:        openTitle,
+		OnBrowseLibrary: func() { deps.shell.Navigate(appshell.Library) },
 	})
 	set.router = screens.New(screens.Deps{
 		Source: deps.profile.source,

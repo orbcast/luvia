@@ -726,3 +726,31 @@ func TestEmptyStateNamesNoUnverifiedKeyword(t *testing.T) {
 		}
 	}
 }
+
+func TestEmptyStateBrowseAndClearActions(t *testing.T) {
+	browsed := 0
+	src := &fakeSource{answers: map[string][]source.Card{}}
+	page, finished := newPage(t, Deps{
+		Source:          src,
+		OnBrowseLibrary: func() { browsed++ },
+	})
+	tt := render(page, 1100, 720, true)
+	tt.Frame()
+	page.Search("missing")
+	wait(t, finished)
+	tt.Frame()
+
+	if err := tt.Click("Browse Library"); err != nil {
+		t.Fatalf("click Browse Library: %v", err)
+	}
+	if browsed != 1 {
+		t.Fatalf("expected OnBrowseLibrary called once, got %d", browsed)
+	}
+	if err := tt.Click("Clear keyword"); err != nil {
+		t.Fatalf("click Clear keyword: %v", err)
+	}
+	tt.Frame()
+	if page.keyword != "" || page.submitted != "" {
+		t.Fatalf("expected cleared keyword, got keyword=%q submitted=%q", page.keyword, page.submitted)
+	}
+}

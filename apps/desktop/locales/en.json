@@ -490,6 +490,14 @@
   "@searchBrowseLibrary": {
     "description": "Line that points to the resource library under an empty search"
   },
+  "searchBrowseLibraryAction": "Browse Library",
+  "@searchBrowseLibraryAction": {
+    "description": "Primary button on empty search state that navigates to the library page"
+  },
+  "searchClearQuery": "Clear keyword",
+  "@searchClearQuery": {
+    "description": "Lightweight button on empty search state that clears the search input"
+  },
   "episodesUpdating": "Up to episode {count}",
   "@episodesUpdating": {
     "description": "Episodes a show that still airs has reached, as its search card says"

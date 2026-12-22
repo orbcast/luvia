@@ -41,8 +41,9 @@ type Deps struct {
 	Images   *media.Loader
 	Run      func(func())
 	Now      func() time.Time
-	OnPlay   func(source.Ref)
-	OnDetail func(source.Ref)
+	OnPlay          func(source.Ref)
+	OnDetail        func(source.Ref)
+	OnBrowseLibrary func()
 }
 
 // Page is the search state. Everything here is touched on the main thread:
@@ -198,6 +199,13 @@ func (p *Page) remember(keyword string) {
 		}
 	}
 	p.history = next
+}
+
+// browseLibrary navigates to the library page when wired.
+func (p *Page) browseLibrary() {
+	if p.deps.OnBrowseLibrary != nil {
+		p.deps.OnBrowseLibrary()
+	}
 }
 
 // detail hands a result to the detail page when one is wired.

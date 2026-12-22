@@ -2354,6 +2354,34 @@ func (msgs Messages) SearchBrowseLibrary() string {
 	return Catalog.Format(msgs.locale, "searchBrowseLibrary", nil)
 }
 
+// SearchBrowseLibraryAction says "Browse Library"
+// in the language the app shows.
+//
+// Primary button on empty search state that navigates to the library page
+func SearchBrowseLibraryAction() string { return In(i18n.Locale()).SearchBrowseLibraryAction() }
+
+// SearchBrowseLibraryAction says "Browse Library"
+// in the language of msgs.
+//
+// Primary button on empty search state that navigates to the library page
+func (msgs Messages) SearchBrowseLibraryAction() string {
+	return Catalog.Format(msgs.locale, "searchBrowseLibraryAction", nil)
+}
+
+// SearchClearQuery says "Clear keyword"
+// in the language the app shows.
+//
+// Lightweight button on empty search state that clears the search input
+func SearchClearQuery() string { return In(i18n.Locale()).SearchClearQuery() }
+
+// SearchClearQuery says "Clear keyword"
+// in the language of msgs.
+//
+// Lightweight button on empty search state that clears the search input
+func (msgs Messages) SearchClearQuery() string {
+	return Catalog.Format(msgs.locale, "searchClearQuery", nil)
+}
+
 // EpisodesUpdating says "Up to episode {count}"
 // in the language the app shows.
 //

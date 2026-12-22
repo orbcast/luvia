@@ -400,20 +400,33 @@ func (p *Page) subtitle(m locales.Messages, card source.Card) string {
 	return status
 }
 
+// stateIcon renders the shared rounded visual anchor used by idle, empty, and
+// error states so all three share one visual language.
+func (p *Page) stateIcon(c *ui.Context, t *ui.Theme, name string) {
+	ui.Box(c).Size(64, 64).Radius(18).Background(t.Surface).Border(1, t.Border).
+		Center().Children(func() {
+		ui.Icon(c, icons.Parse(name)).Size(28, 28).TextColor(t.TextMuted)
+	})
+}
+
 // idle is what the page says before a search: what the box searches, and the
 // keywords it can offer from this session. The very first visit has no titles
 // to show, so the page still has to say something a picture could not.
 func (p *Page) idle(c *ui.Context, t *ui.Theme, m locales.Messages, width float32) {
-	ui.Column(c).FillWidth().MaxWidth(float32(760)).Gap(10).Children(func() {
-		ui.Text(c, m.SearchIdle()).FontSize(20).FontWeight(600).TextColor(t.Text)
-		ui.Text(c, m.SearchIdleHint()).FontSize(13).TextColor(t.TextMuted).
-			LineHeight(1.6)
+	ui.Column(c).FillWidth().Padding(40, 0, 24, 0).AlignItems(ui.Center).Gap(14).Children(func() {
+		p.stateIcon(c, t, "magnifer-linear")
+		ui.Column(c).MaxWidth(float32(520)).AlignItems(ui.Center).Gap(8).Children(func() {
+			ui.Text(c, m.SearchIdle()).FontSize(22).FontWeight(600).TextColor(t.Text).TextAlign(ui.Center)
+			ui.Text(c, m.SearchIdleHint()).FontSize(13.5).TextColor(t.TextMuted).
+				LineHeight(1.6).TextAlign(ui.Center)
+			if len(p.history) == 0 {
+				ui.Text(c, m.SearchIdleExample()).FontSize(12.5).
+					TextColor(t.TextMuted).Padding(4, 0, 0, 0).TextAlign(ui.Center)
+			}
+		})
 		if len(p.history) > 0 {
 			p.recentSection(c, t, m)
-			return
 		}
-		ui.Text(c, m.SearchIdleExample()).FontSize(13).
-			TextColor(t.TextMuted).Padding(6, 0, 0, 0)
 	})
 }
 
@@ -450,28 +463,58 @@ func (p *Page) recentRow(c *ui.Context, t *ui.Theme, keyword string) {
 	}
 }
 
-// empty is what a search that answered nothing says: the keyword, a word on
-// why it may have answered nothing, a hint on how to search again, the retry,
-// and where to go instead.
+// empty is what a search that answered nothing says: a visual anchor, the
+// keyword, a word on why it may have answered nothing, a clear action to browse
+// the library, plus retry and clear-keyword controls.
 func (p *Page) empty(c *ui.Context, t *ui.Theme, m locales.Messages, width float32) {
-	maxWidth := float32(760)
+	maxWidth := float32(560)
 	if design.Docked(width) {
 		maxWidth = width - design.NarrowGutter*2
 	}
-	ui.Column(c).FillWidth().MaxWidth(maxWidth).Gap(12).Children(func() {
-		ui.Text(c, m.SearchNoResults(p.submitted)).FontSize(34).FontWeight(600).
-			LetterSpacing(-0.02).TextColor(t.Text)
-		ui.Text(c, m.SearchNoResultsHint(p.sourceName(m))).FontSize(14).
-			LineHeight(1.6).TextColor(t.TextMuted)
-		// Left on their own, as the page's copy is.
-		ui.Row(c).FillWidth().Wrap().Gap(20).AlignItems(ui.Center).Children(func() {
+	titleSize := float32(28)
+	if design.Docked(width) {
+		titleSize = 22
+	}
+	ui.Column(c).FillWidth().Padding(48, 0, 32, 0).AlignItems(ui.Center).Gap(18).Children(func() {
+		p.stateIcon(c, t, "clapperboard-linear")
+		ui.Column(c).MaxWidth(maxWidth).AlignItems(ui.Center).Gap(8).Children(func() {
+			ui.Text(c, m.SearchNoResults(p.submitted)).FontSize(titleSize).FontWeight(600).
+				LetterSpacing(-0.02).TextColor(t.Text).TextAlign(ui.Center)
+			ui.Text(c, m.SearchNoResultsHint(p.sourceName(m))).FontSize(14).
+				LineHeight(1.6).TextColor(t.TextMuted).TextAlign(ui.Center)
 			p.searchHint(c, t, m)
-			p.retryLink(c, t, m)
 		})
-		ui.Column(c).FillWidth().Padding(30, 0, 0, 0).Children(func() {
-			ui.Box(c).FillWidth().Height(1).Background(t.Border)
-			ui.Text(c, m.SearchBrowseLibrary()).FontSize(12).
-				TextColor(t.TextMuted).Padding(12, 0, 0, 0)
+		ui.Row(c).Wrap().Justify(ui.Center).AlignItems(ui.Center).Gap(10).Children(func() {
+			if p.deps.OnBrowseLibrary != nil {
+				browse := ui.ButtonBase(c).Key("search-browse-library").Height(38).Radius(11).
+					PaddingX(18).Gap(6).Label(m.SearchBrowseLibraryAction()).
+					Background(t.Inverse).TextColor(t.InverseText)
+				if browse.Hovered() {
+					browse.Background(t.Inverse.Mix(t.InverseText, 0.08))
+				}
+				browse.Children(func() {
+					ui.Text(c, m.SearchBrowseLibraryAction()).FontSize(13).FontWeight(600).
+						TextColor(t.InverseText)
+				})
+				if browse.Clicked() {
+					p.browseLibrary()
+				}
+			}
+			p.retryButton(c, t, m, false)
+			clear := ui.ButtonBase(c).Key("search-clear").Height(38).Radius(11).
+				PaddingX(14).Label(m.SearchClearQuery()).Background(ui.Transparent).
+				Transition(wordMotion)
+			clearInk := t.TextMuted
+			if clear.Hovered() {
+				clearInk = t.Text
+				clear.Background(t.SurfaceHover)
+			}
+			clear.Children(func() {
+				ui.Text(c, m.SearchClearQuery()).FontSize(13).TextColor(clearInk)
+			})
+			if clear.Clicked() {
+				p.Search("")
+			}
 		})
 	})
 }
@@ -480,44 +523,50 @@ func (p *Page) empty(c *ui.Context, t *ui.Theme, m locales.Messages, width float
 // answered nothing for this one, and no remembered word is promised to answer
 // either.
 func (p *Page) searchHint(c *ui.Context, t *ui.Theme, m locales.Messages) {
-	ui.Text(c, m.SearchNoResultsHintAgain()).FontSize(13).TextColor(t.TextMuted)
+	ui.Text(c, m.SearchNoResultsHintAgain()).FontSize(13).TextColor(t.TextMuted).TextAlign(ui.Center)
 }
 
-// retryLink is the quiet way back to the source, beside the hint.
-func (p *Page) retryLink(c *ui.Context, t *ui.Theme, m locales.Messages) {
-	ink := t.TextMuted
-	button := ui.ButtonBase(c).Key("search-retry").Shrink(0).Height(26).Radius(4).
-		Padding(10, 0, 0, 0).Gap(6).Label(m.Retry()).Background(ui.Transparent)
-	if button.Hovered() {
-		ink = t.Text
+// retryButton renders the retry action either as the primary inverse button
+// (for errorView) or as a secondary bordered button (for empty).
+func (p *Page) retryButton(c *ui.Context, t *ui.Theme, m locales.Messages, primary bool) {
+	button := ui.ButtonBase(c).Key("search-retry").Shrink(0).Height(38).Radius(11).
+		PaddingX(16).Gap(6).Label(m.Retry())
+	ink := t.Text
+	if primary {
+		button.Background(t.Inverse)
+		ink = t.InverseText
+		if button.Hovered() {
+			button.Background(t.Inverse.Mix(t.InverseText, 0.08))
+		}
+	} else {
+		bg, border := design.ControlSurface(t)
+		button.Background(bg).Border(1, border)
+		if button.Hovered() {
+			button.Background(t.SurfaceHover)
+		}
 	}
 	button.Children(func() {
-		ui.Icon(c, icons.Parse("refresh-linear")).Size(13, 13).TextColor(ink)
-		ui.Text(c, m.Retry()).FontSize(13).TextColor(ink)
+		ui.Icon(c, icons.Parse("refresh-linear")).Size(14, 14).TextColor(ink)
+		text := ui.Text(c, m.Retry()).FontSize(13).TextColor(ink)
+		if primary {
+			text.FontWeight(600)
+		}
 	})
 	if button.Clicked() {
 		p.Retry()
 	}
 }
 
-// errorView says what failed and offers the retry, which keeps its weight so
-// it reads as the page's one action.
+// errorView says what failed and offers the retry, sharing the same visual
+// language as idle and empty.
 func (p *Page) errorView(c *ui.Context, t *ui.Theme, m locales.Messages) {
-	ui.Column(c).FillWidth().Gap(10).Children(func() {
-		ui.Text(c, m.LibraryError()).FontSize(17).FontWeight(600).TextColor(t.Text)
-		ui.Text(c, p.err.Error()).FontSize(12).TextColor(t.TextMuted).MaxLines(3)
-		button := ui.ButtonBase(c).Key("search-retry").Height(34).Radius(10).
-			PaddingX(16).Label(m.Retry()).Background(t.Inverse)
-		if button.Hovered() {
-			button.Background(t.Inverse.Mix(t.InverseText, 0.08))
-		}
-		button.Children(func() {
-			ui.Text(c, m.Retry()).FontSize(12).FontWeight(600).
-				TextColor(t.InverseText)
+	ui.Column(c).FillWidth().Padding(36, 0, 20, 0).AlignItems(ui.Center).Gap(14).Children(func() {
+		p.stateIcon(c, t, "info-circle-linear")
+		ui.Column(c).MaxWidth(float32(520)).AlignItems(ui.Center).Gap(6).Children(func() {
+			ui.Text(c, m.LibraryError()).FontSize(20).FontWeight(600).TextColor(t.Text).TextAlign(ui.Center)
+			ui.Text(c, p.err.Error()).FontSize(12.5).TextColor(t.TextMuted).MaxLines(3).TextAlign(ui.Center)
 		})
-		if button.Clicked() {
-			p.Retry()
-		}
+		p.retryButton(c, t, m, true)
 	})
 }
 

@@ -241,6 +241,14 @@
   "@searchBrowseLibrary": {
     "description": "Line that points to the resource library under an empty search"
   },
+  "searchBrowseLibraryAction": "浏览资源库",
+  "@searchBrowseLibraryAction": {
+    "description": "Primary button on empty search state that navigates to the library page"
+  },
+  "searchClearQuery": "清空关键词",
+  "@searchClearQuery": {
+    "description": "Lightweight button on empty search state that clears the search input"
+  },
   "episodesUpdating": "更新至第 {count} 集",
   "@episodesUpdating": {
     "description": "Episodes a show that still airs has reached, as its search card says"
