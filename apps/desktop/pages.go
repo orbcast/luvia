@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
 	"luvia/apps/desktop/internal/appshell"
@@ -87,8 +88,28 @@ func newPageSet(deps pageDeps) *pageSet {
 		OnDetail:        openTitle,
 		OnBrowseLibrary: func() { deps.shell.Navigate(appshell.Library) },
 	})
+	var playerWin *mygo.Window
+	var closingPlayer bool
+	var allSources []source.Source
+	if deps.profile.rules != nil {
+		allSources = deps.profile.rules.Sources()
+	}
+	closePlayerWin := func() {
+		if playerWin == nil {
+			return
+		}
+		closingPlayer = true
+		win := playerWin
+		playerWin = nil
+		win.Close()
+		closingPlayer = false
+		if w := deps.window.Current(); w != nil {
+			w.Focus()
+		}
+	}
 	set.router = screens.New(screens.Deps{
-		Source: deps.profile.source,
+		Source:  deps.profile.source,
+		Sources: allSources,
 		// The comments a rule carries are usually reviews, which have no
 		// moment to be laid over the picture at. The lookup is what gives the
 		// layer something to draw.
@@ -98,22 +119,51 @@ func newPageSet(deps pageDeps) *pageSet {
 		Cache:     deps.profile.video,
 		Refresh:   deps.window.Refresh,
 		Immersive: deps.shell.SetNavigationHidden,
-		// The player brings its own controls, so the window's stay away
-		// there and return with the navigation pages.
+		// The player runs in its own native window, so full-screen targets that
+		// window and never disturbs the main application window.
 		WindowButtons: deps.shell.SetWindowControlsHidden,
-		// The player's full-screen button takes the window itself in and
-		// out of full screen; the desktop can also do it on its own, so
-		// the router reads the window back before every player frame.
 		SetFullScreen: func(on bool) {
-			if w := deps.window.Current(); w != nil {
-				w.SetFullScreen(on)
+			if playerWin != nil {
+				playerWin.SetFullScreen(on)
 			}
 		},
 		WindowFullScreen: func() bool {
-			if w := deps.window.Current(); w != nil {
-				return w.IsFullScreen()
+			if playerWin != nil {
+				return playerWin.IsFullScreen()
 			}
 			return false
+		},
+		OpenPlayerWindow: func(title string, view func(*ui.Context)) {
+			if playerWin != nil {
+				playerWin.SetTitle(title)
+				playerWin.Show()
+				playerWin.Focus()
+				return
+			}
+			w := mygo.NewWindow(mygo.WindowOptions{
+				Title: title, Width: 1120, Height: 680, MinWidth: 480, MinHeight: 320,
+				StateKey: "player",
+				Content:  ui.View(view),
+			})
+			playerWin = w
+			w.OnClosed(func() {
+				if closingPlayer {
+					return
+				}
+				playerWin = nil
+				set.router.PlayerWindowClosed()
+				if mainWin := deps.window.Current(); mainWin != nil {
+					mainWin.Focus()
+				}
+			})
+			w.Show()
+			w.Focus()
+		},
+		ClosePlayerWindow: closePlayerWin,
+		PlayerWindowTitle: func(title string) {
+			if playerWin != nil {
+				playerWin.SetTitle(title)
+			}
 		},
 		// The player's own preferences sit beside the theme and the source
 		// list, in the user data directory.

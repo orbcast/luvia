@@ -12,6 +12,7 @@ type windowStub struct {
 }
 
 func (w *windowStub) Show()                     { w.shown++ }
+func (w *windowStub) Focus()                    {}
 func (w *windowStub) Invalidate()               { w.invalidated++ }
 func (w *windowStub) OnClosed(fn func()) func() { w.closed = fn; return func() { w.closed = nil } }
 func (w *windowStub) SetFullScreen(on bool)     { w.fullScreen = on }

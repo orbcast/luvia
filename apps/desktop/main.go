@@ -36,6 +36,7 @@ func main() {
 	mygo.Use(native.Plugin)
 	shell := appshell.New()
 	var videoCache *videocache.Cache
+	var activePages *pageSet
 	mygo.App.WhenReady(func() {
 		userData, err := mygo.App.Path(mygo.PathUserData)
 		if err != nil {
@@ -160,6 +161,7 @@ func main() {
 				profile: profile, userData: userData, settings: settingsPage,
 				shell: shell, window: window, intro: introCtrl,
 			})
+			activePages = pages
 			// Artwork arriving for the pages just built redraws the window;
 			// the loader keeps one callback, so the newest set owns it.
 			profile.images.SetChanged(func() { window.Refresh() })
@@ -187,6 +189,9 @@ func main() {
 	})
 	if err := mygo.App.Run(); err != nil {
 		log.Fatal(err)
+	}
+	if activePages != nil {
+		activePages.close()
 	}
 	if videoCache != nil {
 		_ = videoCache.Close()

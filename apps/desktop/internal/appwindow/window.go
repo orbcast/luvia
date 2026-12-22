@@ -5,6 +5,7 @@ package appwindow
 // It is implemented by *mygo.Window; tests use a window without native resources.
 type Window interface {
 	Show()
+	Focus()
 	Invalidate()
 	OnClosed(func()) func()
 	SetFullScreen(bool)
