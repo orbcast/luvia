@@ -107,32 +107,80 @@ func (p *Page) scroll(c *ui.Context, t *ui.Theme, m locales.Messages, width floa
 	})
 }
 
-// hero lays out the Apple TV-style top block over the full-bleed backdrop:
-// title, a single borderless metadata line, concise synopsis, and primary actions.
+// hero lays out the top block over the full-bleed backdrop: a crisp 2:3 cover
+// poster beside the title, metadata line, synopsis, and primary actions (stacked
+// cleanly on narrow docked windows).
 func (p *Page) hero(c *ui.Context, t *ui.Theme, m locales.Messages, width float32) {
-	copyW := width - 2*pageInset(width)
-	if copyW > heroMaxCopyW {
-		copyW = heroMaxCopyW
-	}
-	ui.Column(c).Width(copyW).Gap(14).Children(func() {
-		titleSize := clamp(width*0.036, 28, 46)
-		ui.Text(c, p.detail.Title).FontSize(titleSize).Bold().TextColor(t.Text).MaxLines(2)
-
-		p.metaLine(c, t, m)
-
-		if p.detail.Overview != "" {
-			ui.Column(c).FillWidth().Gap(4).Children(func() {
-				overview := ui.Text(c, p.detail.Overview).FillWidth().FontSize(14).LineHeight(1.65).
-					TextColor(t.TextMuted)
-				if !p.expanded {
-					overview.MaxLines(3)
-				}
-				p.expandToggle(c, t, m)
-			})
+	copyBlock := func(maxW float32) {
+		col := ui.Column(c).Gap(14)
+		if maxW > 0 {
+			col.MaxWidth(maxW).Grow(1).MinWidth(0)
+		} else {
+			col.FillWidth()
 		}
+		col.Children(func() {
+			titleSize := clamp(width*0.036, 26, 44)
+			ui.Text(c, p.detail.Title).FontSize(titleSize).Bold().TextColor(t.Text).MaxLines(2)
 
-		p.actions(c, t, m)
+			p.metaLine(c, t, m)
+
+			if p.detail.Overview != "" {
+				ui.Column(c).FillWidth().Gap(4).Children(func() {
+					overview := ui.Text(c, p.detail.Overview).FillWidth().FontSize(14).LineHeight(1.65).
+						TextColor(t.TextMuted)
+					if !p.expanded {
+						overview.MaxLines(3)
+					}
+					p.expandToggle(c, t, m)
+				})
+			}
+
+			p.actions(c, t, m)
+		})
+	}
+	if design.Docked(width) {
+		ui.Column(c).FillWidth().Gap(18).AlignItems(ui.Start).Children(func() {
+			p.coverPoster(c, t, m, 120)
+			copyBlock(0)
+		})
+		return
+	}
+	posterW := clamp(width*0.18, 170, 210)
+	ui.Row(c).FillWidth().Gap(28).AlignItems(ui.End).Children(func() {
+		p.coverPoster(c, t, m, posterW)
+		copyBlock(heroMaxCopyW)
 	})
+}
+
+// coverPoster renders the title's 2:3 vertical cover poster over the blurred
+// backdrop, clicking it starts playback of the selected episode.
+func (p *Page) coverPoster(c *ui.Context, t *ui.Theme, m locales.Messages, width float32) {
+	height := width * 1.5
+	art := design.OnArtwork(t)
+	card := ui.ButtonBase(c).Key("detail-cover").Width(width).Height(height).
+		Radius(12).Clip().Background(t.Surface).Label(m.PlayNow()).Tooltip(m.PlayNow()).
+		Shrink(0)
+	card.Children(func() {
+		if p.deps.Images != nil && p.detail.PosterURL != "" {
+			if bitmap := p.deps.Images.Bitmap(p.detail.PosterURL); bitmap != nil {
+				ui.Image(c, bitmap).Absolute().Left(0).Right(0).Top(0).Bottom(0).
+					Fit(ui.Cover).Transition(ui.ElementTransition{Duration: 220 * time.Millisecond, Enter: &ui.Motion{Opacity: 0}})
+				return
+			}
+			p.invalidate()
+		}
+		ui.Column(c).Absolute().Left(0).Right(0).Top(0).Bottom(0).
+			Justify(ui.Center).AlignItems(ui.Center).Children(func() {
+			ui.Icon(c, icons.Parse("clapperboard-linear")).Size(34, 34).
+				TextColor(t.TextMuted).Opacity(0.45)
+		})
+	})
+	card.DrawOver(func(painter *ui.Painter, r ui.Rect) {
+		painter.Stroke(r, art.Border, 12, 1)
+	})
+	if card.Clicked() && len(p.episodes) > 0 {
+		p.PlaySelected()
+	}
 }
 
 // metaLine joins the title's key facts into one quiet borderless line.
