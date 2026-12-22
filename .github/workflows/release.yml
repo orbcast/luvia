@@ -24,6 +24,29 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - name: Verify release tag is on main
+        shell: bash
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          TAG="$REF_NAME"
+          if [ -n "${INPUT_TAG:-}" ]; then
+            TAG="$INPUT_TAG"
+          fi
+          git fetch --no-tags origin main:refs/remotes/origin/main
+          if ! git rev-parse --verify "refs/tags/$TAG^{commit}" >/dev/null 2>&1; then
+            echo "::error::Tag $TAG does not exist"
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor "refs/tags/$TAG^{commit}" origin/main; then
+            echo "::error::Tag $TAG is not an ancestor of origin/main; merge to main and tag main before releasing"
+            exit 1
+          fi
+          echo "Verified tag $TAG is on main"
       - uses: actions/setup-go@v6
         with:
           go-version-file: apps/desktop/go.mod
@@ -128,6 +151,18 @@ jobs:
           root="$(dirname "$rules")"
           cp "$out/access.seed" "$root/access.seed"
           ls -l "$root/access.seed" "$rules"
+
+          # On macOS, adding access.seed after mygo build invalidates the ad-hoc
+          # signature sealed during build, causing Gatekeeper to report the app
+          # as damaged. Re-sign AFTER placing access.seed, then verify before
+          # creating zip or dmg archives.
+          case "${{ matrix.platform }}" in
+            darwin/*)
+              app="$dir/Luvia.app"
+              codesign --force --deep --sign - "$app"
+              codesign --verify --deep --strict --verbose=2 "$app"
+              ;;
+          esac
 
       # 同一个构建里，包里的种子必须能打开。少了这一步，盐错配只表现为
       # 「用户装完仍然要密钥」，构建全绿、发出去才炸。检查走仓库里的正式
@@ -258,6 +293,44 @@ jobs:
           PY
           ls -la "$archive"
 
+      - name: Build and verify macOS DMG
+        if: startsWith(matrix.platform, 'darwin/')
+        shell: bash
+        env:
+          PLATFORM: ${{ matrix.platform }}
+          INPUT_TAG: ${{ inputs.tag }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          arch="${PLATFORM##*/}"
+          tag="$REF_NAME"
+          if [ -n "${INPUT_TAG:-}" ]; then
+            tag="$INPUT_TAG"
+          fi
+          version="${tag#v}"
+          if [ -z "$version" ]; then
+            version="$(python3 -c 'import json; print(json.load(open("apps/desktop/mygo.json"))["version"])')"
+          fi
+          dir="apps/desktop/build/darwin-$arch"
+          app="$dir/Luvia.app"
+          if [ ! -d "$app" ]; then
+            echo "Luvia.app not found at $app" >&2
+            exit 1
+          fi
+          codesign --verify --deep --strict --verbose=2 "$app"
+          stage="$(mktemp -d)"
+          mount="$(mktemp -d)"
+          trap 'hdiutil detach "$mount" >/dev/null 2>&1 || true; rm -rf "$stage" "$mount"' EXIT
+          ditto "$app" "$stage/Luvia.app"
+          ln -s /Applications "$stage/Applications"
+          dmg="luvia-$version-$arch.dmg"
+          rm -f "$dmg"
+          hdiutil create -volname "Luvia" -srcfolder "$stage" -ov -format UDZO "$dmg"
+          hdiutil attach -nobrowse -readonly -mountpoint "$mount" "$dmg"
+          codesign --verify --deep --strict --verbose=2 "$mount/Luvia.app"
+          hdiutil detach "$mount"
+          ls -la "$dmg"
+
       # 更新文件跟 zip 一起传：清单和各平台的存档、差分包装成一个小包，
       # 发布时跟安装包一起上传到同一个 release。清单必须最后上传，这里
       # 只是把文件搛到 artifact 里，后上传的顺序在 publish 里保证。
@@ -292,6 +365,14 @@ jobs:
         with:
           name: ${{ matrix.artifact }}
           path: ${{ matrix.artifact }}.zip
+          if-no-files-found: error
+          retention-days: 30
+
+      - uses: actions/upload-artifact@v4
+        if: startsWith(matrix.platform, 'darwin/')
+        with:
+          name: ${{ matrix.artifact }}-dmg
+          path: luvia-*-*.dmg
           if-no-files-found: error
           retention-days: 30
 
@@ -343,10 +424,16 @@ jobs:
             ls -R artifacts >&2
             exit 1
           fi
-          find artifacts -name '*.zip' -exec cp -n {} dist/ \; || true
-          if ls dist/*.zip >/dev/null 2>&1; then
-            (cd dist && sha256sum *.zip > SHA256SUMS.txt && cat SHA256SUMS.txt)
-          fi
+          find artifacts \( -name '*.zip' -o -name '*.dmg' \) -exec cp -n {} dist/ \; || true
+          (
+            cd dist
+            shopt -s nullglob
+            installers=(*.zip *.dmg)
+            if [ ${#installers[@]} -gt 0 ]; then
+              sha256sum "${installers[@]}" > SHA256SUMS.txt
+              cat SHA256SUMS.txt
+            fi
+          )
           echo "--- updates ---"
           ls -la updates
 
@@ -354,9 +441,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           NOTE: ${{ steps.missing.outputs.note }}
+          INPUT_TAG: ${{ inputs.tag }}
+          REF_NAME: ${{ github.ref_name }}
         run: |
           set -euo pipefail
-          export TAG="${GITHUB_REF_NAME}"
+          TAG="$REF_NAME"
+          if [ -n "${INPUT_TAG:-}" ]; then
+            TAG="$INPUT_TAG"
+          fi
+          export TAG
           # 先传更新文件里的清单以外的东西（各平台的存档、差分），最后传
           # 清单：应用读到清单时它指的文件必须已经在了，否则会下载失败。
           # 用数组而不是单词拆分，中文差分文件名带空格时也不会被拆碎。
@@ -364,22 +457,29 @@ jobs:
           while IFS= read -r f; do files+=("$f"); done < <(ls updates/* 2>/dev/null | grep -v 'update-.*\.json$' || true)
           manifests=()
           while IFS= read -r f; do manifests+=("$f"); done < <(ls updates/update-*.json 2>/dev/null || true)
-          zips=()
-          while IFS= read -r f; do zips+=("$f"); done < <(ls dist/*.zip 2>/dev/null || true)
+          shopt -s nullglob
+          installers=(dist/*.zip dist/*.dmg)
           # 已经发过就只补附件：重跑 Release 时不该因为 tag 已用而失败。清单
           # 最后传，它一旦可读，这一版就对已装的应用生效。
           if gh release view "$TAG" >/dev/null 2>&1; then
-            if [ ${#files[@]} -gt 0 ] || [ ${#zips[@]} -gt 0 ]; then
-              gh release upload "$TAG" "${files[@]}" "${zips[@]}" --clobber
+            if [ ${#files[@]} -gt 0 ] || [ ${#installers[@]} -gt 0 ]; then
+              gh release upload "$TAG" "${files[@]}" "${installers[@]}" --clobber
+            fi
+            if [ -f dist/SHA256SUMS.txt ]; then
+              gh release upload "$TAG" dist/SHA256SUMS.txt --clobber
             fi
             gh release upload "$TAG" "${manifests[@]}" --clobber
           else
             # 先建 release 但只挂安装包，随后补更新文件，最后补清单。
+            extra=()
+            if [ -f dist/SHA256SUMS.txt ]; then
+              extra+=(dist/SHA256SUMS.txt)
+            fi
             gh release create "$TAG" \
               --title "$TAG" \
               --generate-notes \
               --notes "$NOTE" \
-              "${zips[@]}" ${zips:+dist/SHA256SUMS.txt}
+              "${installers[@]}" "${extra[@]}"
             if [ ${#files[@]} -gt 0 ]; then
               gh release upload "$TAG" "${files[@]}" --clobber
             fi
