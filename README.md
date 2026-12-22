@@ -123,7 +123,7 @@ make skills   # 更新 .agents/skills
 {
   "name": "Luvia",
   "identifier": "com.example.luvia",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "out": "build",
   "i18n": {
     "dir": "locales",
