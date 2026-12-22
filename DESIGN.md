@@ -88,9 +88,9 @@ Hero 左侧和底部渐变朝 `background.canvas` 收敛：模糊图像自身用
 
 发现页的追剧墙与继续观看、资源库网格与列表、追剧页的海报墙、搜索结果共用同一张 2:3 卡片，实现在 `apps/desktop/internal/poster`。这个包只依赖 `design`、`icons`、`media`、`source` 与 `locales`，不读业务 store、不导航：卡片只知道该怎么长，去哪里由调用方通过 `Actions{Open, Follow}` 决定。四处各自重画卡片曾是四种长相——占位图标有无不一、描边有无不一、收藏盘出现在格子里还是角落、悬停抬升角度不同——统一后一个观看者在任何页面看到的同一条影片都是同一张卡。
 
-卡片自上而下：2:3 画面框（圆角 12、`surface.default` 底、细描边 `artwork.border`）、占位图标（`clapperboard-linear`，仅在没有图时出现）、画质角标（左上，`PosterBadge`）与状态角标（右上，`PosterStatus`）、收藏/追剧圆钮（右上 28 个单位，追剧中为 `accent.default` 底加 `bookmark-bold`）、底部自下向上的暗角（`artwork.foot`，高度取卡片高度的 42% 且不超过 96）、脚注「地区 · 年份」（`artwork.inkDim`，右侧可带一行说明）、悬停或聚焦时浮出的居中播放圆钮（`PosterPlayDisc` / `PosterPlayInk`），以及框下的标题（15 号 600 字重，关键词命中时取强调色）与可选副标题（12 号，`SubtitleAccent` 时配 `fire-linear` 并用强调色）。整卡悬停微抬升 3 个单位、放大 1.012，进入时淡入并上移 10 个单位。
+卡片自上而下：2:3 画面框（圆角 12、`surface.default` 底、细描边 `artwork.border`）、占位图标（`clapperboard-linear`，仅在没有图时出现）、画质角标（左上，`PosterBadge`）与状态角标（右上，`PosterStatus`）、收藏/追剧圆钮（右上 28 个单位，追剧中为 `accent.default` 底加 `bookmark-bold`）、悬停或聚焦时浮出的居中播放圆钮（`PosterPlayDisc` / `PosterPlayInk`，绝对定位叠在画面之上），以及框下的标题（15 号 600 字重，关键词命中时取强调色）与可选副标题（12 号，`SubtitleAccent` 时配 `fire-linear` 并用强调色；未传 `Subtitle` 时回落显示「地区 · 年份」等元数据）。整卡悬停微抬升 3 个单位、放大 1.012，进入时淡入并上移 10 个单位。
 
-底部的暗角是卡片的一部分而不是可选项：亮海报上的白色脚注与进度条会隐形，一张卡在任何画面下都要能读。
+海报底部不再叠加黑色渐变蒙层与脚注文字，让封面画面完整呈现；元数据统一放在卡片下方的副标题行，深浅主题下都由语义前景色保证可读性。`artwork.foot` 仍仅用于发现页与追剧页的横版继续观看卡片。
 
 ## 图标、布局与可读性
 

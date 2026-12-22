@@ -30,11 +30,6 @@ const Ratio = 1.5
 const (
 	// gap is the space between the poster and the lines under it.
 	gap = 9
-	// scrimHeight is how far up the poster's foot shading reaches.
-	scrimHeight = 96
-	// scrimRatio caps the shading at a share of a short poster, so the foot
-	// of a small card stays a foot rather than half the artwork.
-	scrimRatio = 0.42
 	// badgeInset is the corner the quality badge and the follow switch keep,
 	// and badgeStep how far a second badge sits under the first.
 	badgeInset = 10
@@ -156,7 +151,7 @@ func (d Deps) View(c *ui.Context, t *ui.Theme, m locales.Messages, card Card, w 
 	column.Children(func() {
 		d.frame(c, t, m, card, w, motion, actions)
 		d.title(c, t, card, actions)
-		d.subtitle(c, t, card)
+		d.subtitle(c, t, m, card)
 	})
 }
 
@@ -176,14 +171,12 @@ func (d Deps) frame(c *ui.Context, t *ui.Theme, m locales.Messages, card Card, w
 		if lifted {
 			d.playDisc(c)
 		}
-		d.shade(c, art, w)
 		for i, badge := range card.Badges {
 			d.badge(c, badge, i)
 		}
 		if actions.Follow != nil {
 			d.follow(c, t, *actions.Follow)
 		}
-		d.footnote(c, m, art, card)
 	})
 	frame.DrawOver(func(painter *ui.Painter, r ui.Rect) {
 		// The hairline sits on the poster's own edge: the clip keeps the
@@ -220,21 +213,6 @@ func (d Deps) artwork(c *ui.Context, t *ui.Theme, card Card, w float32) {
 		ui.Icon(c, icons.Parse("clapperboard-linear")).Size(30, 30).
 			TextColor(t.TextMuted).Opacity(0.45)
 	})
-}
-
-// shade is the foot shading that keeps the footnote and any line laid over the
-// artwork's bottom readable, over a bright poster as over a dark one.
-func (d Deps) shade(c *ui.Context, art design.Artwork, w float32) {
-	height := float32(scrimHeight)
-	if cap := w * Ratio * scrimRatio; height > cap {
-		height = cap
-	}
-	ui.Box(c).Absolute().Left(0).Right(0).Bottom(0).Height(height).
-		LinearGradient(ui.LinearGradient{
-			// 180 is CSS's angle, 0 pointing up, so it runs from the box's
-			// top, the shading's dark end, down to its foot.
-			From: art.Foot, To: ui.Transparent, Angle: 180,
-		})
 }
 
 // badge draws one chip at the top left, stepped down under the ones before it
@@ -276,27 +254,6 @@ func (d Deps) follow(c *ui.Context, t *ui.Theme, follow Follow) {
 	if button.Clicked() {
 		follow.Toggle()
 	}
-}
-
-// footnote is the area and year along the poster's foot, with the optional note
-// in front of them on the right.
-func (d Deps) footnote(c *ui.Context, m locales.Messages, art design.Artwork, card Card) {
-	facts := footnoteParts(m, card)
-	if len(facts) == 0 && card.Note == "" {
-		return
-	}
-	ui.Row(c).Absolute().Left(badgeInset).Right(badgeInset).Bottom(9).
-		AlignItems(ui.Center).Gap(6).Children(func() {
-		if len(facts) > 0 {
-			ui.Text(c, strings.Join(facts, m.ListSeparator())).FontSize(10).
-				LetterSpacing(0.06).TextColor(art.InkDim).MaxLines(1)
-		}
-		if card.Note == "" {
-			return
-		}
-		ui.Spacer(c)
-		ui.Text(c, card.Note).FontSize(10).TextColor(art.InkDim).MaxLines(1)
-	})
 }
 
 // playDisc is the disc a hovered poster shows, saying the whole poster opens
@@ -347,10 +304,19 @@ func (d Deps) title(c *ui.Context, t *ui.Theme, card Card, actions Actions) {
 	})
 }
 
-// subtitle is the card's second line, or the empty space that keeps the next
-// row aligned with a card that has one.
-func (d Deps) subtitle(c *ui.Context, t *ui.Theme, card Card) {
-	if card.Subtitle == "" {
+// subtitle is the card's second line under the title: explicit Subtitle wins,
+// otherwise area, year and note fall back here so metadata stays readable
+// without obscuring the poster artwork.
+func (d Deps) subtitle(c *ui.Context, t *ui.Theme, m locales.Messages, card Card) {
+	line := card.Subtitle
+	if line == "" {
+		facts := footnoteParts(m, card)
+		if card.Note != "" {
+			facts = append(facts, card.Note)
+		}
+		line = strings.Join(facts, m.ListSeparator())
+	}
+	if line == "" {
 		return
 	}
 	ink := t.TextMuted
@@ -361,7 +327,7 @@ func (d Deps) subtitle(c *ui.Context, t *ui.Theme, card Card) {
 		if card.SubtitleAccent {
 			ui.Icon(c, icons.Parse("fire-linear")).Size(12, 12).TextColor(ink)
 		}
-		ui.Text(c, card.Subtitle).FontSize(12).TextColor(ink).MaxLines(1)
+		ui.Text(c, line).FontSize(12).TextColor(ink).MaxLines(1)
 	})
 }
 
