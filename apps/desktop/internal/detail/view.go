@@ -314,30 +314,120 @@ func (p *Page) mainContent(c *ui.Context, t *ui.Theme, m locales.Messages, conte
 	})
 }
 
-// watchSection is the episodes and the source serving them, with sort and
-// filter controls tailored to series/anime vs variety.
+// watchSection is the episodes, source switcher, and playback line selector,
+// with sort and filter controls tailored to series/anime vs variety.
 func (p *Page) watchSection(c *ui.Context, t *ui.Theme, m locales.Messages, width float32) {
 	s := design.DetailSurfaces(t)
-	ui.Column(c).FillWidth().Gap(16).Children(func() {
+	ui.Column(c).FillWidth().Gap(14).Children(func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Wrap().Gap(12).Children(func() {
 			ui.Text(c, m.EpisodesTitle()).FontSize(20).Bold().TextColor(t.Text)
 			if n := len(p.episodes); n > 0 {
 				ui.Text(c, m.EpisodeCount(n)).FontSize(12).TextColor(t.TextMuted)
 			}
-			ui.Row(c).Radius(8).Padding(4, 10).Background(s.Chip).Border(1, s.ChipBorder).Children(func() {
-				ui.Text(c, sourceName(p.deps.Source)).FontSize(11.5).Bold().TextColor(t.Text)
-			})
+			p.sourceSelector(c, t, m, s)
 			ui.Spacer(c)
 			if len(p.episodes) > 1 {
 				p.sortToggle(c, t, m, s)
 			}
 		})
 
+		p.lineSelector(c, t, m, s)
+
 		if len(p.episodes) == 0 {
 			ui.Text(c, m.EmptyTab()).FontSize(13).TextColor(t.TextMuted)
 			return
 		}
 		p.episodeGrid(c, t, m, width)
+	})
+}
+
+// sourceSelector renders the source chip as an interactive dropdown when more
+// than one source is loaded, or a static badge otherwise.
+func (p *Page) sourceSelector(c *ui.Context, t *ui.Theme, m locales.Messages, s design.Surfaces) {
+	active := p.currentSource()
+	if len(p.deps.Sources) <= 1 {
+		ui.Row(c).Radius(8).Padding(4, 10).Background(s.Chip).Border(1, s.ChipBorder).Children(func() {
+			ui.Text(c, sourceName(active)).FontSize(11.5).Bold().TextColor(t.Text)
+		})
+		return
+	}
+	activeIdx := p.sourceIdx
+	if activeIdx < 0 || activeIdx >= len(p.deps.Sources) {
+		p.syncSourceIdx()
+		activeIdx = p.sourceIdx
+	}
+	labels := make([]string, len(p.deps.Sources))
+	for i, src := range p.deps.Sources {
+		labels[i] = sourceName(src)
+	}
+	sel := ui.SelectBase(c.Key("detail-source"), &p.sourceIdx)
+	sel.Trigger.Height(30).Radius(8).PaddingX(10).AlignItems(ui.Center).Gap(6).
+		Background(s.Chip).Border(1, s.ChipBorder).Label(m.SourcesLabel())
+	sel.Trigger.Children(func() {
+		ui.Text(c, labels[activeIdx]).FontSize(11.5).Bold().TextColor(t.Text).NoWrap()
+		ui.Icon(c, icons.Parse("alt-arrow-down-linear")).Size(12, 12).TextColor(t.TextMuted)
+	})
+	sel.Popup(func(panel ui.Element) {
+		panel.Padding(6).Radius(12).Material(glass.Glass{})
+		for i, label := range labels {
+			item := sel.Item(i).Padding(7, 12).Radius(8).Label(label)
+			if item.Highlighted() {
+				item.Background(design.NavigationTint())
+			}
+			item.Children(func() {
+				ui.Text(c, label).FontSize(12.5).TextColor(t.Text).NoWrap()
+			})
+		}
+	})
+	if p.sourceIdx != activeIdx && p.sourceIdx >= 0 && p.sourceIdx < len(p.deps.Sources) {
+		if target := p.deps.Sources[p.sourceIdx]; target != nil {
+			p.SelectSource(target.ID())
+		}
+	}
+}
+
+// lineSelector shows resolved playback lines as selectable chips, or a quiet
+// loading placeholder while probing asynchronously.
+func (p *Page) lineSelector(c *ui.Context, t *ui.Theme, m locales.Messages, s design.Surfaces) {
+	if !p.linesLoading && len(p.lines) == 0 {
+		return
+	}
+	ui.Row(c).FillWidth().AlignItems(ui.Center).Wrap().Gap(8).Children(func() {
+		ui.Text(c, m.DetailLineLabel()).FontSize(12).TextColor(t.TextMuted).NoWrap()
+		if p.linesLoading {
+			ui.Row(c).AlignItems(ui.Center).Gap(6).Children(func() {
+				ui.Spinner(c).Size(12, 12).TextColor(t.TextMuted)
+				ui.Text(c, m.DetailLinesLoading()).FontSize(11.5).TextColor(t.TextMuted)
+			})
+			return
+		}
+		for _, line := range p.lines {
+			id := line.ID
+			label := line.Label
+			if label == "" {
+				label = id
+			}
+			on := id == p.selectedLine
+			chip := ui.ButtonBase(c).Key("detail-line:" + id).Height(28).Radius(999).
+				PaddingX(11).AlignItems(ui.Center).Gap(5).Label(label).Tooltip(label)
+			ink := t.TextMuted
+			if on {
+				chip.Background(t.Accent)
+				ink = t.AccentText
+			} else {
+				chip.Background(s.Chip).Border(1, s.ChipBorder)
+				if chip.Hovered() {
+					chip.Background(t.SurfaceHover)
+					ink = t.Text
+				}
+			}
+			chip.Children(func() {
+				ui.Text(c, label).FontSize(11.5).TextColor(ink).NoWrap()
+			})
+			if chip.Clicked() {
+				p.SelectLine(id)
+			}
+		}
 	})
 }
 

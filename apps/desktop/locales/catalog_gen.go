@@ -1186,6 +1186,36 @@ func (msgs Messages) DetailError() string {
 	return Catalog.Format(msgs.locale, "detailError", nil)
 }
 
+// DetailLineLabel says "Line"
+// in the language the app shows.
+func DetailLineLabel() string { return In(i18n.Locale()).DetailLineLabel() }
+
+// DetailLineLabel says "Line"
+// in the language of msgs.
+func (msgs Messages) DetailLineLabel() string {
+	return Catalog.Format(msgs.locale, "detailLineLabel", nil)
+}
+
+// DetailLinesLoading says "Loading lines…"
+// in the language the app shows.
+func DetailLinesLoading() string { return In(i18n.Locale()).DetailLinesLoading() }
+
+// DetailLinesLoading says "Loading lines…"
+// in the language of msgs.
+func (msgs Messages) DetailLinesLoading() string {
+	return Catalog.Format(msgs.locale, "detailLinesLoading", nil)
+}
+
+// DetailNoLines says "No playback lines"
+// in the language the app shows.
+func DetailNoLines() string { return In(i18n.Locale()).DetailNoLines() }
+
+// DetailNoLines says "No playback lines"
+// in the language of msgs.
+func (msgs Messages) DetailNoLines() string {
+	return Catalog.Format(msgs.locale, "detailNoLines", nil)
+}
+
 // PlayNow says "Play"
 // in the language the app shows.
 func PlayNow() string { return In(i18n.Locale()).PlayNow() }

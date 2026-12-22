@@ -34,12 +34,15 @@ const (
 // Deps are the collaborators the page reads and calls.
 type Deps struct {
 	Source    source.Source
+	Sources   []source.Source
 	Library   *library.Store
 	Images    *media.Loader
 	WatchPath string
 	Run       func(func())
 	// OnPlay opens the player at the chosen episode index.
 	OnPlay func(source.Detail, []source.Episode, int)
+	// OnPlayLine, when set, opens the player with the chosen source and line ID.
+	OnPlayLine func(source.Source, source.Detail, []source.Episode, int, string)
 	// OnBack leaves the title page for whatever opened it.
 	OnBack func()
 }
@@ -48,9 +51,16 @@ type Deps struct {
 type Page struct {
 	deps Deps
 
-	ref      source.Ref
-	detail   source.Detail
-	episodes []source.Episode
+	ref          source.Ref
+	activeSource source.Source
+	sourceIdx    int
+	detail       source.Detail
+	episodes     []source.Episode
+
+	lines        []source.Line
+	selectedLine string
+	linesLoading bool
+	linesGen     uint64
 
 	loading     bool
 	err         error
@@ -72,18 +82,90 @@ func New(deps Deps) *Page {
 	if deps.Run == nil {
 		deps.Run = mygo.RunOnMain
 	}
-	p := &Page{deps: deps, selected: -1, kindFilter: -1, issueFilter: -1}
+	p := &Page{deps: deps, activeSource: deps.Source, selected: -1, kindFilter: -1, issueFilter: -1}
 	if deps.Images != nil {
 		deps.Images.SetChanged(func() { p.invalidate() })
 	}
 	return p
 }
 
+// currentSource returns the source currently active on this title page.
+func (p *Page) currentSource() source.Source {
+	if p.activeSource != nil {
+		return p.activeSource
+	}
+	return p.deps.Source
+}
+
+// SelectSource switches the active source for this title and reloads details,
+// episodes, and playback lines from it.
+func (p *Page) SelectSource(id string) {
+	var chosen source.Source
+	for _, src := range p.deps.Sources {
+		if src != nil && src.ID() == id {
+			chosen = src
+			break
+		}
+	}
+	if chosen == nil || (p.currentSource() != nil && p.currentSource().ID() == chosen.ID()) {
+		return
+	}
+	p.activeSource = chosen
+	p.syncSourceIdx()
+	p.ref = source.Ref{Source: chosen.ID(), ID: p.ref.ID}
+	p.detail = source.Detail{}
+	p.episodes = nil
+	p.lines = nil
+	p.selectedLine = ""
+	p.linesLoading = false
+	p.linesGen++
+	p.selected = -1
+	p.segment, p.kindFilter, p.issueFilter = 0, -1, -1
+	p.started = false
+	p.Start()
+}
+
+// syncSourceIdx keeps the source dropdown's bound index aligned with activeSource.
+func (p *Page) syncSourceIdx() {
+	active := p.currentSource()
+	p.sourceIdx = 0
+	for i, src := range p.deps.Sources {
+		if active != nil && src != nil && src.ID() == active.ID() {
+			p.sourceIdx = i
+			return
+		}
+	}
+}
+
+// SelectLine picks the preferred playback line to pass when opening the player.
+func (p *Page) SelectLine(id string) {
+	if id == "" || id == p.selectedLine {
+		return
+	}
+	p.selectedLine = id
+	p.invalidate()
+}
+
+// SelectedLine returns the currently selected playback line ID.
+func (p *Page) SelectedLine() string { return p.selectedLine }
+
 // Open resets the page to ref and starts loading it.
 func (p *Page) Open(ref source.Ref) {
 	p.ref = ref
+	p.activeSource = p.deps.Source
+	for _, src := range p.deps.Sources {
+		if src != nil && src.ID() == ref.Source {
+			p.activeSource = src
+			break
+		}
+	}
+	p.syncSourceIdx()
 	p.detail = source.Detail{}
 	p.episodes = nil
+	p.lines = nil
+	p.selectedLine = ""
+	p.linesLoading = false
+	p.linesGen++
 	p.watched = watchlog.Open(p.deps.WatchPath).Seen(ref)
 	p.loading, p.err, p.started = false, nil, false
 	p.tab, p.expanded, p.selected = tabOverview, false, -1
@@ -117,7 +199,8 @@ func (p *Page) Retry() {
 }
 
 func (p *Page) reload() {
-	if p.deps.Source == nil {
+	src := p.currentSource()
+	if src == nil {
 		p.err, p.loading = errNoSource, false
 		p.invalidate()
 		return
@@ -125,7 +208,6 @@ func (p *Page) reload() {
 	p.gen++
 	gen := p.gen
 	ref := p.ref
-	src := p.deps.Source
 	p.loading, p.err = true, nil
 	p.invalidate()
 	go func() {
@@ -138,15 +220,72 @@ func (p *Page) reload() {
 		}
 		p.deps.Run(func() {
 			if gen != p.gen {
-				return // a newer Open took over
+				return // a newer Open or source switch took over
 			}
 			p.loading = false
 			if err != nil {
 				p.err = err
 				p.detail, p.episodes = source.Detail{}, nil
+				p.lines, p.selectedLine, p.linesLoading = nil, "", false
 			} else {
 				p.detail, p.episodes = found, episodes
 				p.selected = p.resumeIndex()
+				p.probeLines()
+			}
+			p.invalidate()
+		})
+	}()
+}
+
+// probeLines resolves the currently selected episode asynchronously to discover
+// available playback lines without blocking the page load.
+func (p *Page) probeLines() {
+	src := p.currentSource()
+	if src == nil || p.selected < 0 || p.selected >= len(p.episodes) {
+		p.lines, p.selectedLine, p.linesLoading = nil, "", false
+		return
+	}
+	ep := p.episodes[p.selected]
+	p.linesGen++
+	gen := p.linesGen
+	p.linesLoading = true
+	p.invalidate()
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), requestTimeout)
+		defer cancel()
+		playback, err := src.Resolve(ctx, ep, "")
+		p.deps.Run(func() {
+			if gen != p.linesGen {
+				return
+			}
+			p.linesLoading = false
+			if err != nil || len(playback.Lines) == 0 {
+				p.lines = nil
+				p.selectedLine = ""
+				p.invalidate()
+				return
+			}
+			p.lines = playback.Lines
+			keep := false
+			for _, line := range p.lines {
+				if line.ID == p.selectedLine {
+					keep = true
+					break
+				}
+			}
+			if !keep {
+				p.selectedLine = playback.Line.ID
+				if p.selectedLine == "" {
+					for _, line := range p.lines {
+						if line.Default {
+							p.selectedLine = line.ID
+							break
+						}
+					}
+				}
+				if p.selectedLine == "" && len(p.lines) > 0 {
+					p.selectedLine = p.lines[0].ID
+				}
 			}
 			p.invalidate()
 		})
@@ -170,12 +309,16 @@ func (p *Page) resumeIndex() int {
 	return 0
 }
 
-// Play asks the player to open episode i.
+// Play asks the player to open episode i with the currently chosen source and line.
 func (p *Page) Play(i int) {
 	if i < 0 || i >= len(p.episodes) {
 		return
 	}
 	p.selected = i
+	if p.deps.OnPlayLine != nil {
+		p.deps.OnPlayLine(p.currentSource(), p.detail, p.episodes, i, p.selectedLine)
+		return
+	}
 	if p.deps.OnPlay != nil {
 		p.deps.OnPlay(p.detail, p.episodes, i)
 	}
