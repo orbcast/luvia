@@ -532,11 +532,8 @@ func TestCatalogLoadsMorePagesAndShowsLoadedCount(t *testing.T) {
 	tt.SetLocale("en")
 	tt.Frame()
 
-	if !tt.HasText(english.LibraryLoadedCount(2)) {
-		t.Fatalf("expected loaded count %q while more pages remain in %v", english.LibraryLoadedCount(2), tt.Texts())
-	}
 	if slices.Contains(tt.Texts(), english.LibraryCount(2)) {
-		t.Fatalf("header showed misleading total %q while hasMore=true in %v", english.LibraryCount(2), tt.Texts())
+		t.Fatalf("header showed misleading total %q in %v", english.LibraryCount(2), tt.Texts())
 	}
 	if err := tt.Click(english.LoadMore()); err != nil {
 		t.Fatalf("click load more: %v", err)
@@ -557,8 +554,8 @@ func TestCatalogLoadsMorePagesAndShowsLoadedCount(t *testing.T) {
 	if !tt.HasText("Third Show") {
 		t.Fatalf("expected page 2 card appended in %v", tt.Texts())
 	}
-	if !tt.HasText(english.LibraryCount(3)) {
-		t.Fatalf("expected final deduplicated count %q in %v", english.LibraryCount(3), tt.Texts())
+	if slices.Contains(tt.Texts(), english.LibraryCount(3)) {
+		t.Fatalf("header showed loaded count %q as total in %v", english.LibraryCount(3), tt.Texts())
 	}
 	if tt.HasText(english.LoadMore()) {
 		t.Fatalf("load more button remained after hasMore became false in %v", tt.Texts())

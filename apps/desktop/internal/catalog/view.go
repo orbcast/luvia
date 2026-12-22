@@ -87,8 +87,8 @@ func (p *Page) View(c *ui.Context) ui.Element {
 	return scroll
 }
 
-// header draws the title and its count. Search lives in the global dock, so the
-// page does not repeat it here.
+// header draws the page title. Pagination progress lives in moreFooter so a
+// loaded page count is never mistaken for the source's total catalog size.
 func (p *Page) header(c *ui.Context, t *ui.Theme, m locales.Messages, width float32) {
 	titleSize := float32(26)
 	if design.Docked(width) {
@@ -96,13 +96,6 @@ func (p *Page) header(c *ui.Context, t *ui.Theme, m locales.Messages, width floa
 	}
 	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(10).Children(func() {
 		ui.Text(c, m.Library()).FontSize(titleSize).Bold().TextColor(t.Text)
-		if !p.loading || len(p.cards) > 0 {
-			countText := m.LibraryCount(len(p.cards))
-			if p.hasMore {
-				countText = m.LibraryLoadedCount(len(p.cards))
-			}
-			ui.Text(c, countText).FontSize(13).TextColor(t.TextMuted)
-		}
 	})
 }
 

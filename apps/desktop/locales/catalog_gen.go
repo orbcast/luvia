@@ -834,20 +834,6 @@ func (msgs Messages) LibraryCount(count int) string {
 	return Catalog.Format(msgs.locale, "libraryCount", map[string]any{"count": count})
 }
 
-// LibraryLoadedCount says "{count, plural, one {# title loaded} other {# titles loaded}}"
-// in the language the app shows.
-//
-// Number of titles loaded so far while more pages remain
-func LibraryLoadedCount(count int) string { return In(i18n.Locale()).LibraryLoadedCount(count) }
-
-// LibraryLoadedCount says "{count, plural, one {# title loaded} other {# titles loaded}}"
-// in the language of msgs.
-//
-// Number of titles loaded so far while more pages remain
-func (msgs Messages) LibraryLoadedCount(count int) string {
-	return Catalog.Format(msgs.locale, "libraryLoadedCount", map[string]any{"count": count})
-}
-
 // LoadMore says "Load more"
 // in the language the app shows.
 //
