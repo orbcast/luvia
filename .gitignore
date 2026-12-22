@@ -4,6 +4,9 @@
 # 当前应用的构建产物（正式资源和图标母版仍需版本管理）
 /apps/*/build/
 /apps/*/.mygo/
+# `go build` 在应用目录里直接落下的可执行文件，属于产物、不是源码
+/apps/*/*.exe
+/apps/*/[Ll]uvia
 mygo_windows_*.syso
 
 # Swift / Xcode 的本地生成物；保留工程、共享 schemes 与 Package.resolved
@@ -35,15 +38,11 @@ coverage-*.out
 # 本地 Agent 状态；正式 .agents/skills/ 和各级 AGENTS.md 必须保留
 /.pi/
 
-# 本机配置与密钥变量；允许提交不含秘密的示例模板
+# 本机配置与密钥变量：本地 .env 一律不入库；只放行不含真实值的示例模板，
+# 供他人照着填自己的 .env。
 .env
 .env.*
 !.env.example
-!.env.template
-!.env.sample
-!.env.*.example
-!.env.*.template
-!.env.*.sample
 *.local.env
 
 # 编辑器个人状态与临时文件
@@ -63,3 +62,10 @@ Desktop.ini
 *.log
 /tmp/
 /.tmp/
+
+# 本地界面还原参考截图（仅本地对照，不入库）
+ui-reference/
+
+# 设计稿（vetd 工作区）只在本地对照，稿源与 node_modules 都不入库
+*.vetd/
+

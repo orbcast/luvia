@@ -1,8 +1,10 @@
 # Luvia
 
+[![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-red.svg)](LICENSE)
+
 Luvia 是一个视频播放器项目，按独立应用和共享能力组织代码，允许各应用选择适合自身需求的语言与框架，例如 Go / MyGo 或 Swift / SwiftUI。共同治理原则见根目录 [AGENTS.md](AGENTS.md)，技术专属约束由各应用维护；正式架构、功能、契约与指南文档统一由 [docs/README.md](docs/README.md) 导航，供 Agent 与人类共同参考。
 
-当前可运行代码是 Go + [MyGo](https://mygo.run) 桌面框架，已实现左侧导航、原生窗口顶栏、系统菜单、主题和语言选择，业务内容留空，尚未实现视频播放。该应用采用 MyGo 自绘的原生 UI，不加载网页、不使用 WebView；目前没有 Swift 工程。应用导航与新增应用约定见 [apps/README.md](apps/README.md)，桌面使用说明见 [apps/desktop/README.md](apps/desktop/README.md)。以下环境、命令和 MyGo 开发说明均针对当前桌面应用。
+当前可运行代码是 Go + [MyGo](https://mygo.run) 桌面框架，已实现左侧导航、原生窗口顶栏、系统菜单、主题和语言选择，以及发现、资源库、详情与播放页面，视频播放走来源规则解析与系统视频组件。该应用采用 MyGo 自绘的原生 UI，不加载网页、不使用 WebView；目前没有 Swift 工程。应用导航与新增应用约定见 [apps/README.md](apps/README.md)，桌面使用说明见 [apps/desktop/README.md](apps/desktop/README.md)。以下环境、命令和 MyGo 开发说明均针对当前桌面应用。
 
 ## 环境要求
 
@@ -44,9 +46,11 @@ docs/                  Agent 与人类共同参考的正式专题文档
   README.md            文档归属、索引、查阅与维护约定
   adr/                 架构决策记录：为什么这样定、代价与重新评估条件
 .agents/skills/         智能体技能（MyGo 维护与原生模块、通用 Iconify 脚本）
+.env.example            本机环境变量模板（复制为 .env 后填源密钥，.env 不入库）
 AGENTS.md               跨应用治理、解耦、设计同步、临时目录与风险分级测试
 DESIGN.md               深浅主题语义 Token、配色与跨应用设计同步规范
 CONTEXT.md              项目背景、已定决策与历史验证限制
+LICENSE                 项目许可协议（MITNC-1.0 / LicenseRef-MITNC-1.0）
 Makefile                当前 MyGo 桌面应用的开发、测试、打包入口
 ```
 
@@ -86,9 +90,13 @@ make skills   # 更新 .agents/skills
 
 等价的直接命令在 `apps/desktop` 下执行：`go tool mygo dev`、`CGO_ENABLED=0 go test ./...`、`go tool mygo build`、`go tool mygo vet .`。
 
+首次开发先 `cp .env.example .env`，按模板填写源规则需要的密钥（当前只有 `KANJU_SECRET`）；`make dev` 会自动加载 `.env`，已 export 的同名变量优先。模板本身不含任何值，仓库规则会拦下填了值的 `.env.example`，真实密钥只留在本地 `.env`。
+
+发布版通过 `seedpack` 将源规则访问密钥封装为随包资源 `resources/access.seed`（并兼容旧版 `kanju.seed`，理由与安全边界见 [ADR 0021](docs/adr/0021-bundled-access-key-seed.md)）；从开始菜单、Finder 或 Dock 启动的进程读不到 `.env` 和 shell 配置，因此应用也在「设置 → 访问密钥」里为规则声明的每个变量提供输入框，值存进用户数据目录的 `secrets.json`（权限 0600），启动与保存时仅按规则声明的变量白名单补进进程环境，已有的同名环境变量与用户填写值优先于内置种子。理由与代价见 [ADR 0019](docs/adr/0019-access-keys-in-the-app.md)。
+
 ## 桌面框架
 
-主窗口提供发现、资源库、追剧、搜索、设置五个导航入口，点击、菜单和 `⌘1`～`⌘5` 同步选中状态，`⌘,` 进入设置；业务区域均留空。显示菜单可切换主题和语言并记住选择，系统菜单和窗口行为复用 MyGo。框架代码按 `internal/` 下的导航、窗口与偏好职责划分，`main.go` 只做组装，详见 [桌面说明](apps/desktop/README.md) 与 [ADR 0007](docs/adr/0007-desktop-shell.md)。
+主窗口提供发现、资源库、追剧、搜索、设置五个导航入口，点击、菜单和 `⌘1`～`⌘5` 同步选中状态，`⌘,` 进入设置；发现、资源库、追剧、搜索、设置、详情与播放七个页面均已实现。显示菜单可切换主题和语言并记住选择，系统菜单和窗口行为复用 MyGo。框架代码按 `internal/` 下的导航、窗口与偏好职责划分，`main.go` 只做组装，详见 [桌面说明](apps/desktop/README.md) 与 [ADR 0007](docs/adr/0007-desktop-shell.md)。
 
 界面文案来自 `apps/desktop/locales/`（英文源语言加简体中文），品牌名 `Luvia` 除外。新增或修改文案时改 catalogs 后跑 `make i18n` 与 `go tool mygo generate`，流程见 [ADR 0005](docs/adr/0005-localized-messages.md)。`apps/desktop/tests/` 在独立目录验证导航、菜单、语言、布局、偏好和窗口重开，测试不启动原生窗口。
 
@@ -96,7 +104,7 @@ make skills   # 更新 .agents/skills
 
 `make check` 是提交前唯一需要记住的入口：MyGo vet、Go vet、测试、gofmt、仓库规则（`scripts/check-rules.py` 的 16 项可判定检查）与 catalogs 校验。仓库规则不只查文档，还查文档代码块里的命令是否真实存在、apps 之间是否互相导入、有没有引入前端工程文件或 WebView 绑定、有没有私钥与本机路径、入口 `main.go` 是否超过 300 行。`.githooks/pre-commit` 调用 `make check`，`.githooks/commit-msg` 校验 `type(scope): 简述` 与 scope 白名单，首次克隆后执行一次 `make hooks` 同时启用两者。CI 分三个作业：Linux 跑仓库规则与 Windows/Linux 交叉 vet，macOS 跑 `make check`、覆盖率门槛（`make cover`，生成代码不计，门槛 80%）、竞态检测（`make race`）、生成物同步（`make check-gen`）与真实打包（`make build`）。检查失败时修代码或修脚本，不用 `--no-verify` 绕过。设计取向与检查边界见 [ADR 0006](docs/adr/0006-verification-gates.md)，决策清单见 [docs/adr/](docs/adr/README.md)。
 
-仓库目前没有配置 remote，CI 定义尚未在远端真正运行过；本地能验证的是 `make check` 与钩子本身。
+仓库已配置 `origin` 远端，但 CI 流水线（特别是 macOS 构建与交叉检查）仍需在远端实际触发验证；本地日常验证以 `make check` 与 Git 钩子为准。
 
 ## 写自己的界面
 
@@ -115,7 +123,7 @@ make skills   # 更新 .agents/skills
 {
   "name": "Luvia",
   "identifier": "com.example.luvia",
-  "version": "0.1.0",
+  "version": "0.6.0",
   "out": "build",
   "i18n": {
     "dir": "locales",
@@ -130,6 +138,7 @@ make skills   # 更新 .agents/skills
 
 - `identifier` 决定应用数据目录与单实例身份，正式使用前改成自己的反向域名；改名会让旧数据目录失效。
 - `i18n.dir` 指向 catalogs 目录，`source` 是源语言；改这两项会改变生成代码与语言回退行为。
+- 源语言是 `en`，但面向中文用户：首次启动不跟随系统英文回退，而由入口显式落到 `zh-Hans` 并记住选择（`apps/desktop/internal/appshell/locale.go` 的 `DefaultLocale`、`internal/preferences/locale.go`）。菜单与设置页的语言项按各自语言书写（`English` / `简体中文`），因此读不懂当前界面也能找回中文。
 - 原生界面应用不需要 `mygo.config.ts`，也不需要 Node 工具链。
 
 ### 图标
@@ -173,6 +182,28 @@ go tool mygo build -platform darwin/arm64 -skip-dmg
 
 产物在 `apps/desktop/build/<平台>/`。macOS 分发需要签名与公证（`mygo.json` 的 `macos.signingIdentity`），Windows 与 Linux 的打包细节见 [MyGo CLI 文档](https://mygo.run/zh/docs/cli)。
 
+### 自动发布
+
+每次发布同时产出签名更新文件（各平台的 `update-<platform>.json` 清单、存档与差分），已装的应用靠它们自动更新；清单最后上传，它一旦可读这一版就对老版本生效。构建步骤需要仓库 secret `MYGO_UPDATER_PRIVATE_KEY`，缺了会直接失败而不是静默发出一个谁都更新不到的版本。理由与代价见 [ADR 0022](docs/adr/0022-signed-auto-updates.md)。
+
+每个版本的发布说明取自根目录 [CHANGELOG.md](CHANGELOG.md) 里与 `mygo.json` 的 `version` 同名的小节，缺这一节构建会失败；发版时先改版本号并补上这一节。
+
+推一个 `v*` tag 就会在 GitHub Actions 上跑 [release.yml](.github/workflows/release.yml)：先过 `make check` 与 `make check-gen` 的门禁，再用各自的原生 runner 把 macOS（arm64 与 amd64 各一台）、Windows 和 Linux 各打一份，连同 `SHA256SUMS.txt` 挂到该 tag 的 Release 上。想重发某个版本时在 Actions 里手动触发 `Release`，填上已存在的 tag 即可。
+
+```bash
+git tag v0.2.0 && git push origin v0.2.0
+```
+
+不用等 tag 也能拿到临时产物：CI 的 `apps/desktop checks` 任务会构建当前平台，但那份产物只留在该次运行的 artifact 里，不会作为下载页发布。别人用你的版本时直接下 Release 里的压缩包，解压即可运行，不需要在自己机器上编译。
+
+macOS 产物未签名时首次打开会被 Gatekeeper 拦下，右键“打开”或在“系统设置 → 隐私与安全性”里放行；要免去这一步就得配好证书与公证。
+
 ## 约束
 
 当前桌面应用只能用 Go 与 `github.com/egoist/mygo/ui` 编写界面，禁止 WebView、Web 前端及通过 `mygo.Bind` 生成 TypeScript 客户端驱动界面，详见 [桌面应用约束](apps/desktop/AGENTS.md)。其他应用遵循自身技术规范；共同目录、解耦、UI 简洁原则与风险分级验证要求见根目录 [AGENTS.md](AGENTS.md)。
+
+## 许可
+
+本项目自有代码、文档与配置采用 [MIT + NO CLAUDE License（MITNC-1.0）](LICENSE)（SPDX 标识：`LicenseRef-MITNC-1.0`），向除 Anthropic, PBC 及其关联方与受其控制的自动化系统外的任何个人或组织授予 MIT 风格的许可。由于限制特定主体，该协议属于 source-available（源码可用）协议，不符合 OSI 开源定义。
+
+第三方依赖与外部素材保留各自原有协议，例如 `assets/ui-icons/solar/` 下的 Solar 图标由 480 Design 创作，仍适用 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)（详见 [assets/ui-icons/solar/README.md](assets/ui-icons/solar/README.md)）。

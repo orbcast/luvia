@@ -21,6 +21,9 @@ type lineOption struct {
 	ticket  string
 	def     bool
 	item    any
+	// index is the position of the line in the upstream's own array, counting
+	// from one, so a playback header can name it.
+	index int
 }
 
 func (s *sourceImpl) Resolve(ctx context.Context, episode source.Episode, lineID string) (source.Playback, error) {
@@ -69,7 +72,7 @@ func (s *sourceImpl) Resolve(ctx context.Context, episode source.Episode, lineID
 			lines = append(lines, source.Line{
 				ID:      entry.id,
 				Label:   label,
-				URLKind: inferURLKind(firstNonEmpty(entry.urlKind, entry.lineURL)),
+				URLKind: playbackURLKind(entry.urlKind, entry.lineURL),
 				Default: entry.def,
 			})
 		}
@@ -84,6 +87,7 @@ func (s *sourceImpl) Resolve(ctx context.Context, episode source.Episode, lineID
 			URLKind:   urlKind,
 			Line:      chosen,
 			Lines:     lines,
+			Headers:   s.playbackHeaders(ctx, site, block.Lines, option, vars, address),
 			ExpiresIn: s.expires(block.Lines, vars),
 		}
 		if prefer == "" || urlKind == prefer {
@@ -104,11 +108,11 @@ func (s *sourceImpl) Resolve(ctx context.Context, episode source.Episode, lineID
 // mapLines maps the upstream line array onto options, keeping declaration order
 // and dropping duplicates by id.
 func (s *sourceImpl) mapLines(lines rule.Lines, vars map[string]any) []lineOption {
-	items := s.resolveItems(lines.From, vars)
+	items := s.resolveText(lines.From, vars)
 	seen := make(map[string]bool, len(items))
 	options := make([]lineOption, 0, len(items))
-	for _, item := range items {
-		sc := scope{item: item, vars: vars}
+	for index, item := range items {
+		sc := itemScope(item, index+1, vars)
 		option := lineOption{
 			id:      s.evalString(field(lines.Fields, "id"), sc),
 			label:   s.evalString(field(lines.Fields, "label"), sc),
@@ -116,6 +120,7 @@ func (s *sourceImpl) mapLines(lines rule.Lines, vars map[string]any) []lineOptio
 			lineURL: s.evalString(field(lines.Fields, "url"), sc),
 			ticket:  s.evalString(field(lines.Fields, "ticket"), sc),
 			item:    item,
+			index:   index + 1,
 		}
 		if value, ok := s.eval(field(lines.Fields, "default"), sc); ok {
 			option.def = toBool(value)
@@ -155,18 +160,29 @@ func orderLines(options []lineOption, lineID string, site callSite, s *sourceImp
 }
 
 // lineAddress returns a playable address for one line, exchanging a ticket when
-// the upstream does not expose the address directly.
+// the upstream does not expose the address directly, and settling it through the
+// parse interface when the rule declares one.
 func (s *sourceImpl) lineAddress(ctx context.Context, site callSite, block *rule.ResolveBlock, option lineOption, vars map[string]any) (string, string, error) {
+	address, declaredKind, err := s.rawLineAddress(ctx, site, block, option, vars)
+	if err != nil || address == "" {
+		return address, playbackURLKind(declaredKind, address), err
+	}
+	return s.settleAddress(ctx, site, block.Lines.Parse, address, declaredKind, vars)
+}
+
+// rawLineAddress is the address the upstream itself names, before any outside
+// service is asked to settle it.
+func (s *sourceImpl) rawLineAddress(ctx context.Context, site callSite, block *rule.ResolveBlock, option lineOption, vars map[string]any) (string, string, error) {
 	lines := block.Lines
 	if isAbsoluteURL(option.lineURL) {
-		return option.lineURL, inferURLKind(firstNonEmpty(option.urlKind, option.lineURL)), nil
+		return option.lineURL, option.urlKind, nil
 	}
 	ticket := option.ticket
 	if ticket == "" {
 		ticket = stripResolvePrefix(option.lineURL)
 	}
 	if ticket == "" && lines.Exchange != nil {
-		if value, ok := s.eval(lines.Exchange.Ticket, scope{item: option.item, vars: vars}); ok {
+		if value, ok := s.eval(lines.Exchange.Ticket, itemScope(option.item, 1, vars)); ok {
 			ticket = toString(value)
 		}
 	}
@@ -196,11 +212,63 @@ func (s *sourceImpl) lineAddress(ctx context.Context, site callSite, block *rule
 	}
 	declaredKind := option.urlKind
 	if !lines.Exchange.URLKind.IsZero() {
-		if kindValue, ok := s.eval(lines.Exchange.URLKind, scope{item: option.item, vars: vars}); ok {
+		if kindValue, ok := s.eval(lines.Exchange.URLKind, itemScope(option.item, 1, vars)); ok {
 			declaredKind = toString(kindValue)
 		}
 	}
-	return address, inferURLKind(firstNonEmpty(declaredKind, address)), nil
+	return address, declaredKind, nil
+}
+
+// settleAddress hands an address that is not itself a stream to the parse
+// interface, which is how a rule plays an upstream that only ever names a page,
+// a signed embed or a ciphered string.
+func (s *sourceImpl) settleAddress(ctx context.Context, site callSite, parse *rule.Parse, address, declaredKind string, vars map[string]any) (string, string, error) {
+	if parse == nil {
+		return address, playbackURLKind(declaredKind, address), nil
+	}
+	local := make(map[string]any, len(vars)+1)
+	for key, value := range vars {
+		local[key] = value
+	}
+	local["target"] = address
+	sc := scope{vars: local}
+	if !parse.When.IsZero() {
+		value, ok := s.eval(parse.When, sc)
+		if !ok || !toBool(value) {
+			return address, playbackURLKind(declaredKind, address), nil
+		}
+	} else if kindSignal(address) != "" {
+		// The address already names a stream, so the service has nothing to
+		// settle and the line plays as it came.
+		return address, playbackURLKind(declaredKind, address), nil
+	}
+	parseSite := callSite{op: site.op, step: "resolve.lines.parse"}
+	answer, err := s.runSteps(ctx, "resolve.lines.parse", parse.Steps, local)
+	if err != nil {
+		return "", "", err
+	}
+	selector, err := rule.ParseSelector(parse.Address)
+	if err != nil {
+		return "", "", s.fail(parseSite, source.ErrInvalidRule, "bad parse address selector", err)
+	}
+	// The address is rooted at the variable a step bound, so it reads the whole
+	// scope rather than one answer: a service that hands out its address under
+	// the second request's record needs nothing special from the engine.
+	value, ok := selector.Resolve(answer)
+	if !ok {
+		return "", "", s.fail(parseSite, source.ErrInvalidResponse, "parse response has no address", nil)
+	}
+	settled := toString(value)
+	if !isAbsoluteURL(settled) {
+		return "", "", s.fail(parseSite, source.ErrInvalidResponse, "parse response address is not absolute", nil)
+	}
+	settledKind := declaredKind
+	if !parse.URLKind.IsZero() {
+		if kindValue, ok := s.eval(parse.URLKind, sc); ok {
+			settledKind = toString(kindValue)
+		}
+	}
+	return settled, playbackURLKind(settledKind, settled), nil
 }
 
 func (s *sourceImpl) expires(lines rule.Lines, vars map[string]any) time.Duration {

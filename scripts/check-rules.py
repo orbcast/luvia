@@ -53,6 +53,10 @@ JUNK = [
 # 集中定义语义 Token 的文件，颜色只允许出现在这里（当前还没有这样的文件）。
 TOKEN_FILES = {"theme.go", "tokens.go", "design.go", "design_tokens.go"}
 
+# 与上游站点约定形状的文件：查询词、标题正则与站点自己的写法都要按原文
+# 拼，这些中文字符串不是界面文案，而是发出去或拿来匹配上游的东西。
+UPSTREAM_FILES = {"bilibili.go"}
+
 HEX_COLOR = re.compile(r"#[0-9a-fA-F]{3,8}\b")
 MD_LINK = re.compile(r"\[[^\]]*\]\(([^)#\s]+)(#[^)]*)?\)")
 ADR_NAME = re.compile(r"^\d{4}-[a-z0-9]+(-[a-z0-9]+)*\.md$")
@@ -99,6 +103,9 @@ SECRETS = [
     (r"AKIA[0-9A-Z]{16}", "AWS 访问密钥"),
 ]
 SECRET_FILES = (r"(^|/)\.env(\..+)?$", r"\.(pem|p12|keystore)$")
+# 示例模板（.env.example）只列变量名与说明，允许入库；它的每一行赋值都必须
+# 留空，一旦填了值就当成真正的 .env 拦截。
+SECRET_EXAMPLES = (".env.example",)
 
 LOCAL_PATH = re.compile(r"(/Users/|/var/folders/|[A-Za-z]:\\Users\\|/home/[a-z0-9_-]+/)")
 MAX_FILE_BYTES = 1024 * 1024
@@ -269,8 +276,9 @@ def check_go_sources(files: list[str]) -> list[str]:
         if path.endswith("_test.go"):
             continue
         source = open(os.path.join(ROOT, path), encoding="utf-8").read()
+        upstream = os.path.basename(path) in UPSTREAM_FILES
         for line, literal in string_literals(source):
-            if CJK.search(literal):
+            if CJK.search(literal) and not upstream:
                 problems.append(
                     f"{path}:{line}: 字符串里有中文文字，用户可见文案应走 locales 的 catalog"
                 )
@@ -398,17 +406,40 @@ def check_secrets(files: list[str]) -> list[str]:
     problems = []
     for path in files:
         for pattern in SECRET_FILES:
-            if re.search(pattern, path):
+            if re.search(pattern, path) and os.path.basename(path) not in SECRET_EXAMPLES:
                 problems.append(f"{path}: 密钥文件不进版本库")
+        if os.path.basename(path) in SECRET_EXAMPLES:
+            problems.extend(check_example_env(path))
         if path.endswith((".png", ".webp", ".icns", ".car", ".zip", ".dmg")):
             continue
         try:
-            text = open(os.path.join(ROOT, path), encoding="utf-8").read()
+            with open(os.path.join(ROOT, path), encoding="utf-8") as handle:
+                text = handle.read()
         except (OSError, UnicodeDecodeError):
             continue
         for pattern, why in SECRETS:
             if re.search(pattern, text):
                 problems.append(f"{path}: 疑似{why}，凭证不进版本库")
+    return problems
+
+
+def check_example_env(path: str) -> list[str]:
+    """示例模板只能列变量名：写上了值，它就成了一份真的密钥文件。"""
+    problems = []
+    try:
+        with open(os.path.join(ROOT, path), encoding="utf-8") as handle:
+            lines = handle.read().splitlines()
+    except (OSError, UnicodeDecodeError):
+        return problems
+    for line_no, line in enumerate(lines, 1):
+        text = line.strip()
+        if not text or text.startswith("#") or "=" not in text:
+            continue
+        name, value = text.split("=", 1)
+        if value.strip():
+            problems.append(
+                f"{path}:{line_no}: 示例模板里的 {name.strip()} 必须留空，真实值写进本地的 .env"
+            )
     return problems
 
 
@@ -463,6 +494,11 @@ def check_text_hygiene(files: list[str]) -> list[str]:
         if raw and not raw.endswith(b"\n") and not managed_svg:
             problems.append(f"{path}: 缺少结尾换行")
         if path.endswith((".md", ".png", ".webp")):
+            continue
+        # A unified diff encodes an empty context line as a single space, so
+        # patches are exempt from the trailing-whitespace rule; strip them
+        # and the patch no longer applies.
+        if path.endswith(".patch"):
             continue
         for line_no, line in enumerate(raw.split(b"\n"), 1):
             if line != line.rstrip(b" \t"):

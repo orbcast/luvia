@@ -28,6 +28,14 @@
   "@viewMenu": {
     "description": "System menu containing navigation and display preferences"
   },
+  "appearanceAndLanguage": "Appearance and language",
+  "@appearanceAndLanguage": {
+    "description": "Group title for the theme and language settings"
+  },
+  "dataSourceAndKeys": "Source and access keys",
+  "@dataSourceAndKeys": {
+    "description": "Group title for the source choice and its access keys"
+  },
   "appearance": "Appearance",
   "@appearance": {
     "description": "Theme preference submenu"
@@ -35,6 +43,26 @@
   "language": "Language",
   "@language": {
     "description": "Application language submenu"
+  },
+  "dataSource": "Data source",
+  "accessKeys": "Access keys",
+  "@accessKeys": {
+    "description": "Access key field in settings"
+  },
+  "accessKeyHint": "Stored on this computer and used when a source asks for one.",
+  "@accessKeyHint": {
+    "description": "Access key field in settings"
+  },
+  "accessKeyMissing": "not set",
+  "accessKeyNeeded": "Add an access key in Settings to use this source.",
+  "@accessKeyNeeded": {
+    "description": "Hint shown on the Discover error page when a source lacks its access key"
+  },
+  "@accessKeyMissing": {
+    "description": "Access key field in settings"
+  },
+  "@dataSource": {
+    "description": "Source the app reads its titles from"
   },
   "followSystem": "Follow System",
   "@followSystem": {
@@ -169,5 +197,503 @@
   "weekRange": "{start} – {end}",
   "@weekRange": {
     "description": "Week heading range; start is a month and day, end is a day"
+  },
+  "quality4k": "4K Ultra HD",
+  "@quality4k": {
+    "description": "Hero quality badge for a 4K title"
+  },
+  "qualityHd": "1080P HD",
+  "@qualityHd": {
+    "description": "Hero quality badge for a non-4K title"
+  },
+  "quality4kShort": "4K",
+  "@quality4kShort": {
+    "description": "Short quality chip on a poster for a 4K print"
+  },
+  "qualityHdShort": "1080P",
+  "@qualityHdShort": {
+    "description": "Short quality chip on a poster for a non-4K print"
+  },
+  "unfollow": "Unfollow",
+  "@unfollow": {
+    "description": "Follow switch on a card that is already followed; pressing it stops following the title"
+  },
+  "followingShows": "Followed shows",
+  "@followingShows": {
+    "description": "Heading of the followed shows on the Following page"
+  },
+  "followingEmpty": "No followed shows yet",
+  "@followingEmpty": {
+    "description": "Empty state title on the Following page"
+  },
+  "followingEmptyHint": "Follow a title from its page and it shows up here with its updates.",
+  "@followingEmptyHint": {
+    "description": "Empty state hint on the Following page"
+  },
+  "dolbyVision": "Dolby Vision",
+  "@dolbyVision": {
+    "description": "Hero brand badge for Dolby Vision titles"
+  },
+  "libraryCount": "{count, plural, one {# title} other {# titles}}",
+  "@libraryCount": {
+    "description": "Number of titles the resource library holds",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "loadMore": "Load more",
+  "@loadMore": {
+    "description": "Button label to fetch the next page of catalog results"
+  },
+  "loadingMore": "Loading more...",
+  "@loadingMore": {
+    "description": "Status text shown while the next catalog page is loading"
+  },
+  "searchLibrary": "Search the library",
+  "@searchLibrary": {
+    "description": "Placeholder of the resource library search box"
+  },
+  "categoryAll": "All",
+  "@categoryAll": {
+    "description": "Resource library category tab for every title"
+  },
+  "categoryMovie": "Movies",
+  "@categoryMovie": {
+    "description": "Resource library category tab for films"
+  },
+  "categorySeries": "Series",
+  "@categorySeries": {
+    "description": "Resource library category tab for series"
+  },
+  "categoryAnime": "Anime",
+  "@categoryAnime": {
+    "description": "Resource library category tab for anime"
+  },
+  "categoryVariety": "Variety",
+  "@categoryVariety": {
+    "description": "Resource library category tab for variety shows"
+  },
+  "categoryShort": "Shorts",
+  "@categoryShort": {
+    "description": "Resource library category tab for short dramas"
+  },
+  "filterAllTitles": "All titles",
+  "@filterAllTitles": {
+    "description": "Resource library filter showing every title"
+  },
+  "filterFavorites": "Favorites",
+  "@filterFavorites": {
+    "description": "Resource library filter showing followed titles"
+  },
+  "filterAllTypes": "All types",
+  "@filterAllTypes": {
+    "description": "Resource library type filter default"
+  },
+  "filterAllStatus": "All status",
+  "@filterAllStatus": {
+    "description": "Resource library status filter default"
+  },
+  "filterDefaultSort": "Default order",
+  "@filterDefaultSort": {
+    "description": "Resource library sort default"
+  },
+  "sortLatest": "Latest",
+  "@sortLatest": {
+    "description": "Resource library sort by newest"
+  },
+  "sortRating": "Rating",
+  "@sortRating": {
+    "description": "Resource library sort by rating"
+  },
+  "statusUpdating": "Updating",
+  "@statusUpdating": {
+    "description": "Poster badge for a still-running title"
+  },
+  "statusCompleted": "Completed",
+  "@statusCompleted": {
+    "description": "Poster badge for a finished title"
+  },
+  "gridView": "Grid view",
+  "@gridView": {
+    "description": "Resource library layout toggle: poster grid"
+  },
+  "listView": "List view",
+  "@listView": {
+    "description": "Resource library layout toggle: compact list"
+  },
+  "libraryEmpty": "No titles here yet",
+  "@libraryEmpty": {
+    "description": "Resource library when the category has nothing"
+  },
+  "libraryError": "This library could not load",
+  "@libraryError": {
+    "description": "Resource library when the source failed"
+  },
+  "libraryLoading": "Loading the library…",
+  "@libraryLoading": {
+    "description": "Resource library while the source answers"
+  },
+  "back": "Back",
+  "detailLoading": "Loading details…",
+  "detailError": "This title could not load",
+  "detailLineLabel": "Line",
+  "detailLinesLoading": "Loading lines…",
+  "detailNoLines": "No playback lines",
+  "playNow": "Play",
+  "tabOverview": "Overview",
+  "tabCast": "Cast",
+  "tabCrew": "Crew",
+  "watchEyebrow": "WATCH",
+  "episodesTitle": "Episodes",
+  "episodeCount": "{count, plural, one {# episode} other {# episodes}}",
+  "selectedSource": "Selected source",
+  "lineLabel": "Line",
+  "aboutEyebrow": "ABOUT",
+  "aboutTitle": "Synopsis",
+  "expandAll": "Show all",
+  "collapseAll": "Show less",
+  "collection": "Collection",
+  "collectionLeft": "Left",
+  "@collectionLeft": {
+    "description": "Row label for the unwatched time of the current episode"
+  },
+  "collectionNothing": "Nothing watched yet",
+  "@collectionNothing": {
+    "description": "Shown in the collection card when there is no progress"
+  },
+  "profileInfo": "Details",
+  "tagsLabel": "Tags",
+  "fieldType": "Type",
+  "fieldArea": "Region",
+  "fieldYear": "Year",
+  "fieldEpisodes": "Episodes",
+  "fieldDirectors": "Director",
+  "fieldActors": "Cast",
+  "fieldStatus": "Status",
+  "fieldLanguage": "Language",
+  "emptyTab": "Nothing here yet",
+  "nowPlaying": "NOW PLAYING",
+  "closePlayer": "Close",
+  "share": "Share",
+  "castToDevice": "Cast to device",
+  "closeWindow": "Close window",
+  "minimizeWindow": "Minimize window",
+  "maximizeWindow": "Maximize window",
+  "volumeLabel": "Volume",
+  "muteLabel": "Mute",
+  "unmuteLabel": "Unmute",
+  "fullscreenLabel": "Fullscreen",
+  "exitFullscreenLabel": "Exit fullscreen",
+  "pauseLabel": "Pause",
+  "nextEpisode": "Next episode",
+  "previousEpisode": "Previous episode",
+  "playbackSpeed": "Playback speed",
+  "subtitlesLabel": "Subtitles",
+  "danmakuLabel": "Danmaku",
+  "danmakuBadge": "Dan",
+  "danmakuTurnedOn": "Danmaku on",
+  "danmakuTurnedOff": "Danmaku off",
+  "danmakuGroupDisplay": "Display",
+  "danmakuGroupFilter": "Filter",
+  "danmakuLoading": "Looking for danmaku…",
+  "danmakuNoMatch": "No danmaku source matched this show",
+  "danmakuNoEpisode": "The show was found, but not this episode",
+  "danmakuEmpty": "This episode has no danmaku yet",
+  "danmakuFailed": "The danmaku source did not answer",
+  "danmakuUnsupported": "This source carries no danmaku",
+  "danmakuSettings": "Danmaku settings",
+  "danmakuOpacity": "Opacity",
+  "danmakuSize": "Text size",
+  "danmakuLanes": "Rows",
+  "danmakuArea": "Screen area",
+  "danmakuAreaFull": "Whole picture",
+  "danmakuAreaTop": "Top",
+  "danmakuAreaMiddle": "Middle",
+  "danmakuAreaBottom": "Bottom",
+  "danmakuAreaHint": "The band comments fly through",
+  "danmakuBold": "Bold",
+  "danmakuFont": "Typeface",
+  "danmakuSpeed": "Speed",
+  "danmakuSpeedSlow": "Slow",
+  "danmakuSpeedFast": "Fast",
+  "danmakuBlockScroll": "Hide scrolling",
+  "danmakuBlockTop": "Hide pinned above",
+  "danmakuBlockBottom": "Hide pinned below",
+  "danmakuDensity": "Most on screen",
+  "danmakuPinnedTop": "Pinned above",
+  "danmakuPinnedBottom": "Pinned below",
+  "pictureInPicture": "Picture in picture",
+  "playLabel": "Play",
+  "muteTrackLabel": "Volume level",
+  "danmakuPanelUnfold": "Show danmaku settings",
+  "danmakuPanelFold": "Hide danmaku settings",
+  "rewind10": "Rewind 10 seconds",
+  "forward10": "Forward 10 seconds",
+  "playbackSource": "Source",
+  "currentPlaying": "Now: {title}",
+  "durationLabel": "Duration",
+  "episodeUnavailable": "This episode has no playable address.",
+  "videoUnsupported": "This system cannot play video here.",
+  "sourceUnreachable": "The source could not be reached. Check the network and try again.",
+  "playbackFailed": "Playback failed",
+  "buffering": "Buffering…",
+  "preparing": "Preparing playback…",
+  "waited": "Waiting {time}",
+  "noPicture": "The stream gave no picture.",
+  "loadSpeed": "{speed} MB/s",
+  "loadSpeedKB": "{speed} KB/s",
+  "episodeNumber": "Episode {number}",
+  "collapsePanel": "Hide panel",
+  "expandPanel": "Show panel",
+  "listSeparator": ", ",
+  "searchPlaceholder": "Search titles, cast",
+  "searchIdle": "Search the catalog",
+  "searchRecent": "Recently",
+  "@searchRecent": {
+    "description": "Label of the keywords searched this session, beside the search box"
+  },
+  "searchIdleHint": "Search titles, people and tags from the source.",
+  "@searchIdleHint": {
+    "description": "Line under the idle search page's heading"
+  },
+  "searchIdleExample": "Try a title such as “dune”, or an actor's name.",
+  "@searchIdleExample": {
+    "description": "Example keywords of the idle search page"
+  },
+  "searchRecentSession": "This session",
+  "@searchRecentSession": {
+    "description": "Note that the recent keywords last only for this session"
+  },
+  "searchNoResults": "“{keyword}” has no match",
+  "@searchNoResults": {
+    "description": "Heading of a search that answered no titles"
+  },
+  "searchNoResultsHint": "{source} answered nothing. Check the spelling, or search for what the title is known as.",
+  "@searchNoResultsHint": {
+    "description": "Explanation of a search that answered no titles; {source} is the source's name"
+  },
+  "searchStatus": "{status} · {episodes}",
+  "@searchStatus": {
+    "description": "A show's second line under a search result: whether it is still updating or complete, then its episodes when the source names a count, as in “Updating · 8 episodes”."
+  },
+  "searchTitles": "{count, plural, one {# title} other {# titles}}",
+  "@searchTitles": {
+    "description": "How many titles a shelf holds, beside its name"
+  },
+  "searchLastQuery": "Last search",
+  "@searchLastQuery": {
+    "description": "Shelf head over the titles the last keyword answered, while the box is empty."
+  },
+  "searchSearchAgain": "Search again",
+  "@searchSearchAgain": {
+    "description": "Button that runs the last keyword once more."
+  },
+  "searchNoResultsHintAgain": "Try another spelling, or a cast member's name.",
+  "@searchNoResultsHintAgain": {
+    "description": "Says how to search again after a keyword answered nothing, without naming keywords."
+  },
+  "searchBrowseLibrary": "You can also browse the library by category.",
+  "@searchBrowseLibrary": {
+    "description": "Line that points to the resource library under an empty search"
+  },
+  "searchBrowseLibraryAction": "Browse Library",
+  "@searchBrowseLibraryAction": {
+    "description": "Primary button on empty search state that navigates to the library page"
+  },
+  "searchClearQuery": "Clear keyword",
+  "@searchClearQuery": {
+    "description": "Lightweight button on empty search state that clears the search input"
+  },
+  "episodesUpdating": "Up to episode {count}",
+  "@episodesUpdating": {
+    "description": "Episodes a show that still airs has reached, as its search card says"
+  },
+  "episodesComplete": "{count, plural, one {# episode} other {# episodes}}",
+  "@episodesComplete": {
+    "description": "Episodes a finished show holds, as its search card says"
+  },
+  "panelView": "Episode view",
+  "@panelView": {
+    "description": "Name of the control that switches the episode panel between its layouts."
+  },
+  "panelViewAuto": "Auto",
+  "@panelViewAuto": {
+    "description": "Layout chosen by what the episode titles look like."
+  },
+  "panelViewList": "List",
+  "@panelViewList": {
+    "description": "Rows of episodes with their stills."
+  },
+  "panelViewGrid": "Grid",
+  "@panelViewGrid": {
+    "description": "A numbered matrix of episodes."
+  },
+  "panelViewGrouped": "Grouped",
+  "@panelViewGrouped": {
+    "description": "Episodes grouped by number, then by the version of each."
+  },
+  "panelViewFilter": "Filter",
+  "@panelViewFilter": {
+    "description": "A searchable list narrowed to one kind of video."
+  },
+  "panelSortLabel": "Sort episodes",
+  "@panelSortLabel": {
+    "description": "Name of the control that picks the order inside a group."
+  },
+  "panelSortByDate": "By date",
+  "@panelSortByDate": {
+    "description": "Order episodes by the day they aired."
+  },
+  "panelSortByKind": "By kind",
+  "@panelSortByKind": {
+    "description": "Order episodes by what kind of video they are."
+  },
+  "panelJumpTo": "Jump to",
+  "@panelJumpTo": {
+    "description": "Head over the row of episode numbers that scrolls to a group."
+  },
+  "panelSpecials": "Specials",
+  "@panelSpecials": {
+    "description": "Group of videos whose titles carry no episode number."
+  },
+  "panelWatched": "{watched} of {total} watched",
+  "@panelWatched": {
+    "description": "How much of a numbered run the viewer has seen."
+  },
+  "panelShowMore": "Show {count} more",
+  "@panelShowMore": {
+    "description": "Reveals the versions of an episode the panel keeps folded."
+  },
+  "panelNoMatch": "No episode matches",
+  "@panelNoMatch": {
+    "description": "Said when a search narrows the list to nothing."
+  },
+  "panelFilterOn": "Autoplay keeps to {kind}",
+  "@panelFilterOn": {
+    "description": "Warns that playing on stays inside the filtered kind of video."
+  },
+  "panelFilterOff": "Clear the filter to play in episode order",
+  "@panelFilterOff": {
+    "description": "Says how to get back to plain episode order."
+  },
+  "panelFound": "{count} in {kind}",
+  "@panelFound": {
+    "description": "How many videos of the filtered kind there are."
+  },
+  "panelIssueCount": "{count} issues",
+  "@panelIssueCount": {
+    "description": "How many issues the collected videos belong to."
+  },
+  "panelVideoCount": "{count} videos",
+  "@panelVideoCount": {
+    "description": "How many videos the title offers on this line."
+  },
+  "panelIssueLabel": "Issue {number}",
+  "@panelIssueLabel": {
+    "description": "Head over a grouped list, naming the issue being watched."
+  },
+  "panelIssueVideos": "{count} videos",
+  "@panelIssueVideos": {
+    "description": "Sits under an issue number in a grouped list, saying how many videos that one issue holds."
+  },
+  "panelUnnumberedVideos": "{count} unnumbered",
+  "@panelUnnumberedVideos": {
+    "description": "Sits under the unnumbered group of a grouped list, saying how many videos carry no issue number."
+  },
+  "panelShowLess": "Show less",
+  "@panelShowLess": {
+    "description": "Folds an episode the viewer opened back to its first few versions."
+  },
+  "panelStatePlaying": "Playing",
+  "@panelStatePlaying": {
+    "description": "Legend word for the episode on screen."
+  },
+  "panelKindMain": "Main",
+  "@panelKindMain": {
+    "description": "The episode itself, without the extras around it."
+  },
+  "panelKindPure": "Pure",
+  "@panelKindPure": {
+    "description": "A cut of the episode without the studio's inserts."
+  },
+  "panelKindExtra": "Extras",
+  "@panelKindExtra": {
+    "description": "A side clip that is not part of the episode."
+  },
+  "panelKindTrailer": "Trailer",
+  "@panelKindTrailer": {
+    "description": "A preview that comes before the episode."
+  },
+  "panelKindBehind": "Behind the scenes",
+  "@panelKindBehind": {
+    "description": "Footage of how the episode was made."
+  },
+  "panelPartTop": "Part one",
+  "@panelPartTop": {
+    "description": "The first half of a two-part episode."
+  },
+  "panelPartBottom": "Part two",
+  "@panelPartBottom": {
+    "description": "The second half of a two-part episode."
+  },
+  "panelPartMiddle": "Middle part",
+  "@panelPartMiddle": {
+    "description": "The middle of a three-part episode."
+  },
+  "panelStateWatched": "Watched",
+  "@panelStateWatched": {
+    "description": "An episode the viewer has already played."
+  },
+  "panelStateUnwatched": "Not watched",
+  "@panelStateUnwatched": {
+    "description": "An episode the viewer has not played."
+  },
+  "panelStateMissing": "No source",
+  "@panelStateMissing": {
+    "description": "A number the source has no video for."
+  },
+  "panelSearchLabel": "Search episodes",
+  "@panelSearchLabel": {
+    "description": "Name of the box that searches this title's episodes."
+  },
+  "checkForUpdates": "Check for Updates…",
+  "@checkForUpdates": {
+    "description": "Application menu command that checks for a newer version"
+  },
+  "automaticChecks": "Check automatically",
+  "@automaticChecks": {
+    "description": "Update setting that checks for new versions in the background"
+  },
+  "updateVersion": "Version {version}",
+  "@updateVersion": {
+    "description": "Settings row naming the version in force; {version} is the running version",
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "updateAvailable": "Version {version} is available",
+  "@updateAvailable": {
+    "description": "Settings row naming the newer version a check found; {version} is the new version",
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "updateUpToDate": "Up to date",
+  "@updateUpToDate": {
+    "description": "Settings row when the running version is the newest"
+  },
+  "updateSettings": "App version",
+  "@updateSettings": {
+    "description": "Group title for the update settings"
+  },
+  "automaticChecksSwitch": "Automatic update checks",
+  "@automaticChecksSwitch": {
+    "description": "Accessible name of the switch that turns background update checks on or off"
   }
 }

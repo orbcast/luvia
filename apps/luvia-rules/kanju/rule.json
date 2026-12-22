@@ -2,34 +2,88 @@
   "schemaVersion": 1,
   "id": "kanju",
   "name": "看剧",
+  "default": true,
   "baseURL": "https://kanju1.com",
   "http": {
     "timeoutMs": 30000,
     "retries": 2,
     "concurrency": 4,
     "maxPages": 20,
+    "retryWhen": [
+      {"status": 503, "contains": "project_auth_unavailable"},
+      {"status": 200, "empty": true}
+    ],
     "headers": [
-      { "name": "Accept", "value": "application/json" },
-      { "name": "Origin", "value": "https://kanju1.com" },
-      { "name": "Referer", "value": "https://kanju1.com/" },
-      { "name": "User-Agent", "value": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Safari/537.36" },
-      { "name": "x-ai-movie-client-name", "value": "dianyingtiantang-frontend" },
-      { "name": "x-ai-movie-client-version", "value": "1.0.0" },
-      { "name": "x-ai-movie-build-version", "value": "dianyingtiantang-v2026.11.06.2-search-header-f6f73501a448-web" },
-      { "name": "x-ai-movie-protocol-version", "value": "2026-07-05.library-v2.playback-v1" },
-      { "name": "x-ai-movie-site-host", "value": "kanju1.com" }
+      {
+        "name": "Accept",
+        "value": "application/json"
+      },
+      {
+        "name": "Origin",
+        "value": "https://kanju1.com"
+      },
+      {
+        "name": "Referer",
+        "value": "https://kanju1.com/"
+      },
+      {
+        "name": "User-Agent",
+        "value": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Safari/537.36"
+      },
+      {
+        "name": "x-ai-movie-client-name",
+        "value": "dianyingtiantang-frontend"
+      },
+      {
+        "name": "x-ai-movie-client-version",
+        "value": "1.0.0"
+      },
+      {
+        "name": "x-ai-movie-build-version",
+        "value": "dianyingtiantang-v2026.11.25.3-runtime-config-compat-2e8c58a6d998-web"
+      },
+      {
+        "name": "x-ai-movie-protocol-version",
+        "value": "2026-07-05.library-v2.playback-v1"
+      },
+      {
+        "name": "x-ai-movie-site-host",
+        "value": "kanju1.com"
+      }
     ]
   },
   "sign": {
-    "secret": "557d0e4ae929f438da6bd84412374e6086b8af09b3fed54bf22601d5bf8c54a0",
+    "secret": "${env:KANJU_SECRET}",
     "message": "{method}\n{path}\n{timestamp}\n{nonce}",
     "timestampUnit": "ms",
     "nonceBytes": 16,
     "headers": [
-      { "name": "x-ai-movie-timestamp", "value": "{timestamp}" },
-      { "name": "x-ai-movie-nonce", "value": "{nonce}" },
-      { "name": "x-ai-movie-signature", "value": "{signature}" }
+      {
+        "name": "x-ai-movie-timestamp",
+        "value": "{timestamp}"
+      },
+      {
+        "name": "x-ai-movie-nonce",
+        "value": "{nonce}"
+      },
+      {
+        "name": "x-ai-movie-signature",
+        "value": "{signature}"
+      }
     ]
+  },
+  "session": {
+    "request": {
+      "method": "POST",
+      "path": "/v1/users/anonymous",
+      "body": {
+        "anonymous_id": {
+          "fn": "anonId"
+        }
+      }
+    },
+    "cookie": "ai_movie_session",
+    "ttl": "session.expires_at"
   },
   "home": {
     "steps": [
@@ -38,10 +92,22 @@
         "as": "res",
         "path": "/v1/feed/home",
         "query": [
-          { "key": "scope", "value": "public" },
-          { "key": "mode", "value": "preview" },
-          { "key": "sections", "value": "6" },
-          { "key": "cards", "value": "12" }
+          {
+            "key": "scope",
+            "value": "public"
+          },
+          {
+            "key": "mode",
+            "value": "preview"
+          },
+          {
+            "key": "sections",
+            "value": "11"
+          },
+          {
+            "key": "cards",
+            "value": "8"
+          }
         ]
       }
     ],
@@ -57,14 +123,31 @@
         "fields": {
           "id": "id",
           "title": "title",
-          "kind": "content_kind",
+          "kind": {
+            "fn": "kind",
+            "args": [
+              "content_kind"
+            ]
+          },
           "year": "year",
           "area": "area",
           "tags": "genres",
           "remarks": "remarks",
           "overview": "description",
-          "posterUrl": "poster_url",
-          "backdropUrl": "backdrop_url"
+          "posterUrl": {
+            "fn": "coalesce",
+            "args": [
+              "poster_url",
+              "carousel_url"
+            ]
+          },
+          "backdropUrl": {
+            "fn": "coalesce",
+            "args": [
+              "backdrop_url",
+              "carousel_url"
+            ]
+          }
         }
       }
     }
@@ -82,11 +165,26 @@
         "as": "res",
         "path": "/v1/browse/catalog",
         "query": [
-          { "key": "q", "value": "{keyword}" },
-          { "key": "page", "value": "{page}" },
-          { "key": "limit", "value": "24" },
-          { "key": "kind", "value": "{kind}" },
-          { "key": "intent", "value": "latest_catalog" }
+          {
+            "key": "q",
+            "value": "{keyword}"
+          },
+          {
+            "key": "page",
+            "value": "{page}"
+          },
+          {
+            "key": "limit",
+            "value": "24"
+          },
+          {
+            "key": "kind",
+            "value": "{kind}"
+          },
+          {
+            "key": "intent",
+            "value": "latest_catalog"
+          }
         ]
       }
     ],
@@ -99,14 +197,105 @@
         "fields": {
           "id": "id",
           "title": "title",
-          "kind": "content_kind",
+          "kind": {
+            "fn": "kind",
+            "args": [
+              "content_kind"
+            ]
+          },
           "year": "year",
           "area": "area",
           "tags": "genres",
           "remarks": "remarks",
           "overview": "description",
-          "posterUrl": "poster_url",
-          "backdropUrl": "backdrop_url"
+          "posterUrl": {
+            "fn": "coalesce",
+            "args": [
+              "poster_url",
+              "carousel_url"
+            ]
+          },
+          "backdropUrl": {
+            "fn": "coalesce",
+            "args": [
+              "backdrop_url",
+              "carousel_url"
+            ]
+          }
+        }
+      }
+    },
+    "searchIntent": "search"
+  },
+  "updates": {
+    "kindValues": {},
+    "days": "skip",
+    "steps": [
+      {
+        "op": "request",
+        "as": "res",
+        "path": "/v1/watch-calendar",
+        "query": [
+          {
+            "key": "view",
+            "value": "weekly"
+          },
+          {
+            "key": "week",
+            "value": "current"
+          },
+          {
+            "key": "sort",
+            "value": "heat"
+          },
+          {
+            "key": "kind",
+            "value": "all"
+          },
+          {
+            "key": "weekday",
+            "value": "{weekday}"
+          },
+          {
+            "key": "limit",
+            "value": "9"
+          }
+        ]
+      }
+    ],
+    "output": {
+      "from": "res.days",
+      "cards": {
+        "from": "res.days[by:weekday].groups.series.preview[*]",
+        "fields": {
+          "id": "id",
+          "title": "title",
+          "kind": {
+            "fn": "kind",
+            "args": [
+              "content_kind"
+            ]
+          },
+          "year": "year",
+          "area": "area",
+          "tags": "genres",
+          "remarks": "remarks",
+          "overview": "description",
+          "posterUrl": {
+            "fn": "coalesce",
+            "args": [
+              "poster_url",
+              "carousel_url"
+            ]
+          },
+          "backdropUrl": {
+            "fn": "coalesce",
+            "args": [
+              "backdrop_url",
+              "carousel_url"
+            ]
+          },
+          "note": "latest_episode_label"
         }
       }
     }
@@ -134,7 +323,28 @@
         "remarks": "remarks",
         "actors": "actors",
         "directors": "directors",
-        "episodeCount": { "fn": "int", "args": [{ "fn": "coalesce", "args": ["total_episode_count", "episode_count"] }] }
+        "crew": {
+          "fn": "each",
+          "args": [
+            "directors",
+            {
+              "fn": "record",
+              "args": ["item"]
+            }
+          ]
+        },
+        "episodeCount": {
+          "fn": "int",
+          "args": [
+            {
+              "fn": "coalesce",
+              "args": [
+                "total_episode_count",
+                "episode_count"
+              ]
+            }
+          ]
+        }
       }
     }
   },
@@ -148,8 +358,14 @@
         "maxPages": 20,
         "path": "/v1/catalog/{id}/episodes",
         "query": [
-          { "key": "limit", "value": "200" },
-          { "key": "offset", "value": "{offset}" }
+          {
+            "key": "limit",
+            "value": "200"
+          },
+          {
+            "key": "offset",
+            "value": "{offset}"
+          }
         ],
         "items": "episodes[*]",
         "hasMore": "episode_pagination.has_more"
@@ -176,9 +392,25 @@
     "lines": {
       "from": "res.line_options[*]",
       "fields": {
-        "id": { "fn": "coalesce", "args": ["playback_source_id", "id"] },
-        "label": { "fn": "coalesce", "args": ["label", "display_label", "provider_name"] },
-        "urlKind": "url_kind",
+        "id": {
+          "fn": "coalesce",
+          "args": [
+            "playback_source_id",
+            "id"
+          ]
+        },
+        "label": {
+          "fn": "coalesce",
+          "args": [
+            "label",
+            "display_label",
+            "provider_name"
+          ]
+        },
+        "urlKind": {
+          "fn": "coalesce",
+          "args": ["url_kind", "url"]
+        },
         "url": "url",
         "ticket": "resolve_ticket",
         "default": "selected"
@@ -188,14 +420,108 @@
         "request": {
           "method": "POST",
           "path": "/v1/playback/resolve-line",
-          "query": [{ "key": "view", "value": "compact" }],
-          "body": { "ticket": { "template": "{ticket}" } }
+          "query": [
+            {
+              "key": "view",
+              "value": "compact"
+            }
+          ],
+          "body": {
+            "ticket": {
+              "template": "{ticket}"
+            }
+          }
         },
         "url": "line.url",
         "urlKind": "line.url_kind"
       },
       "maxAttempts": 12,
       "preferUrlKind": "mp4"
+    }
+  },
+  "comments": {
+    "steps": [
+      {
+        "op": "paginate",
+        "as": "pages",
+        "mode": "offset",
+        "size": 100,
+        "maxPages": 4,
+        "path": "/v1/comments",
+        "query": [
+          {
+            "key": "variant_id",
+            "value": "{id}"
+          },
+          {
+            "key": "limit",
+            "value": "100"
+          },
+          {
+            "key": "offset",
+            "value": "{offset}"
+          }
+        ],
+        "items": "results[*]",
+        "hasMore": "has_more"
+      }
+    ],
+    "output": {
+      "from": "pages[*]",
+      "fields": {
+        "at": {
+          "fn": "int",
+          "args": [
+            "metadata.playback_context.position_seconds"
+          ]
+        },
+        "text": "content",
+        "author": "author.nickname",
+        "episode": "metadata.playback_context.episode_id"
+      }
+    }
+  },
+  "manifest": {
+    "steps": [
+      {
+        "op": "request",
+        "as": "source",
+        "path": "/v1/danmuku/episodes/{payload}/source"
+      }
+    ],
+    "output": {
+      "from": "source",
+      "fields": {
+        "source": {
+          "fn": "coalesce",
+          "args": [
+            "source.manifestUrl",
+            "source.manifest_url"
+          ]
+        }
+      }
+    }
+  },
+  "segments": {
+    "steps": [],
+    "output": {
+      "from": "document.items[*]",
+      "fields": {
+        "at": {
+          "fn": "seconds",
+          "args": [
+            "0"
+          ]
+        },
+        "text": "4",
+        "color": "2"
+      }
+    },
+    "list": {
+      "from": "document.segments[*]",
+      "url": "url",
+      "count": "count",
+      "maxSegments": 40
     }
   }
 }
