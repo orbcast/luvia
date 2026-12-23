@@ -96,7 +96,7 @@ func (p *Page) View(c *ui.Context) ui.Element {
 			ui.Column(c).Fill().Children(func() {
 				ui.Box(c).FillWidth().Height(height * 0.52).Children(func() { p.stage(c, t, m, width, height*0.52) })
 				scroll := ui.Scroll(c).Grow(1)
-				scroll.Children(func() { p.panelBody(c, t, m, width) })
+				scroll.Children(func() { p.panelBody(c, t, m, width, 20) })
 			})
 		case p.cinema:
 			p.stage(c, t, m, width, height)
@@ -271,8 +271,13 @@ func (p *Page) stage(c *ui.Context, t *ui.Theme, m locales.Messages, width, heig
 	x, y := pointerPosition(c, width, height)
 	p.observePointer(now, x, y, width, height)
 	p.stageShade(c)
+	bar := c.TitleBar()
+	leftInset, rightInset, dragH := stageTopOffsets(bar, !p.panelHidden && !p.cinema, p.cinema)
+	if dragH > 0 {
+		ui.Box(c).Absolute().Left(leftInset).Right(rightInset).Top(0).Height(dragH).DragWindow()
+	}
 	if p.showChrome(now) {
-		p.stageTop(c, t, m, true)
+		p.stageTop(c, t, m, true, leftInset, rightInset)
 		p.stageControls(c, t, m, true)
 		p.chromeFrame(c, now)
 	}
@@ -764,7 +769,21 @@ func (p *Page) stageFallback(c *ui.Context, m locales.Messages) {
 // the top-left corner a window's own close button would occupy: a stage that is
 // still opening draws nothing but this, so leaving never depends on the
 // controls below having been laid yet.
-func (p *Page) stageTop(c *ui.Context, t *ui.Theme, m locales.Messages, show bool) {
+// stageTopOffsets keeps the player's top overlay controls clear of native
+// window buttons in a hidden-titlebar window and defines the draggable top band.
+func stageTopOffsets(bar ui.TitleBar, panelOpen, cinema bool) (left, right, dragH float32) {
+	if cinema {
+		return 0, 0, 0
+	}
+	left = bar.Left
+	if !panelOpen {
+		right = bar.Right
+	}
+	dragH = max(stageLineTop, bar.Height)
+	return left, right, dragH
+}
+
+func (p *Page) stageTop(c *ui.Context, t *ui.Theme, m locales.Messages, show bool, leftInset, rightInset float32) {
 	// A hidden pill keeps its place: the episode marker still names what is
 	// playing, and the controls fade to dimmed icons rather than disappear, so
 	// the picture is clean without the top row turning into a hole. Whether the
@@ -775,12 +794,12 @@ func (p *Page) stageTop(c *ui.Context, t *ui.Theme, m locales.Messages, show boo
 	if !show {
 		opacity = 0
 	}
-	p.stageLeave(c, m, opacity)
+	p.stageLeave(c, m, opacity, leftInset)
 	if episode, ok := p.current(); ok {
-		ui.Text(c, p.episodeLabel(m, episode)).Absolute().Left(stageMarkerLeft).Top(stageMarkerTop).
+		ui.Text(c, p.episodeLabel(m, episode)).Absolute().Left(stageMarkerLeft + leftInset).Top(stageMarkerTop).
 			FontSize(13).Bold().TextColor(design.PlayerInk()).Opacity(opacity)
 	}
-	p.playerPill(c, m, stageLineTop, opacity)
+	p.playerPill(c, m, stageLineTop, opacity, rightInset)
 }
 
 // stageLeave is the stage's way out, laid at the top-left where a viewer looks
@@ -792,9 +811,9 @@ func (p *Page) stageTop(c *ui.Context, t *ui.Theme, m locales.Messages, show boo
 // to the one under it — rather than borrowing the cross the side panel uses to
 // put itself away. Two crosses a screen apart, one closing a panel and one
 // closing the player, ask a viewer to read a tooltip to tell them apart.
-func (p *Page) stageLeave(c *ui.Context, m locales.Messages, opacity float32) {
+func (p *Page) stageLeave(c *ui.Context, m locales.Messages, opacity, leftInset float32) {
 	button := ui.ButtonBase(c).Key("leave-corner").Absolute()
-	button.Left(stageEdge).Top(stageLineTop).Height(stageTopBox).Width(stageTopBox).
+	button.Left(stageEdge + leftInset).Top(stageLineTop).Height(stageTopBox).Width(stageTopBox).
 		Radius(stageTopBox / 2).Label(m.ClosePlayer()).Tooltip(m.ClosePlayer()).
 		Material(glass.Glass{}).Opacity(opacity)
 	if button.Hovered() {
@@ -813,12 +832,12 @@ func (p *Page) stageLeave(c *ui.Context, m locales.Messages, opacity float32) {
 // panel goes away, so the cluster never breaks into two floating pieces, and
 // the level is the thin white track beside the speaker that the system's own
 // player shows, never a slider that folds out and back.
-func (p *Page) playerPill(c *ui.Context, m locales.Messages, top, opacity float32) {
+func (p *Page) playerPill(c *ui.Context, m locales.Messages, top, opacity, rightInset float32) {
 	// The cluster keeps the desk's glass material, like the way out beside it:
 	// the two capsules on the top line are the same object, so they must be cut
 	// from the same material. Its fill alone, opaque over a dark stage, read as
 	// a black bar instead of a pane over the picture.
-	ui.Row(c).Absolute().Right(stageEdge).Top(top).AlignItems(ui.Center).Gap(2).Radius(999).
+	ui.Row(c).Absolute().Right(stageEdge + rightInset).Top(top).AlignItems(ui.Center).Gap(2).Radius(999).
 		Padding(pillPadding).Material(glass.Glass{}).Opacity(opacity).Children(func() {
 		p.volumeTrack(c, m)
 		p.speaker(c, m)
@@ -1137,9 +1156,10 @@ func (p *Page) panel(c *ui.Context, t *ui.Theme, m locales.Messages, width, heig
 	// rather than a mistake.
 	box := ui.Box(c).Width(width).Height(height).Background(bg).
 		Border(1, edge)
+	topPad := max(float32(20), c.TitleBar().Bottom)
 	box.Children(func() {
 		scroll := ui.Scroll(c).Fill()
-		scroll.Children(func() { p.panelBody(c, t, m, width) })
+		scroll.Children(func() { p.panelBody(c, t, m, width, topPad) })
 	})
 }
 
@@ -1148,9 +1168,9 @@ func (p *Page) panel(c *ui.Context, t *ui.Theme, m locales.Messages, width, heig
 // The line comes before the summary because a wrong line makes everything
 // under it wrong, and the summary folds to one line so the list starts where
 // the panel does instead of a paragraph down.
-func (p *Page) panelBody(c *ui.Context, t *ui.Theme, m locales.Messages, width float32) {
+func (p *Page) panelBody(c *ui.Context, t *ui.Theme, m locales.Messages, width, topPad float32) {
 	p.applyLine()
-	ui.Column(c).FillWidth().Padding(20, 20, 24, 20).Gap(14).Children(func() {
+	ui.Column(c).FillWidth().Padding(topPad, 20, 24, 20).Gap(14).Children(func() {
 		p.panelHeader(c, t, m)
 		p.sourceLine(c, t, m, width)
 
