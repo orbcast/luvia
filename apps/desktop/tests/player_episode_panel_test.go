@@ -97,7 +97,7 @@ func (s *panelLineSource) Resolve(_ context.Context, episode source.Episode, lin
 	}
 	line := source.Line{ID: lineID, Label: "Line " + lineID}
 	return source.Playback{
-		URL:  "https://cdn.example/film.mp4",
+		URL:  "http://127.0.0.1:1/film.mp4",
 		Line: line,
 		Lines: []source.Line{
 			{ID: "l1", Label: "Line 1"},
