@@ -83,4 +83,22 @@ func TestControllerStartViewAndFinish(t *testing.T) {
 	if finished != 1 {
 		t.Fatalf("after callback count = %d, want 1", finished)
 	}
+
+	// SetInvalidate retargets redraws and Stop clears an active intro without calling after.
+	playerInvalidations := 0
+	c.SetInvalidate(func() { playerInvalidations++ })
+	c.Start(func() { finished++ })
+	if playerInvalidations != 1 || invalidations != 3 {
+		t.Fatalf("expected retargeted invalidation: player=%d old=%d", playerInvalidations, invalidations)
+	}
+	c.Stop()
+	if c.Active() {
+		t.Fatal("controller should be idle after Stop")
+	}
+	if playerInvalidations != 2 {
+		t.Fatalf("expected Stop to invalidate active intro: got %d", playerInvalidations)
+	}
+	if finished != 1 {
+		t.Fatalf("Stop should not invoke after callback: got %d", finished)
+	}
 }

@@ -3,6 +3,7 @@ package player
 import (
 	"fmt"
 	"math"
+	"runtime"
 	"strconv"
 	"time"
 
@@ -337,9 +338,9 @@ func (p *Page) stageDanmaku(c *ui.Context, width float32) {
 		boxLeft = width - danmakuBoxMargin - danmakuBoxWidth(width)
 		boxEdge = boxLeft - danmakuBoxGap
 	}
-	if len(flying) > 0 {
+	if len(flying) > 0 && p.layerAdvancing() {
 		// The playhead moves on its own, so the layer keeps asking for frames
-		// while comments are in flight, at the pace the picture itself is drawn.
+		// while comments are in flight and the picture is playing.
 		c.After(playTick)
 	}
 	for _, item := range flying {
@@ -783,6 +784,20 @@ func stageTopOffsets(bar ui.TitleBar, panelOpen, cinema bool) (left, right, drag
 	return left, right, dragH
 }
 
+// stageShowLeave reports whether the player stage draws its own top-left close
+// button. macOS keeps native traffic lights in the hidden-titlebar window, so
+// only Windows and Linux need an in-stage close icon.
+func stageShowLeave(goos string) bool {
+	return goos != "darwin"
+}
+
+func stageMarkerX(showLeave bool, leftInset float32) float32 {
+	if showLeave {
+		return stageMarkerLeft + leftInset
+	}
+	return stageEdge + leftInset
+}
+
 func (p *Page) stageTop(c *ui.Context, t *ui.Theme, m locales.Messages, show bool, leftInset, rightInset float32) {
 	// A hidden pill keeps its place: the episode marker still names what is
 	// playing, and the controls fade to dimmed icons rather than disappear, so
@@ -794,23 +809,19 @@ func (p *Page) stageTop(c *ui.Context, t *ui.Theme, m locales.Messages, show boo
 	if !show {
 		opacity = 0
 	}
-	p.stageLeave(c, m, opacity, leftInset)
+	showLeave := stageShowLeave(runtime.GOOS)
+	if showLeave {
+		p.stageLeave(c, m, opacity, leftInset)
+	}
 	if episode, ok := p.current(); ok {
-		ui.Text(c, p.episodeLabel(m, episode)).Absolute().Left(stageMarkerLeft + leftInset).Top(stageMarkerTop).
+		ui.Text(c, p.episodeLabel(m, episode)).Absolute().Left(stageMarkerX(showLeave, leftInset)).Top(stageMarkerTop).
 			FontSize(13).Bold().TextColor(design.PlayerInk()).Opacity(opacity)
 	}
 	p.playerPill(c, m, stageLineTop, opacity, rightInset)
 }
 
-// stageLeave is the stage's way out, laid at the top-left where a viewer looks
-// first for one. It is a capsule of its own rather than a button in the pill at
-// the right: the way out never moves when the panel folds or the cluster
-// grows, and a player's leave is not one of the picture's controls.
-//
-// The arrow says what it does — the stage is a page, and leaving it steps back
-// to the one under it — rather than borrowing the cross the side panel uses to
-// put itself away. Two crosses a screen apart, one closing a panel and one
-// closing the player, ask a viewer to read a tooltip to tell them apart.
+// stageLeave is the stage's close button on Windows and Linux, laid at the
+// top-left where a hidden-titlebar window lacks macOS traffic lights.
 func (p *Page) stageLeave(c *ui.Context, m locales.Messages, opacity, leftInset float32) {
 	button := ui.ButtonBase(c).Key("leave-corner").Absolute()
 	button.Left(stageEdge + leftInset).Top(stageLineTop).Height(stageTopBox).Width(stageTopBox).
@@ -820,7 +831,7 @@ func (p *Page) stageLeave(c *ui.Context, m locales.Messages, opacity, leftInset 
 		button.Background(design.PlayerHover())
 	}
 	button.Children(func() {
-		ui.Icon(c, icons.Parse("alt-arrow-left-linear")).Size(18, 18).TextColor(design.PlayerInk())
+		ui.Icon(c, icons.Parse("close-linear")).Size(18, 18).TextColor(design.PlayerInk())
 	})
 	if button.Clicked() {
 		p.Back()

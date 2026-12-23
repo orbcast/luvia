@@ -29,3 +29,21 @@ func TestStageTopOffsets(t *testing.T) {
 		t.Fatalf("zero titlebar = (%v, %v, %v), want (0, 0, %v)", left, right, dragH, stageLineTop)
 	}
 }
+
+func TestStageShowLeaveAndMarkerOffset(t *testing.T) {
+	if stageShowLeave("darwin") {
+		t.Fatal("darwin should use native traffic lights instead of in-stage close button")
+	}
+	if !stageShowLeave("windows") {
+		t.Fatal("windows should draw an in-stage close button")
+	}
+	if !stageShowLeave("linux") {
+		t.Fatal("linux should draw an in-stage close button")
+	}
+	if got, want := stageMarkerX(false, 72), stageEdge+72; got != want {
+		t.Fatalf("markerX without leave = %v, want %v", got, want)
+	}
+	if got, want := stageMarkerX(true, 0), stageMarkerLeft; got != want {
+		t.Fatalf("markerX with leave = %v, want %v", got, want)
+	}
+}
