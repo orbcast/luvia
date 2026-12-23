@@ -31,10 +31,17 @@ func flowPage(t *testing.T, lines int) (*player.Page, *fakeClock) {
 	clock := &fakeClock{at: time.Unix(0, 0)}
 	page := player.New(player.Deps{
 		Source: src, Library: store, Run: func(fn func()) { run <- fn },
-		OpenVideo: func(string) (*ui.VideoPlayer, error) { return newGIFPlayer(t), nil },
+		OpenVideo: func(string) (*ui.VideoPlayer, error) {
+			pl := newGIFPlayer(t)
+			pl.SetLoop(true)
+			return pl, nil
+		},
 	})
 	page.SetClock(clock.now)
 	page.Open(src.detail, src.episodes, 0)
+	// Drain resolve, comment loading, and stream open callbacks so the test
+	// starts with comments and a playing VideoPlayer attached.
+	apply(t, run)
 	apply(t, run)
 	apply(t, run)
 	return page, clock
