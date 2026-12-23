@@ -113,11 +113,16 @@ func newPageSet(deps pageDeps) *pageSet {
 		// The comments a rule carries are usually reviews, which have no
 		// moment to be laid over the picture at. The lookup is what gives the
 		// layer something to draw.
-		Danmaku:   danmaku.NewBilibili(nil),
-		Library:   deps.profile.library,
-		Images:    deps.profile.images,
-		Cache:     deps.profile.video,
-		Refresh:   deps.window.Refresh,
+		Danmaku: danmaku.NewBilibili(nil),
+		Library: deps.profile.library,
+		Images:  deps.profile.images,
+		Cache:   deps.profile.video,
+		Refresh: func() {
+			deps.window.Refresh()
+			if playerWin != nil {
+				playerWin.Invalidate()
+			}
+		},
 		Immersive: deps.shell.SetNavigationHidden,
 		// The player runs in its own native window, so full-screen targets that
 		// window and never disturbs the main application window.
@@ -142,8 +147,10 @@ func newPageSet(deps pageDeps) *pageSet {
 			}
 			w := mygo.NewWindow(mygo.WindowOptions{
 				Title: title, Width: 1120, Height: 680, MinWidth: 480, MinHeight: 320,
-				StateKey: "player",
-				Content:  ui.View(view),
+				StateKey:        "player",
+				TitleBarStyle:   mygo.TitleBarHidden,
+				AutoHideMenuBar: true,
+				Content:         ui.View(view),
 			})
 			playerWin = w
 			w.OnClosed(func() {

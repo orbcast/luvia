@@ -638,6 +638,11 @@ func (p *Page) watchEngine() {
 		return
 	}
 	if err := p.player.Err(); err != nil {
+		ep := ""
+		if episode, ok := p.current(); ok {
+			ep = episode.ID
+		}
+		log.Printf("player_engine_error ref=%s ep=%s line=%s err=%v", p.detail.Ref, ep, p.appliedLine, err)
 		p.lastFailure = err
 		if !p.RetryOtherLine() {
 			p.reportFailure()
@@ -755,6 +760,11 @@ func (p *Page) reportFailure() {
 	} else {
 		p.notice, p.err = noticeNoFrame, errNoFrame
 	}
+	ep := ""
+	if episode, ok := p.current(); ok {
+		ep = episode.ID
+	}
+	log.Printf("player_playback_failed ref=%s ep=%s line=%s notice=%d err=%v", p.detail.Ref, ep, p.appliedLine, p.notice, p.err)
 	p.invalidate()
 }
 
