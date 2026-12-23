@@ -130,6 +130,8 @@ func TestRouterIndependentPlayerWindowAndDetailTransitions(t *testing.T) {
 	var openedTitles []string
 	var closedCount int
 	var playerViewFn func(*ui.Context)
+	var events []string
+	var introViewRenderedIn string
 
 	router := screens.New(screens.Deps{
 		Source:  src,
@@ -137,8 +139,19 @@ func TestRouterIndependentPlayerWindowAndDetailTransitions(t *testing.T) {
 		Run:     func(fn func()) { run <- fn },
 		Base:    func(c *ui.Context) ui.Element { return ui.Text(c, "NAV-LIST") },
 		OpenPlayerWindow: func(title string, view func(*ui.Context)) {
+			events = append(events, "open")
 			openedTitles = append(openedTitles, title)
 			playerViewFn = view
+		},
+		Intro: func() {
+			events = append(events, "intro")
+		},
+		IntroView: func(c *ui.Context) {
+			introViewRenderedIn = "overlay"
+			ui.Text(c, "INTRO-OVERLAY")
+		},
+		StopIntro: func() {
+			events = append(events, "stop-intro")
 		},
 		ClosePlayerWindow: func() {
 			closedCount++
@@ -172,8 +185,11 @@ func TestRouterIndependentPlayerWindowAndDetailTransitions(t *testing.T) {
 	if len(openedTitles) != 1 || !strings.Contains(openedTitles[0], "Cyberpunk Edgerunners 2") {
 		t.Fatalf("expected player window opened with title, got %v", openedTitles)
 	}
-	if !tt.HasText("Cyberpunk Edgerunners 2") || tt.HasText("Show panel") {
-		t.Fatalf("main window should keep showing detail while player runs in separate window: %v", tt.Texts())
+	if !tt.HasText("Cyberpunk Edgerunners 2") || tt.HasText("Show panel") || tt.HasText("INTRO-OVERLAY") {
+		t.Fatalf("main window should keep showing detail without intro while player runs in separate window: %v", tt.Texts())
+	}
+	if len(events) < 2 || events[0] != "open" || events[1] != "intro" {
+		t.Fatalf("expected OpenPlayerWindow before Intro, got events %v", events)
 	}
 	if playerViewFn == nil {
 		t.Fatal("player window view callback is nil")
@@ -185,6 +201,22 @@ func TestRouterIndependentPlayerWindowAndDetailTransitions(t *testing.T) {
 	pt.Frame()
 	if !pt.HasText("Show panel") {
 		t.Fatalf("independent player window missing controls: %v", pt.Texts())
+	}
+	if introViewRenderedIn != "overlay" || !pt.HasText("INTRO-OVERLAY") {
+		t.Fatalf("expected IntroView to render inside independent player window: %v", pt.Texts())
+	}
+
+	// Closing the player window stops the intro.
+	router.PlayerWindowClosed()
+	foundStop := false
+	for _, ev := range events {
+		if ev == "stop-intro" {
+			foundStop = true
+			break
+		}
+	}
+	if !foundStop {
+		t.Fatalf("expected PlayerWindowClosed to call StopIntro, got events %v", events)
 	}
 
 	// Back transition returns to navigation list cleanly.

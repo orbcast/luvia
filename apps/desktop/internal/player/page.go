@@ -601,12 +601,15 @@ func (p *Page) takePlayer(system *ui.VideoPlayer, err error, seq uint64) {
 	p.invalidate()
 }
 
-// Close cancels any in-flight stream open, releases the active system player,
-// and flushes pending settings. It is safe to call more than once or on nil.
+// Close cancels any in-flight resolve or stream open, releases the active
+// system player, and flushes pending settings. It is safe to call more than
+// once or on nil.
 func (p *Page) Close() {
 	if p == nil {
 		return
 	}
+	p.gen++
+	p.loading = false
 	p.cancelOpen()
 	p.releasePlayer()
 	p.flushSettings()

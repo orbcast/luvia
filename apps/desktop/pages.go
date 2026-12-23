@@ -89,21 +89,20 @@ func newPageSet(deps pageDeps) *pageSet {
 		OnBrowseLibrary: func() { deps.shell.Navigate(appshell.Library) },
 	})
 	var playerWin *mygo.Window
-	var closingPlayer bool
 	var allSources []source.Source
 	if deps.profile.rules != nil {
 		allSources = deps.profile.rules.Sources()
 	}
 	closePlayerWin := func() {
+		deps.intro.Stop()
+		deps.intro.SetInvalidate(deps.window.Refresh)
 		if playerWin == nil {
 			return
 		}
-		closingPlayer = true
 		win := playerWin
 		playerWin = nil
 		win.Close()
-		closingPlayer = false
-		if w := deps.window.Current(); w != nil {
+		if w := deps.window.Current(); w != nil && !deps.window.Closing() {
 			w.Focus()
 		}
 	}
@@ -118,7 +117,9 @@ func newPageSet(deps pageDeps) *pageSet {
 		Images:  deps.profile.images,
 		Cache:   deps.profile.video,
 		Refresh: func() {
-			deps.window.Refresh()
+			if w := deps.window.Current(); w != nil && !deps.window.Closing() {
+				w.Invalidate()
+			}
 			if playerWin != nil {
 				playerWin.Invalidate()
 			}
@@ -140,6 +141,7 @@ func newPageSet(deps pageDeps) *pageSet {
 		},
 		OpenPlayerWindow: func(title string, view func(*ui.Context)) {
 			if playerWin != nil {
+				deps.intro.SetInvalidate(playerWin.Invalidate)
 				playerWin.SetTitle(title)
 				playerWin.Show()
 				playerWin.Focus()
@@ -153,13 +155,16 @@ func newPageSet(deps pageDeps) *pageSet {
 				Content:         ui.View(view),
 			})
 			playerWin = w
+			deps.intro.SetInvalidate(w.Invalidate)
 			w.OnClosed(func() {
-				if closingPlayer {
+				if playerWin != w {
 					return
 				}
 				playerWin = nil
+				deps.intro.Stop()
+				deps.intro.SetInvalidate(deps.window.Refresh)
 				set.router.PlayerWindowClosed()
-				if mainWin := deps.window.Current(); mainWin != nil {
+				if mainWin := deps.window.Current(); mainWin != nil && !deps.window.Closing() {
 					mainWin.Focus()
 				}
 			})
@@ -177,6 +182,8 @@ func newPageSet(deps pageDeps) *pageSet {
 		PlayerSettingsPath: filepath.Join(deps.userData, "player.json"),
 		PlayerWatchPath:    filepath.Join(deps.userData, "watch.json"),
 		Intro:              func() { deps.intro.Start(nil) },
+		IntroView:          deps.intro.View,
+		StopIntro:          deps.intro.Stop,
 		Base:               func(c *ui.Context) ui.Element { return set.navView(c, deps.shell.Selected()) },
 	})
 	return set

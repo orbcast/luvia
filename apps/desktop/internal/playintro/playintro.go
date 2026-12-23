@@ -28,6 +28,7 @@ const holdAfter = 250 * time.Millisecond
 type Controller struct {
 	invalidate func()
 	player     *ui.VideoPlayer
+	timer      *time.Timer
 	active     bool
 	done       func()
 }
@@ -35,6 +36,18 @@ type Controller struct {
 // New returns a controller. invalidate redraws the window when the intro
 // starts or ends; it may be nil in tests.
 func New(invalidate func()) *Controller { return &Controller{invalidate: invalidate} }
+
+// SetInvalidate points future intro redraws at the window hosting playback.
+func (c *Controller) SetInvalidate(invalidate func()) { c.invalidate = invalidate }
+
+// Stop stops any running intro and releases its player and timer.
+func (c *Controller) Stop() {
+	wasActive := c.active
+	c.stop()
+	if wasActive && c.invalidate != nil {
+		c.invalidate()
+	}
+}
 
 // Active reports whether the intro is showing.
 func (c *Controller) Active() bool { return c.active }
@@ -67,7 +80,7 @@ func (c *Controller) Start(after func()) {
 	if delay <= holdAfter {
 		delay = holdAfter
 	}
-	time.AfterFunc(delay, func() {
+	c.timer = time.AfterFunc(delay, func() {
 		mygo.RunOnMain(func() {
 			if c.player != player {
 				return // a newer intro replaced this one
@@ -91,6 +104,10 @@ func (c *Controller) finish() {
 
 // stop closes the running player, if any.
 func (c *Controller) stop() {
+	if c.timer != nil {
+		c.timer.Stop()
+		c.timer = nil
+	}
 	if c.player != nil {
 		c.player.Close()
 	}

@@ -16,9 +16,17 @@ type Window interface {
 type Main struct {
 	create  func() Window
 	current Window
+	closing bool
 }
 
 func New(create func() Window) *Main { return &Main{create: create} }
+
+// SetClosing marks the application as quitting so Refresh never recreates a
+// closed window during shutdown.
+func (m *Main) SetClosing(closing bool) { m.closing = closing }
+
+// Closing reports whether the application is shutting down.
+func (m *Main) Closing() bool { return m.closing }
 
 // Current reports the open window, or nil while there is none. Callers reach
 // the native window through it rather than keeping a second handle that a
@@ -36,6 +44,9 @@ func (m *Main) Open() {
 
 // Refresh recreates a closed window and updates its selected state.
 func (m *Main) Refresh() {
+	if m.closing {
+		return
+	}
 	if m.current == nil {
 		m.Open()
 	}
