@@ -726,6 +726,9 @@ func stageBands(picture, stage ui.Rect) []stageBand {
 // while the viewer has it on: an empty layer with no reason reads like a broken
 // player rather than a show nobody has commented on.
 func (p *Page) stageDanmakuWhy(c *ui.Context, m locales.Messages) {
+	if p.notice != noticeNone {
+		return
+	}
 	ui.Row(c).Absolute().Left(0).Right(0).Bottom(stageEdge * 3).Justify(ui.Center).Children(func() {
 		ui.Text(c, p.danmakuWhyLine(m)).FontSize(12).TextColor(design.PlayerMuted())
 	})
