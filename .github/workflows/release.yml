@@ -18,10 +18,11 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # 发布前先过一遍与 CI 相同的门禁，避免把坏版本推给人下载。
+  # 发布前先过一遍门禁（仅 git、静态检查、CGO_ENABLED=0 测试与生成物一致性，
+  # 不依赖 macOS 工具链），避免被 macos-latest 队列卡住导致整条发版超时。
   gate:
     name: gate
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
         with:
