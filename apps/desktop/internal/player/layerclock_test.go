@@ -3,6 +3,8 @@ package player
 import (
 	"testing"
 	"time"
+
+	"luvia/apps/desktop/internal/source"
 )
 
 // A player that reports its playhead once a second still has to show comments
@@ -92,5 +94,56 @@ func TestLayerClockHoldsStillOnAStandingReport(t *testing.T) {
 	}
 	if got, want := c.read(3*time.Second, start.Add(2*time.Second), 1), 3*time.Second; got != want {
 		t.Fatalf("resumed = %v, want %v", got, want)
+	}
+}
+
+func TestLayerPositionFreezesWhenPausedOrBuffering(t *testing.T) {
+	now := time.Unix(100, 0)
+	pos := 5 * time.Second
+	p := &Page{
+		started:  true,
+		danmaku:  true,
+		playing:  true,
+		rate:     1,
+		comments: []source.Danmaku{{At: 5 * time.Second, Text: "hi"}},
+		now:      func() time.Time { return now },
+		playhead: func() time.Duration { return pos },
+	}
+
+	// Advancing while playing.
+	if got := p.layerPosition(); got != 5*time.Second {
+		t.Fatalf("initial = %v, want 5s", got)
+	}
+	now = now.Add(300 * time.Millisecond)
+	if got := p.layerPosition(); got != 5300*time.Millisecond {
+		t.Fatalf("walking = %v, want 5.3s", got)
+	}
+
+	// Pausing holds the walked position across wall-clock time.
+	p.playing = false
+	now = now.Add(10 * time.Second)
+	if got := p.layerPosition(); got != 5300*time.Millisecond {
+		t.Fatalf("paused = %v, want frozen 5.3s", got)
+	}
+
+	// Resuming continues from the frozen point without jumping ahead.
+	p.playing = true
+	now = now.Add(200 * time.Millisecond)
+	if got := p.layerPosition(); got != 5500*time.Millisecond {
+		t.Fatalf("resumed = %v, want 5.5s", got)
+	}
+
+	// Buffering/loading also freezes the layer.
+	p.loading = true
+	now = now.Add(5 * time.Second)
+	if got := p.layerPosition(); got != 5500*time.Millisecond {
+		t.Fatalf("loading = %v, want frozen 5.5s", got)
+	}
+
+	// Without synthetic playhead and with nil VideoPlayer, layerAdvancing is false.
+	p.loading = false
+	p.playhead = nil
+	if p.layerAdvancing() {
+		t.Fatal("nil VideoPlayer should not advance danmaku layer")
 	}
 }

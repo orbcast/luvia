@@ -51,3 +51,29 @@ func TestMainWindowReactivation(t *testing.T) {
 		t.Fatal("closed windows received further updates")
 	}
 }
+
+func TestMainWindowClosingPreventsRecreateOnRefresh(t *testing.T) {
+	created := 0
+	var closedFn func()
+	main := appwindow.New(func() appwindow.Window {
+		created++
+		w := &windowStub{}
+		closedFn = func() {
+			if w.closed != nil {
+				w.closed()
+			}
+		}
+		return w
+	})
+	main.Open()
+	main.SetClosing(true)
+	closedFn()
+	before := created
+	main.Refresh()
+	if created != before {
+		t.Fatalf("Refresh recreated window while closing: created %d -> %d", before, created)
+	}
+	if !main.Closing() {
+		t.Fatal("expected Closing() to remain true")
+	}
+}

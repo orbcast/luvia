@@ -75,10 +75,7 @@ func main() {
 			w := mygo.NewWindow(mygo.WindowOptions{
 				Title: "Luvia", Width: 1100, Height: 720, MinWidth: 400, MinHeight: 400,
 				StateKey: "main", TitleBarStyle: mygo.TitleBarHidden, HideWindowButtons: !native,
-				Content: ui.View(func(c *ui.Context) {
-					shell.View(c)
-					introCtrl.View(c)
-				}),
+				Content: ui.View(func(c *ui.Context) { shell.View(c) }),
 			})
 			shell.SetWindow(w)
 			// The desktop decides which window buttons its title bars have and
@@ -180,6 +177,8 @@ func main() {
 		if runtime.GOOS == "darwin" {
 			mygo.App.OnWindowAllClosed(func() {})
 		}
+		mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) { window.SetClosing(true); introCtrl.Stop() })
+		mygo.App.OnQuitCanceled(func() { window.SetClosing(false) })
 		mygo.App.OnActivate(func(visible bool) {
 			if !visible {
 				window.Open()

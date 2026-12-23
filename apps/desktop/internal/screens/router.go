@@ -73,6 +73,8 @@ type Deps struct {
 	ClosePlayerWindow func()
 	PlayerWindowTitle func(title string)
 	Intro             func()
+	IntroView         func(*ui.Context)
+	StopIntro         func()
 	OpenVideo         func(string) (*ui.VideoPlayer, error)
 	// PlayerSettingsPath is the file the player keeps its own preferences
 	// (the comment layer's setup, and how each title's episodes are read) in,
@@ -125,7 +127,11 @@ func (r *Router) View(c *ui.Context) ui.Element {
 		if r.deps.WindowFullScreen != nil {
 			r.player.SyncFullScreen(r.deps.WindowFullScreen())
 		}
-		return r.player.View(c)
+		el := r.player.View(c)
+		if r.deps.IntroView != nil {
+			r.deps.IntroView(c)
+		}
+		return el
 	}
 	motion := detailForwardMotion
 	if r.goingBack {
@@ -171,6 +177,9 @@ func (r *Router) playerView(c *ui.Context) {
 		r.deps.PlayerWindowTitle(title)
 	}
 	r.player.View(c)
+	if r.deps.IntroView != nil {
+		r.deps.IntroView(c)
+	}
 }
 
 func formatPlayerTitle(show, episode string) string {
@@ -204,9 +213,6 @@ func (r *Router) openPlayerWithLine(src source.Source, d source.Detail, episodes
 	if src != nil {
 		r.player.SetSource(src)
 	}
-	if r.deps.Intro != nil {
-		r.deps.Intro()
-	}
 	r.player.OpenWithLine(d, episodes, index, lineID)
 	epTitle := ""
 	if index >= 0 && index < len(episodes) {
@@ -216,10 +222,16 @@ func (r *Router) openPlayerWithLine(src source.Source, d source.Detail, episodes
 	r.lastTitle = title
 	if r.deps.OpenPlayerWindow != nil {
 		r.deps.OpenPlayerWindow(title, r.playerView)
+		if r.deps.Intro != nil {
+			r.deps.Intro()
+		}
 		return
 	}
 	r.mode = modePlayer
 	r.setWindowButtons(true)
+	if r.deps.Intro != nil {
+		r.deps.Intro()
+	}
 	r.refresh()
 }
 
@@ -247,12 +259,18 @@ func (r *Router) Back() {
 // PlayerWindowClosed cleans up playback when the independent player window is
 // closed by the user or window manager.
 func (r *Router) PlayerWindowClosed() {
+	if r.deps.StopIntro != nil {
+		r.deps.StopIntro()
+	}
 	r.player.Close()
 	r.detail.RefreshWatch()
 	r.refresh()
 }
 
 func (r *Router) backFromPlayer() {
+	if r.deps.StopIntro != nil {
+		r.deps.StopIntro()
+	}
 	if r.deps.ClosePlayerWindow != nil {
 		r.player.Close()
 		r.deps.ClosePlayerWindow()
@@ -278,6 +296,9 @@ func (r *Router) Reset() {
 func (r *Router) Close() {
 	if r == nil {
 		return
+	}
+	if r.deps.StopIntro != nil {
+		r.deps.StopIntro()
 	}
 	r.player.Close()
 	if r.deps.ClosePlayerWindow != nil {

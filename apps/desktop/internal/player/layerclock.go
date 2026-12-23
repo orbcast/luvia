@@ -93,14 +93,48 @@ func (c *layerClock) walk(now time.Time) time.Duration {
 	return c.at + time.Duration(float64(since)*pace)
 }
 
+// layerAdvancing reports whether the picture is currently moving forward, so
+// the comment layer should advance its clock and request animation frames.
+// While paused, loading, scrubbing, buffering, or waiting on a new stream the
+// comments hold still at the current playhead.
+func (p *Page) layerAdvancing() bool {
+	if !p.started || !p.playing || p.loading || p.scrubbing {
+		return false
+	}
+	if p.playhead != nil {
+		return true
+	}
+	return p.player != nil && p.player.Ready() && p.player.Playing()
+}
+
 // layerPosition is where the layer draws its comments from: the playhead as the
 // player reports it, carried across the frames between reports by the clock of
-// the screen. Paging a comment list the source gave no times for walks a moment
-// of its own and is left as it was, since there is no playhead behind it.
+// the screen. While paused, loading, scrubbing, or buffering, the clock holds
+// still so comments pause with the picture and resume without jumping.
 func (p *Page) layerPosition() time.Duration {
+	pos := p.position()
 	if !p.started || !p.danmaku || !timedComments(p.comments) {
 		p.layer.ok = false
-		return p.position()
+		return pos
 	}
-	return p.layer.read(p.position(), p.now(), p.rate)
+	now := p.now()
+	if !p.layerAdvancing() {
+		if p.scrubbing {
+			p.layer.ok = false
+			return time.Duration(p.scrub * float64(p.duration()))
+		}
+		if p.layer.ok {
+			drift := pos - p.layer.last
+			if drift < -sampleTolerance || drift > sampleTolerance {
+				p.layer.start(pos, now, p.rate)
+				return pos
+			}
+			p.layer.sampled = now
+			p.layer.told = now
+			return p.layer.at
+		}
+		p.layer.start(pos, now, p.rate)
+		return pos
+	}
+	return p.layer.read(pos, now, p.rate)
 }
