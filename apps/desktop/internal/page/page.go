@@ -113,7 +113,7 @@ func Hint(text func() string) ui.Element {
 // Waiting is a drop breathing beside what is awaited.
 func Waiting(text func() string) ui.Element {
 	return ui.Row().Role(ui.RoleStatus).Style(s.Gap(12), s.Align(s.Center)).Children(func() {
-		shape.Alive(ui.Box().Style(s.Size(14), s.NoShrink(true)), design.Accent)
+		shape.Busy(ui.Box().Style(s.Size(14), s.NoShrink(true)), design.Accent)
 		Line(text)
 	})
 }

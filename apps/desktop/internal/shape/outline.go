@@ -105,17 +105,30 @@ func breathing(share float32) Outline {
 }
 
 // Breath is a drop's own clock. The zero value starts at the first paint.
-type Breath struct{ since time.Time }
+type Breath struct {
+	since time.Time
+	// held is how far the drop had come when Hold stopped it.
+	held time.Duration
+}
+
+// Hold is the drop as it stands, for a window at the back. Outline goes on
+// from there.
+func (b *Breath) Hold(p *ui.Painter) Outline {
+	if !b.since.IsZero() {
+		b.held, b.since = p.Now().Sub(b.since), time.Time{}
+	}
+	return breathing(float32(b.held.Seconds() / design.BreathTime.Seconds()))
+}
 
 // Outline is the drop's outline now, asking for the next frame unless the
 // desktop wants less motion, when the drop rests.
 func (b *Breath) Outline(p *ui.Painter) Outline {
 	if p.ReduceMotion() {
-		b.since = time.Time{}
+		*b = Breath{}
 		return Drop()
 	}
 	if b.since.IsZero() {
-		b.since = p.Now()
+		b.since = p.Now().Add(-b.held)
 	}
 	p.AnimationFrameRate(design.SlowRate)
 	return breathing(float32(p.Now().Sub(b.since).Seconds() / design.BreathTime.Seconds()))

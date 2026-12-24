@@ -62,8 +62,24 @@ func Plain(el ui.Element, o Outline, c s.Color) ui.Element {
 	return el.Draw(func(p *ui.Painter, r ui.Rect) { Fill(p, o, r, c) })
 }
 
-// Alive fills el with a breathing drop.
+// Alive fills el with a drop that breathes while its window is the active one.
+// The pages lie open behind the player, where it would cost frames unseen.
 func Alive(el ui.Element, c s.Color) ui.Element {
+	b, active := &Breath{}, ui.Current().WindowActive()
+	el.Draw(func(p *ui.Painter, r ui.Rect) {
+		o := b.Hold
+		if active.Peek() {
+			o = b.Outline
+		}
+		Fill(p, o(p), r, c)
+	})
+	ui.Watch(active.Get, func(_, _ bool) { el.Repaint() })
+	return el
+}
+
+// Busy fills el with a drop that breathes in any window, as something is
+// waited for.
+func Busy(el ui.Element, c s.Color) ui.Element {
 	b := &Breath{}
 	return el.Draw(func(p *ui.Painter, r ui.Rect) { Fill(p, b.Outline(p), r, c) })
 }
