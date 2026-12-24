@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -28,6 +29,27 @@ const commentsBody = `{"results": [
 	{"content": "opening", "context": {"position_seconds": 3, "episode_id": "ep-1"}, "author": {"nickname": "Bo"}},
 	{"content": "other episode", "context": {"position_seconds": 10, "episode_id": "ep-2"}}
 ]}`
+
+// TestCommentsKeepTheirFractionOfASecond covers a time that is not a whole
+// second: rounded, the comment crosses the picture up to a second off its moment.
+func TestCommentsKeepTheirFractionOfASecond(t *testing.T) {
+	client := &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+		return reply(http.StatusOK, `{"results": [
+			{"content": "a", "context": {"position_seconds": 302.4, "episode_id": "ep-1"}},
+			{"content": "b", "context": {"position_seconds": "303.75", "episode_id": "ep-1"}},
+			{"content": "c", "context": {"position_seconds": 304, "episode_id": "ep-1"}}]}`), nil
+	})}
+	rule := strings.Replace(commentsRule, `{"fn": "int", "args": ["context.position_seconds"]}`, `"context.position_seconds"`, 1)
+	got, err := buildSource(t, rule, client).(source.Commenter).Comments(context.Background(), source.Episode{ID: "ep-1"}, 10)
+	if err != nil || len(got) != 3 {
+		t.Fatalf("Comments = %v, %v", got, err)
+	}
+	for i, want := range []time.Duration{302400 * time.Millisecond, 303750 * time.Millisecond, 304 * time.Second} {
+		if d := got[i].At - want; d < -time.Millisecond || d > time.Millisecond {
+			t.Fatalf("%q is at %v, want %v", got[i].Text, got[i].At, want)
+		}
+	}
+}
 
 func TestCommentsKeepTheEpisodeAndSortByTime(t *testing.T) {
 	client := &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {

@@ -401,8 +401,8 @@ func (s *sourceImpl) Comments(ctx context.Context, episode source.Episode, limit
 			Author: s.evalString(field(block.Output.Fields, "author"), sc),
 		}
 		if value, ok := s.eval(field(block.Output.Fields, "at"), sc); ok {
-			if seconds, ok := toInt(value); ok {
-				comment.At = time.Duration(seconds.(int)) * time.Second
+			if seconds, ok := toFloat(value); ok {
+				comment.At = time.Duration(seconds * float64(time.Second))
 			}
 		}
 		if value, ok := s.eval(field(block.Output.Fields, "color"), sc); ok {
