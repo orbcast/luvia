@@ -23,12 +23,14 @@ Luvia 是一个视频播放器项目。仓库按独立应用组织，允许 Go /
 - [ADR 0001](docs/adr/0001-apps-and-packages.md)：应用放 `apps/<name>` 各自独立，确有至少两个消费者才提取 `packages/<name>`；`apps/luvia-rules` 保持自包含便于拆仓。
 - [ADR 0002](docs/adr/0002-layered-agent-rules.md)：规则按目录分层，根 9000、其他 6000 字符预算；能脚本化的条款进 `scripts/check-rules.py`；规则与代码冲突时在同一次变更里改掉一方。
 - [ADR 0003](docs/adr/0003-go-tool-pinned-cli.md)：`apps/desktop/go.mod` 用 `tool github.com/egoist/mygo/cmd/mygo` 固定 CLI，调用写 `go tool mygo ...`，不依赖全局安装；Go 版本靠 `GOTOOLCHAIN=auto` 自动切换。
-- [ADR 0004](docs/adr/0004-interface-and-brand-icons.md)：界面操作图标（Solar SVG、`currentColor`、`assets/ui-icons/solar/`、Iconify 脚本离线校验）与品牌应用图标（`assets/icons/` 母版 → `make icons` → Icon Composer/`actool` 或 `resources/icon.png`）是两条不同链路，要求不同、归属不同，因此各自成文，不合并也不互相替代。
+- [ADR 0004](docs/adr/0004-interface-and-brand-icons.md)：界面操作图标（Tabler SVG、`currentColor`、`assets/ui-icons/tabler/`、Iconify 脚本离线校验）与品牌应用图标（`assets/icons/` 母版 → `make icons` → Icon Composer/`actool` 或 `resources/icon.png`）是两条不同链路，要求不同、归属不同，因此各自成文，不合并也不互相替代。
 - [ADR 0005](docs/adr/0005-localized-messages.md)：文案进 `apps/desktop/locales/`，`go tool mygo generate` 生成 `catalog_gen.go`，界面只调用生成函数；测试用 `locales.In("en")` 取文案，语言跟随用 `i18n.SetLocaleFunc`。
 - [ADR 0006](docs/adr/0006-verification-gates.md)：`make check`、pre-commit、CI 共用一套命令；被拦下的问题修代码或修脚本，不绕过。
-- [ADR 0007](docs/adr/0007-desktop-shell.md)：桌面框架按导航、窗口、偏好分层，生产实现与 `tests/` 分目录；复用官方控件、玻璃、role 与语言持久化，单独保存主题；Solar 母版生成本地嵌入资源。
+- [ADR 0007](docs/adr/0007-desktop-shell.md)：桌面框架按导航、窗口、偏好分层，生产实现与 `tests/` 分目录；复用官方控件、role 与语言持久化，单独保存主题；图标母版生成本地嵌入资源。
 - [ADR 0008](docs/adr/0008-rule-dsl-and-engine.md)：源规则用声明式 DSL（分块步骤、受限选择器、闭集函数），desktop 只做通用解释；规则目录运行时加载，不编译期嵌入，坏规则隔离并留诊断。
-- [ADR 0009](docs/adr/0009-home-page-and-local-library.md)：发现页由源规则首页 + 本地观看库组合，Hero 取自横幅最多的分区并 6 秒轮播；进度与追剧只存本地、空态不造假数据；图片下载后在后台按最大边长缩放解码并缓存。
+- [ADR 0009](docs/adr/0009-home-page-and-local-library.md)：发现页由源规则首页 + 本地观看库组合，轮播取自横幅最多的分区、每 6 秒一张；进度与追剧只存本地、空态不造假数据；图片下载后在后台按最大边长缩放解码并缓存。
+- [ADR 0024](docs/adr/0024-immersive-interface.md)：界面按沉浸式设计稿整体重写，用一颗水滴表示选择、页面底色取自画面；图标改用 Tabler，形状与动效集中定义。
+- [ADR 0025](docs/adr/0025-player-in-its-own-window.md)：播放页使用独立窗口，详情页留在主窗口。
 
 应用自更新走 MyGo 的签名更新链路（[ADR 0022](docs/adr/0022-signed-auto-updates.md)）：`mygo keygen` 的私钥只在发布 secrets 与密码管理器，`mygo build` 给每个平台签出清单与存档，应用侧用 `plugins/updater/native` 的原生窗口验签安装；发布说明取自根目录 `CHANGELOG.md`。
 
@@ -43,11 +45,11 @@ Luvia 是一个视频播放器项目。仓库按独立应用组织，允许 Go /
 - CI 定义已入库且仓库已配置 `origin` 远端，但远端流水线尚未完整验证（包括交叉编译、覆盖率门槛与真实打包）；本地证书与公证同样未验证。pre-commit 与 commit-msg 需要每台机器执行一次 `make hooks`。
 - 规则仍有一部分只能靠人判断（职责归属、设计语义、文案是否清晰），`scripts/check-rules.py` 只覆盖可判定的部分，不能当作全部合规的证明。
 - `make icons` 依赖 `dwebp`（`brew install webp`）或带 Pillow 的 `python3`；生成物已入库，日常构建不需要这两个工具。
-- 桌面框架只覆盖导航、发现页、资源库页与应用边界；`ui.List`、`ui.Table`、多窗口、`mygo.WatchFiles` 等尚未使用。
-- 图片缓存按 `sha256(url)` 落盘，磁盘默认 128 MiB、解码后的位图默认 96 MiB，两份预算都按最近使用时间淘汰，页面再次取用被淘汰的图片时从磁盘重解码而不走网络（细节见 [ADR 0012](docs/adr/0012-artwork-cache-budget.md)）；视频缓存有字节上限与 LRU（默认磁盘 2 GiB、单对象 512 MiB），按范围读取的对象以 `.cache.part` 常驻并同样计入预算与淘汰，HLS 的段与密钥同样缓存；播放页解析成功后会在后台预热下一集的前几个分片，非 HLS 地址不预热；预热写入的对象在没人读之前记为未观看，占用不超过预算四分之一，淘汰时先删未观看的再按 LRU 删读过的，所以回退历史数据不会因为一次预热而被挤掉（细节见 [ADR 0010](docs/adr/0010-video-cache-proxy.md)）。
+- `ui.List`、`ui.Table`、多窗口、`mygo.WatchFiles` 等尚未使用。
+- 图片缓存按 `sha256(url)` 落盘，磁盘默认 128 MiB、解码后的位图默认 128 MiB，两份预算都按最近使用时间淘汰，页面再次取用被淘汰的图片时从磁盘重解码而不走网络（细节见 [ADR 0012](docs/adr/0012-artwork-cache-budget.md)）；视频缓存有字节上限与 LRU（默认磁盘 2 GiB、单对象 512 MiB），按范围读取的对象以 `.cache.part` 常驻并同样计入预算与淘汰，HLS 的段与密钥同样缓存；播放页解析成功后会在后台预热下一集的前几个分片，非 HLS 地址不预热；预热写入的对象在没人读之前记为未观看，占用不超过预算四分之一，淘汰时先删未观看的再按 LRU 删读过的，所以回退历史数据不会因为一次预热而被挤掉（细节见 [ADR 0010](docs/adr/0010-video-cache-proxy.md)）。
 - 真实 HLS 播放仍依赖系统解码器：macOS 的 AVFoundation 原生支持，Linux 需要 `gstreamer1.0-plugins-bad` 提供 hlsdemux，当前 Linux 开发机未安装且无 root，故真实 HLS 在本机无法播放（与缓存无关）。本机旧版 GStreamer/无 root 环境下连本地 mp4 也无法出首帧，Linux 的真实播放验证要换到 macOS 或装有完整插件的机器上做。本地库格式为 version 1 的 JSON，尚无迁移代码。
-- 详情页与播放页已实现：弹幕优先按剧名与集数从站外弹幕源（`internal/danmaku`，当前是 B 站）取，取不到时回落到规则的 `comments` 块，评论页签按具体原因说明空在哪一步；弹幕已支持开关及显示区域、不透明度、字号、速度、行数等设置（持久化于 `player.json`）；字幕只有 `ToggleSubtitle` 开关、没有数据来源；画中画未实现（`icons.Weighed` 尚无调用方，播放页仍用 `plugins/glass`）；评分、收藏数、放送资料等参考图字段上游未提供，界面按真实字段（类型、地区、年份、话数、导演、演员、标签）展示；片单聚合（跨源）尚未实现；资源库页已支持触底分页加载与视口行级虚拟化；发现页只用一个源，Hero 的“横幅最多分区”是布局启发式而非规则概念。
-- `internal/videocache` 已拆出 `guard.go` 与 `hls.go`（`guard.go` 已补齐 DNS 私网/混合 IP 过滤单测），本地回环代理启用随机会话令牌并默认拦截私网、回环与链路本地目标，完整 `.cache` 文件采用临时文件原子落盘，默认客户端不再对完整响应体设 60s 硬超时；`internal/source/engine` 默认 HTTP 客户端已补齐超时与重定向防护（禁 HTTPS→HTTP 降级、跨主机剥离认证头）；`internal/media` 默认客户端已设超时并采用唯一临时文件原子写入；`internal/preferences` 按规则声明的变量白名单注入环境变量，种子文件已泛化为 `access.seed`（兼容旧版 `kanju.seed` 且支持多密钥读取），`prodseed` 缺失或非法盐值不再回退公开开发盐，且已移除测试专用导出 `OpenSeedForTest`；`main.go` 默认源已改由 `rule.json` 的可选 `"default": true` 字段驱动；`internal/home`、`internal/player`（已拆出 `comments.go` 与 `danmaku_layout.go`）与 `internal/screens` 在切换源重建页面时释放旧实例。
+- 详情页与播放页已实现：弹幕优先按剧名与集数从站外弹幕源（`internal/danmaku`，当前是 B 站）取，取不到时回落到规则的 `comments` 块，评论页签按具体原因说明空在哪一步；弹幕已支持开关及显示区域、不透明度、字号、速度、行数等设置（持久化于 `player.json`）；字幕只有 `ToggleSubtitle` 开关、没有数据来源；画中画未实现；评分、收藏数、放送资料等参考图字段上游未提供，界面按真实字段（类型、地区、年份、话数、导演、演员、标签）展示；片单聚合（跨源）尚未实现；资源库页已支持触底分页加载，封面只在接近视口时创建；发现页只用一个源，轮播的“横幅最多分区”是布局启发式而非规则概念。
+- `internal/videocache` 已拆出 `guard.go` 与 `hls.go`（`guard.go` 已补齐 DNS 私网/混合 IP 过滤单测），本地回环代理启用随机会话令牌并默认拦截私网、回环与链路本地目标，完整 `.cache` 文件采用临时文件原子落盘，默认客户端不再对完整响应体设 60s 硬超时；`internal/source/engine` 默认 HTTP 客户端已补齐超时与重定向防护（禁 HTTPS→HTTP 降级、跨主机剥离认证头）；`internal/media` 默认客户端已设超时并采用唯一临时文件原子写入；`internal/preferences` 按规则声明的变量白名单注入环境变量，种子文件已泛化为 `access.seed`（兼容旧版 `kanju.seed` 且支持多密钥读取），`prodseed` 缺失或非法盐值不再回退公开开发盐，且已移除测试专用导出 `OpenSeedForTest`；`main.go` 默认源已改由 `rule.json` 的可选 `"default": true` 字段驱动；`internal/home`、`internal/player`与其他页面由 `pages.go` 组装，切换源重建页面时释放旧实例。
 - 仍需后续决策或环境验证的事项：`mygo.json` 的 `identifier` 仍为占位符 `com.example.luvia`（变更影响数据目录与单实例身份，需用户确认正式域名）；跨平台打包、真实 HLS 播放与签名自动更新端到端流程待在对应原生环境验证。
 
 ## 下一步

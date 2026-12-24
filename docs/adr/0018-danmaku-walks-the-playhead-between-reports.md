@@ -1,6 +1,6 @@
 # 0018 弹幕层自己走播放头，不等播放器的报告
 
-- 状态：已采纳
+- 状态：已采纳；决定仍然有效；`wait.go`、`playTick` 与 `flyingComments` 已随 [ADR 0024](0024-immersive-interface.md) 删除，弹幕改在 `internal/player/layer.go` 的绘制期推进，相关用例在 `internal/player/layer_test.go`
 - 日期：2026-11-23
 
 ## 背景

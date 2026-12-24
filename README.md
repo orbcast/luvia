@@ -4,7 +4,7 @@
 
 Luvia 是一个视频播放器项目，按独立应用和共享能力组织代码，允许各应用选择适合自身需求的语言与框架，例如 Go / MyGo 或 Swift / SwiftUI。共同治理原则见根目录 [AGENTS.md](AGENTS.md)，技术专属约束由各应用维护；正式架构、功能、契约与指南文档统一由 [docs/README.md](docs/README.md) 导航，供 Agent 与人类共同参考。
 
-当前可运行代码是 Go + [MyGo](https://mygo.run) 桌面框架，已实现左侧导航、原生窗口顶栏、系统菜单、主题和语言选择，以及发现、资源库、详情与播放页面，视频播放走来源规则解析与系统视频组件。该应用采用 MyGo 自绘的原生 UI，不加载网页、不使用 WebView；目前没有 Swift 工程。应用导航与新增应用约定见 [apps/README.md](apps/README.md)，桌面使用说明见 [apps/desktop/README.md](apps/desktop/README.md)。以下环境、命令和 MyGo 开发说明均针对当前桌面应用。
+当前可运行代码是 Go + [MyGo](https://mygo.run) 桌面框架，已实现顶部导航、系统菜单、主题和语言选择，以及发现、资源库、追剧、搜索、设置、详情与播放页面，视频播放走来源规则解析与系统视频组件。该应用采用 MyGo 自绘的原生 UI，不加载网页、不使用 WebView；目前没有 Swift 工程。应用导航与新增应用约定见 [apps/README.md](apps/README.md)，桌面使用说明见 [apps/desktop/README.md](apps/desktop/README.md)。以下环境、命令和 MyGo 开发说明均针对当前桌面应用。
 
 ## 环境要求
 
@@ -21,7 +21,7 @@ apps/                  独立应用，可使用不同语言和工程形式
     README.md           本端环境、命令与平台说明
     AGENTS.md           Go/MyGo 专属编码与测试约束
     main.go             入口、平台 API 与依赖组装
-    internal/appshell/  应用Tabbar、菜单与设计 Token
+    internal/appshell/  应用导航、窗口按钮与菜单
     internal/appwindow/ 主窗口关闭与重新激活
     internal/preferences/ 主题偏好读写
     tests/              独立的行为测试，通过公开接口验证实现
@@ -37,7 +37,7 @@ packages/              确有多个消费者的可复用模块，按语言选择
 assets/                跨端共享的正式品牌与界面素材母版，禁止临时工作产物
   README.md            素材归属、格式与生成说明
   icons/               品牌图标源文件（矢量 SVG + 无损 WebP）+ 说明
-  ui-icons/solar/      导航 Solar Linear SVG 母版与来源清单
+  ui-icons/tabler/     界面图标 Tabler SVG 母版与来源清单
 scripts/icons.sh        图标母版 → 当前桌面应用图标文件（make icons）
 scripts/check-rules.py  仓库规则检查：临时产物、文档链接与索引、AGENTS 预算、文案与配色字面量
 .githooks/pre-commit    提交前跑 make check（克隆后执行一次 make hooks 启用）
@@ -62,9 +62,9 @@ Makefile                当前 MyGo 桌面应用的开发、测试、打包入�
 
 ## 设计与界面图标
 
-界面配色与深浅主题的语义 Token 见 [DESIGN.md](DESIGN.md)。设计变化须同步该文档与受影响应用的实际 Token 定义；当前桌面框架已接入画布、导航与主题 Token。用户提供的参考图片不放入项目，Agent 任务文件和一次性脚手架使用 OS 临时目录，详见 [AGENTS.md](AGENTS.md) 与 [素材目录约束](assets/README.md)。
+界面配色与深浅主题的语义 Token 见 [DESIGN.md](DESIGN.md)。设计变化须同步该文档与受影响应用的实际 Token 定义；桌面端全部页面已接入，Token 位于 `apps/desktop/internal/design/`。用户提供的参考图片不放入项目，Agent 任务文件和一次性脚手架使用 OS 临时目录，详见 [AGENTS.md](AGENTS.md) 与 [素材目录约束](assets/README.md)。
 
-操作、导航与状态图标统一使用 Solar SVG，通过可复用的 [use-iconify-skill](.agents/skills/use-iconify-skill/SKILL.md) 查询、分页、下载和离线校验。技能支持其他 Iconify 集合，本项目的 Solar 限制由根目录 `AGENTS.md` 规定；品牌应用图标继续使用下文的独立流程。导航 SVG 已存放在 `assets/ui-icons/solar/`，由 `scripts/generate-desktop-icons.py` 生成桌面嵌入资源。
+操作、导航与状态图标统一使用 Tabler SVG，通过可复用的 [use-iconify-skill](.agents/skills/use-iconify-skill/SKILL.md) 查询、分页、下载和离线校验。技能支持其他 Iconify 集合，本项目的 Tabler 限制由根目录 `AGENTS.md` 规定；品牌应用图标继续使用下文的独立流程。图标母版存放在 `assets/ui-icons/tabler/`，由 `scripts/generate-desktop-icons.py` 生成桌面嵌入资源。
 
 ## 常用命令
 
@@ -80,9 +80,9 @@ make rules    # 只跑仓库规则检查（文档、命令、依赖方向、密�
 make i18n     # 校验 catalogs 的占位符与复数形式（译文完整性由 make rules 拦）
 make cover    # 语句覆盖率门槛，生成代码不计（CI 执行）
 make race     # 竞态检测（CI 执行）
-make check-gen # 确认 catalogs 与 Solar 生成代码同步（CI 执行）
+make check-gen # 确认 catalogs 与图标生成代码同步（CI 执行）
 make hooks    # 启用 pre-commit 与 commit-msg（每个克隆一次）
-make icons-check  # 校验 assets/ui-icons 的 Solar 图标（尚无图标时跳过）
+make icons-check  # 校验 assets/ui-icons 的 Tabler 图标（尚无图标时跳过）
 make icons    # 改了图标母版后同步到应用
 make doctor   # 检查环境
 make skills   # 更新 .agents/skills
@@ -206,4 +206,4 @@ macOS 产物未签名时首次打开会被 Gatekeeper 拦下，右键“打开�
 
 本项目自有代码、文档与配置采用 [MIT + NO CLAUDE License（MITNC-1.0）](LICENSE)（SPDX 标识：`LicenseRef-MITNC-1.0`），向除 Anthropic, PBC 及其关联方与受其控制的自动化系统外的任何个人或组织授予 MIT 风格的许可。由于限制特定主体，该协议属于 source-available（源码可用）协议，不符合 OSI 开源定义。
 
-第三方依赖与外部素材保留各自原有协议，例如 `assets/ui-icons/solar/` 下的 Solar 图标由 480 Design 创作，仍适用 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)（详见 [assets/ui-icons/solar/README.md](assets/ui-icons/solar/README.md)）。
+第三方依赖与外部素材保留各自原有协议，例如 `assets/ui-icons/tabler/` 下的 Tabler 图标由 Paweł Kuna 创作，适用 MIT（详见 [assets/ui-icons/tabler/README.md](assets/ui-icons/tabler/README.md)）；随桌面应用嵌入的 Red Hat Display 与 Red Hat Text 字体适用 [SIL OFL 1.1](apps/desktop/internal/design/fonts/OFL.txt)。
