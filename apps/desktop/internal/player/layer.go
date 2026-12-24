@@ -1,0 +1,378 @@
+package player
+
+import (
+	"slices"
+	"sort"
+	"time"
+	"unicode/utf8"
+
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+
+	"luvia/apps/desktop/internal/controls"
+	"luvia/apps/desktop/internal/design"
+	"luvia/apps/desktop/internal/shape"
+	"luvia/apps/desktop/internal/source"
+)
+
+// The layer's place in the picture: clear of the controls above and below.
+const (
+	layerTop, layerRest = 104, 340
+	laneHeight          = 44
+	// laneTail is how much farther than the picture is wide a comment goes in
+	// one crossing, so that most have left by its end.
+	laneTail = 420
+	// pinnedPad is around a pinned comment's words, on its pane.
+	pinnedPadX, pinnedPadY = 16, 4
+)
+
+// area is the band of the layer a setting uses, as shares of its height.
+var areas = [4]struct{ top, height float32 }{{0, 1}, {0, 0.5}, {0.25, 0.5}, {0.5, 0.5}}
+
+// seat is one comment with its place in the layer: its row, and when it enters,
+// which is the moment it was written at.
+type seat struct {
+	text  string
+	kind  int
+	row   int
+	entry time.Duration
+	// line is the text laid out, once it has been painted, and spans what it
+	// was laid out from.
+	line  *ui.TextLayout
+	spans []ui.Span
+}
+
+// plan is everything the seats of an episode follow from.
+type plan struct {
+	settings Settings
+	width    float32
+	rows     int
+	length   time.Duration
+}
+
+// seats gives each comment its row, in the order they enter. A row belongs to a
+// scrolling comment until its tail is in, and to a pinned one while it stays; a
+// comment that finds none free is left out rather than laid over another.
+func seats(items []source.Danmaku, pl plan) []seat {
+	if len(items) == 0 || pl.rows < 1 {
+		return nil
+	}
+	set, window := pl.settings, pl.settings.crossing()
+	at := func(i int) time.Duration { return items[i].At }
+	if !timed(items) {
+		at = func(i int) time.Duration { return spread(i, len(items), pl.length, window) }
+	}
+	order := make([]int, len(items))
+	for i := range order {
+		order[i] = i
+	}
+	slices.SortStableFunc(order, func(a, b int) int { return int(at(a) - at(b)) })
+
+	scroll, top, bottom := laneShare(set, pl.rows)
+	free := make([]time.Duration, pl.rows)
+	taken := make([]bool, pl.rows)
+	// find takes the first free row from first, counting by step.
+	find := func(first, count, step int, from, until time.Duration) int {
+		for n := range count {
+			if row := first + n*step; row >= 0 && row < pl.rows && (!taken[row] || from >= free[row]) {
+				free[row], taken[row] = until, true
+				return row
+			}
+		}
+		return -1
+	}
+	var out []seat
+	for _, i := range order {
+		kind := commentKind(i)
+		if !set.allows(kind) {
+			continue
+		}
+		entry := at(i)
+		row := -1
+		switch kind {
+		case kindScroll:
+			occupy := clampF((textWidth(items[i].Text, set.Size)+64)/float64(pl.width+laneTail), 0.12, 0.9)
+			row = find(0, scroll, 1, entry, entry+fraction(window, occupy))
+		case kindTop:
+			row = find((pl.rows-1)/2, top, 1, entry, entry+window)
+		default:
+			row = find(pl.rows-1, bottom, -1, entry, entry+window)
+		}
+		if row >= 0 {
+			out = append(out, seat{text: items[i].Text, kind: kind, row: row, entry: entry})
+		}
+	}
+	return out
+}
+
+// laneShare is how many rows each kind of comment may use. Scrolling ones start
+// at the top; the middle row holds a pinned one, and one or two at the bottom.
+func laneShare(set Settings, rows int) (scroll, top, bottom int) {
+	if set.Top && rows >= 3 {
+		top = 1
+	}
+	rest := rows - top
+	if set.Bottom {
+		bottom = min(2, max(1, rest/4))
+	}
+	if set.Scroll {
+		if scroll = rest - bottom; scroll < 1 {
+			scroll, bottom = 1, max(0, rest-1)
+		}
+	}
+	if top == 1 && scroll > (rows-1)/2 {
+		// The pinned row lies among theirs: they stop above it.
+		scroll = (rows - 1) / 2
+	}
+	return scroll, top, bottom
+}
+
+// commentKind says how a comment crosses. Sources name no kind, so two in five
+// are pinned, always the same ones.
+func commentKind(i int) int {
+	switch i % 5 {
+	case 2:
+		return kindTop
+	case 4:
+		return kindBottom
+	}
+	return kindScroll
+}
+
+// allows reports whether the settings let a kind through.
+func (s Settings) allows(kind int) bool {
+	switch kind {
+	case kindTop:
+		return s.Top
+	case kindBottom:
+		return s.Bottom
+	}
+	return s.Scroll
+}
+
+// textWidth is about how wide a comment is, to judge how long it holds a row.
+func textWidth(text string, size float32) float64 {
+	return float64(utf8.RuneCountInString(text)) * float64(size) * 0.95
+}
+
+// timed reports whether the comments carry moments. A list of reviews does not.
+func timed(items []source.Danmaku) bool {
+	return slices.ContainsFunc(items, func(c source.Danmaku) bool { return c.At > 0 })
+}
+
+// spread places a comment without a moment evenly across the episode.
+func spread(i, count int, length, window time.Duration) time.Duration {
+	step := max(length/time.Duration(count), window)
+	return time.Duration(i)*step + step/2
+}
+
+// danmakuLayer paints the comments over the picture, on every frame while they
+// move and none while they do not.
+func (v *view) danmakuLayer() {
+	band := func() (top, height float32) {
+		room := max(v.size.Get().Height-layerRest, laneHeight)
+		a := areas[v.settings.Get().Area]
+		return layerTop + room*a.top, room * a.height
+	}
+	el := ui.Box().AccessHidden(true).PassThrough(true).Style(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Overflow(s.Clip),
+		s.Top(func() float32 { top, _ := band(); return top }), s.Height(func() float32 { _, h := band(); return h }))
+	planned := ui.NewMemoFunc(func() []seat {
+		_, height := band()
+		set := v.settings.Get()
+		pl := plan{settings: set, width: v.size.Get().Width, rows: min(set.Lanes, int(height/laneHeight))}
+		items := v.comments.Get().items
+		if !timed(items) {
+			pl.length = v.duration()
+		}
+		return seats(items, pl)
+	}, nil)
+	el.Draw(func(p *ui.Painter, r ui.Rect) {
+		all := planned.Peek()
+		if len(all) == 0 {
+			return
+		}
+		var moving bool
+		var at time.Duration
+		ui.Untrack(func() bool { moving, at = v.advancing(), v.layerPosition(v.clock(p)); return moving })
+		set := v.settings.Peek()
+		window := set.crossing()
+		pace := (r.W + laneTail) / float32(window.Seconds())
+		first := sort.Search(len(all), func(i int) bool { return all[i].entry > at-2*window })
+		for i := first; i < len(all) && all[i].entry <= at; i++ {
+			all[i].paint(p, r, set, at-all[i].entry, window, pace)
+		}
+		if moving {
+			p.AnimationFrame()
+		}
+	})
+	ui.Effect(func() {
+		planned.Get()
+		v.advancing()
+		v.scrubbing.Get()
+		v.position()
+		el.Repaint()
+	})
+}
+
+func (c *seat) paint(p *ui.Painter, r ui.Rect, set Settings, since, window time.Duration, pace float32) {
+	if c.kind != kindScroll && since >= window {
+		return
+	}
+	if c.line == nil {
+		weight := design.Medium
+		if set.Bold {
+			weight = design.Bold
+		}
+		look := design.Body(set.Size, set.Size*1.5, weight)
+		c.spans = []ui.Span{{Text: c.text, Style: ui.TextShadow(0, 1, 3, design.Shade.Alpha(0.8*set.Opacity))}}
+		c.line = p.ShapeRichText(c.spans, s.Of(look, s.NoWrap(true)), 0)
+	}
+	ink, y := design.OnPicture.Alpha(set.Opacity), r.Y+float32(c.row)*laneHeight
+	if c.kind == kindScroll {
+		if x := r.X + r.W - pace*float32(since.Seconds()); x > r.X-c.line.Width {
+			p.TextSpans(c.line, c.spans, x, y, ink)
+		}
+		return
+	}
+	pill := ui.Rect{W: c.line.Width + 2*pinnedPadX, H: c.line.Height + 2*pinnedPadY, Y: y}
+	pill.X = r.X + (r.W-pill.W)/2
+	shape.Fill(p, shape.Pill(), pill, design.PictureInk.Alpha(0.45*set.Opacity))
+	p.TextSpans(c.line, c.spans, pill.X+pinnedPadX, y+pinnedPadY, ink)
+}
+
+// why is the word on a layer that is on and has nothing to show.
+func (v *view) why() string {
+	m, c := v.m(), v.comments.Get()
+	if !v.danmaku.Get() || len(c.items) > 0 || v.notice.Get() != noticeNone {
+		return ""
+	}
+	switch c.why {
+	case commentNoMatch:
+		return m.DanmakuNoMatch()
+	case commentNoEpisode:
+		return m.DanmakuNoEpisode()
+	case commentEmpty:
+		return m.DanmakuEmpty()
+	case commentFailed:
+		return m.DanmakuFailed()
+	case commentUnsupported:
+		return m.DanmakuUnsupported()
+	case commentLoading:
+		return m.DanmakuLoading()
+	default:
+		return ""
+	}
+}
+
+// settingsPane is the comment layer's settings, over the controls that open it.
+func (v *view) settingsPane() {
+	edit := func(change func(*Settings)) {
+		set := v.settings.Peek()
+		change(&set)
+		v.SetDanmakuSettings(set)
+	}
+	pane := ui.Column().Role(ui.RoleGroup).Label(func() string { return v.m().DanmakuSettings() }).Style(
+		s.Position(s.Absolute), s.Right(0), s.Bottom(128), s.Width(func() float32 { return min(376, v.size.Get().Width-2*v.edge()) }),
+		s.Padding(24), s.Origin(0.4, 1), s.TextColor(design.OnPicture),
+		s.Enter(s.Opacity(0), s.Scale(0.8), s.Y(20)), s.Exit(s.Opacity(0), s.Scale(0.9), s.Y(12)),
+		ui.Animate(&ui.Transition{Animation: design.Water, Pose: true, Opacity: true}))
+	pane.OnPressInside(func() {})
+	shape.Glaze(pane, shape.Pane{Outline: shape.Round(30), Blur: design.BlurPane, Lift: 30,
+		Tone: shape.Solid(design.PictureInk.Alpha(0.8))})
+	head := func(text func() string) ui.Element {
+		return ui.Text(text).Role(ui.RoleHeading).Level(2).Style(design.Body(16, 24, design.Semibold))
+	}
+	pane.Children(func() {
+		head(func() string { return v.m().DanmakuGroupDisplay() })
+		ui.Text(func() string { return v.m().DanmakuArea() }).
+			Style(design.Body(14, 21, design.Regular), s.TextColor(design.OnPicture.Alpha(0.7)), s.MarginTop(12), s.MarginBottom(8))
+		ui.Box().Style(s.Columns(s.Repeat(4, s.Fr(1))), s.Gap(4)).Children(func() {
+			id := new(int)
+			for i := range areas {
+				v.areaChoice(id, i, func() { edit(func(s *Settings) { s.Area = i }) })
+			}
+		})
+		ui.Column().Style(s.MarginTop(16), s.Gap(10)).Children(func() {
+			level := func(name func() string, from, to float64, read func(Settings) float64, write func(*Settings, float64), unit string) {
+				value := ui.NewSignal(read(v.settings.Peek()))
+				ui.Watch(value.Get, func(x, before float64) {
+					if x != before && x != read(v.settings.Peek()) {
+						edit(func(set *Settings) { write(set, x) })
+					}
+				})
+				vessel(name, value, from, to, unit)
+			}
+			level(func() string { return v.m().DanmakuOpacity() }, 10, 100,
+				func(set Settings) float64 { return round(float64(set.Opacity) * 100) }, func(set *Settings, x float64) { set.Opacity = float32(x / 100) }, "%")
+			level(func() string { return v.m().DanmakuSize() }, 12, 30,
+				func(set Settings) float64 { return round(float64(set.Size)) }, func(set *Settings, x float64) { set.Size = float32(x) }, "")
+			level(func() string { return v.m().DanmakuSpeed() }, 0, 100,
+				func(set Settings) float64 { return round(set.speedShare() * 100) }, func(set *Settings, x float64) { set.Speed = speedAt(x / 100) }, "")
+			level(func() string { return v.m().DanmakuLanes() }, 1, 14,
+				func(set Settings) float64 { return float64(set.Lanes) }, func(set *Settings, x float64) { set.Lanes = int(x) }, "")
+		})
+		head(func() string { return v.m().DanmakuGroupFilter() }).Style(s.MarginTop(24), s.MarginBottom(12))
+		ui.Box().Style(s.Columns(s.Repeat(2, s.Fr(1))), s.Gap(8)).Children(func() {
+			kind := func(name func() string, field func(*Settings) *bool) {
+				v.kindChoice(name, func() bool { set := v.settings.Get(); return *field(&set) },
+					func() { edit(func(set *Settings) { on := field(set); *on = !*on }) })
+			}
+			kind(func() string { return v.m().DanmakuBlockScroll() }, func(set *Settings) *bool { return &set.Scroll })
+			kind(func() string { return v.m().DanmakuBlockTop() }, func(set *Settings) *bool { return &set.Top })
+			kind(func() string { return v.m().DanmakuBlockBottom() }, func(set *Settings) *bool { return &set.Bottom })
+			kind(func() string { return v.m().DanmakuBold() }, func(set *Settings) *bool { return &set.Bold })
+		})
+	})
+}
+
+type areaDrop struct{ of any }
+
+func (v *view) areaChoice(id any, i int, choose func()) {
+	on := func() bool { return v.settings.Get().Area == i }
+	name := func() string {
+		m := v.m()
+		return [...]string{m.DanmakuAreaFull(), m.DanmakuAreaTop(), m.DanmakuAreaMiddle(), m.DanmakuAreaBottom()}[i]
+	}
+	b := ui.ButtonBase().Label(name).Role(ui.RoleSwitch).Checked(on).OnClick(choose).
+		Style(s.Direction(s.Vertical), s.Height(76), s.Gap(8), s.Align(s.Center), s.Justify(s.Center), s.MinWidth(0))
+	controls.Focused(b, shape.Round(20)).Children(func() {
+		controls.Slide(on, areaDrop{id}, shape.Round(22, 18, 21, 19), onVeilStrong)
+		tone := shape.NewTone(func() s.Color {
+			if on() {
+				return design.PictureMark
+			}
+			return design.OnPicture.Alpha(0.5)
+		}, design.Fade(design.Quick))
+		frame := ui.Box().Style(s.Size(46, 26))
+		frame.Draw(func(p *ui.Painter, r ui.Rect) {
+			o := shape.Round(6)
+			shape.Fill(p, o, r, onVeilStrong)
+			var clip ui.Path
+			o(&clip, r)
+			a := areas[i]
+			p.ClipPath(&clip, func() { p.Fill(ui.Rect{X: r.X, Y: r.Y + r.H*a.top, W: r.W, H: r.H * a.height}, tone.Now(), 0) })
+		})
+		tone.On(frame)
+		ui.Text(name).Style(design.Body(13, 19.5, design.Regular))
+	})
+}
+
+func (v *view) kindChoice(name func() string, on func() bool, toggle func()) {
+	b := ui.ButtonBase().Label(name).Role(ui.RoleSwitch).Checked(on).OnClick(toggle).Style(s.Height(40), s.MinWidth(0), s.PaddingX(6), s.Align(s.Center), s.Justify(s.Center),
+		design.Body(13, 19.5, design.Medium), s.Dynamic(func() s.Attr {
+			if on() {
+				return s.TextColor(design.PictureInk)
+			}
+			return s.TextColor(design.OnPicture.Alpha(0.8))
+		}), s.Pressed(s.Scale(0.95)), ui.Animate(&ui.Transition{Animation: design.Water, Pose: true}))
+	pick := func(off s.Color) func() s.Color {
+		return func() s.Color {
+			if on() {
+				return design.OnPicture
+			}
+			return off
+		}
+	}
+	controls.Surface(b, shape.Round(20, 17, 19, 18), pick(onVeil), pick(onVeilStrong), design.Fade(design.Tone)).
+		Children(func() { ui.Text(name).Style(s.SingleLine(true)) })
+}

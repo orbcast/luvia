@@ -40,65 +40,26 @@ func TestIntroAnimationValid(t *testing.T) {
 	}
 }
 
-// TestStartWithoutAssetStillReports checks the controller falls back to calling
-// after at once rather than hanging when no player can be made.
-func TestControllerIdle(t *testing.T) {
-	c := New(nil)
-	if c.Active() {
-		t.Fatal("a fresh controller must be idle")
-	}
-	tt := ui.NewTester(c.View, 400, 300)
-	tt.Frame()
-}
-
-func TestControllerStartViewAndFinish(t *testing.T) {
-	invalidations := 0
-	c := New(func() { invalidations++ })
-
-	finished := 0
-	c.Start(func() { finished++ })
-	if !c.Active() {
-		t.Fatal("controller should be active after Start")
-	}
-	if invalidations != 1 {
-		t.Fatalf("invalidate count after Start = %d, want 1", invalidations)
-	}
-
-	// Starting again replaces the running player without invoking the old callback.
-	c.Start(func() { finished++ })
-	if !c.Active() || invalidations != 2 {
-		t.Fatalf("replacement Start active=%v invalidations=%d", c.Active(), invalidations)
-	}
-
+func TestControllerShowsTheOpeningOnce(t *testing.T) {
+	c := New()
 	tt := ui.NewTester(c.View, 800, 600)
+	t.Cleanup(tt.Close)
 	tt.Frame()
-
-	c.finish()
 	if c.Active() {
-		t.Fatal("controller should be idle after finish")
+		t.Fatal("a fresh controller plays")
 	}
-	if invalidations != 3 {
-		t.Fatalf("invalidate count after finish = %d, want 3", invalidations)
+	c.Start()
+	tt.Frame()
+	if !c.Active() {
+		t.Fatal("the opening did not start")
 	}
-	if finished != 1 {
-		t.Fatalf("after callback count = %d, want 1", finished)
-	}
-
-	// SetInvalidate retargets redraws and Stop clears an active intro without calling after.
-	playerInvalidations := 0
-	c.SetInvalidate(func() { playerInvalidations++ })
-	c.Start(func() { finished++ })
-	if playerInvalidations != 1 || invalidations != 3 {
-		t.Fatalf("expected retargeted invalidation: player=%d old=%d", playerInvalidations, invalidations)
-	}
+	// Another start takes over from the one running.
+	c.Start()
+	tt.Frame()
 	c.Stop()
+	c.Stop()
+	tt.Frame()
 	if c.Active() {
-		t.Fatal("controller should be idle after Stop")
-	}
-	if playerInvalidations != 2 {
-		t.Fatalf("expected Stop to invalidate active intro: got %d", playerInvalidations)
-	}
-	if finished != 1 {
-		t.Fatalf("Stop should not invoke after callback: got %d", finished)
+		t.Fatal("the opening plays on after it was stopped")
 	}
 }

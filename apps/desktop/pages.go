@@ -2,195 +2,128 @@ package main
 
 import (
 	"context"
-	"path/filepath"
 	"time"
 
-	"github.com/egoist/mygo/ui"
-
 	"luvia/apps/desktop/internal/appshell"
-	"luvia/apps/desktop/internal/appwindow"
 	"luvia/apps/desktop/internal/catalog"
 	"luvia/apps/desktop/internal/danmaku"
+	"luvia/apps/desktop/internal/detail"
 	"luvia/apps/desktop/internal/following"
 	"luvia/apps/desktop/internal/home"
-	"luvia/apps/desktop/internal/playintro"
-	"luvia/apps/desktop/internal/screens"
+	"luvia/apps/desktop/internal/player"
 	"luvia/apps/desktop/internal/search"
 	"luvia/apps/desktop/internal/settings"
 	"luvia/apps/desktop/internal/source"
-	"luvia/apps/desktop/internal/source/loader"
+	"luvia/apps/desktop/internal/titlebar"
 )
 
-// pageSet is every destination that reads the chosen source. A switch builds a
-// new set instead of handing the old pages a new source: what a page shows came
-// from the source that answered it, and an answer still in flight lands in the
-// set that is no longer drawn.
+// slideTime is how long the Discover page stays on a title.
+const slideTime = 6 * time.Second
+
+// pageSet is every screen that reads the chosen source. A switch builds a new
+// set instead of handing the old pages a new source: what a page shows came from
+// the source that answered it, and an answer still in flight lands in the set
+// that no longer shows.
 type pageSet struct {
+	app       *application
 	discover  *home.Page
 	following *following.Page
 	catalog   *catalog.Page
 	search    *search.Page
 	settings  *settings.Page
-	router    *screens.Router
+	detail    *detail.Page
+	player    *player.Page
 }
 
-// pageDeps is what a set is built from: the profile holding the chosen source,
-// and the shell, window and intro the pages call back into.
-type pageDeps struct {
-	profile profile
-	// userData is where the player keeps its own preferences, beside the
-	// theme and the source list.
-	userData string
-	settings *settings.Page
-	shell    *appshell.Shell
-	window   *appwindow.Main
-	intro    *playintro.Controller
-}
-
-// newPageSet wires the navigation pages and the router over one source.
-func newPageSet(deps pageDeps) *pageSet {
-	set := &pageSet{settings: deps.settings}
-	openTitle := func(ref source.Ref) { set.router.OpenDetail(ref) }
+// newPageSet wires the screens over the source in force.
+func newPageSet(a *application) *pageSet {
+	p, room := a.profile, a.shell.Room
+	set := &pageSet{app: a, settings: a.settings}
+	all := func() { a.shell.Navigate(appshell.Library) }
 	set.discover = home.New(home.Deps{
-		Source:  deps.profile.source,
-		Library: deps.profile.library,
-		Images:  deps.profile.images,
-		// The week strip reads the source's own schedule when the rule has
-		// one; without it the page counts the viewer's follows only.
-		Updates:  deps.profile.updates,
-		Interval: 6 * time.Second,
-		OnPlay:   openTitle,
-		OnDetail: openTitle,
-		OnAll:    func() { deps.shell.Navigate(appshell.Library) },
+		Source: p.source, Shelf: p.shelf, Images: p.images, Room: room,
+		Updates: p.updates, Interval: slideTime,
+		Play: set.openTitle, Detail: set.openTitle, All: all,
 	})
-	// The Following page reads the library the other pages write, so it needs
-	// no source of its own: following a title anywhere shows up here.
 	set.following = following.New(following.Deps{
-		Library:    deps.profile.library,
-		Images:     deps.profile.images,
-		OnPlay:     openTitle,
-		OnDetail:   openTitle,
-		Invalidate: deps.window.Refresh,
+		Shelf: p.shelf, Images: p.images, Room: room, Play: set.openTitle, Detail: set.openTitle,
 	})
 	set.catalog = catalog.New(catalog.Deps{
-		Source:   deps.profile.source,
-		Library:  deps.profile.library,
-		Images:   deps.profile.images,
-		OnPlay:   openTitle,
-		OnDetail: openTitle,
+		Source: p.source, Shelf: p.shelf, Images: p.images, Room: room, Detail: set.openTitle,
 	})
 	set.search = search.New(search.Deps{
-		Source:          deps.profile.source,
-		Library:         deps.profile.library,
-		Images:          deps.profile.images,
-		OnPlay:          openTitle,
-		OnDetail:        openTitle,
-		OnBrowseLibrary: func() { deps.shell.Navigate(appshell.Library) },
+		Source: p.source, Shelf: p.shelf, Images: p.images, Room: room, Detail: set.openTitle, Library: all,
 	})
-	var allSources []source.Source
-	if deps.profile.rules != nil {
-		allSources = deps.profile.rules.Sources()
+	var sources []source.Source
+	if p.rules != nil {
+		sources = p.rules.Sources()
 	}
-	set.router = screens.New(screens.Deps{
-		Source:  deps.profile.source,
-		Sources: allSources,
+	set.detail = detail.New(detail.Deps{
+		Source: p.source, Sources: sources, Shelf: p.shelf, Watch: p.watch, Images: p.images, Room: room,
+		Play: set.play, Back: func() { a.shell.Show(appshell.ScreenPages) },
+		Resolve: func(ctx context.Context, src source.Source, e source.Episode, line string) (source.Playback, error) {
+			return set.player.Ahead(ctx, src, e, line)
+		},
+	})
+	set.player = player.New(player.Deps{
+		Source: p.source, Shelf: p.shelf, Watch: p.watch, Prefs: p.prefs, Cache: p.video,
 		// The comments a rule carries are usually reviews, which have no
 		// moment to be laid over the picture at. The lookup is what gives the
 		// layer something to draw.
-		Danmaku:   danmaku.NewBilibili(nil),
-		Library:   deps.profile.library,
-		Images:    deps.profile.images,
-		Cache:     deps.profile.video,
-		Refresh:   deps.window.Refresh,
-		Immersive: deps.shell.SetNavigationHidden,
-		// The player brings its own controls, so the window's stay away
-		// there and return with the navigation pages.
-		WindowButtons: deps.shell.SetWindowControlsHidden,
-		// The player's full-screen button takes the main window in and out of
-		// full screen; the router reads it back before every player frame.
-		SetFullScreen: func(on bool) {
-			if w := deps.window.Current(); w != nil {
-				w.SetFullScreen(on)
-			}
-		},
-		WindowFullScreen: func() bool {
-			if w := deps.window.Current(); w != nil {
-				return w.IsFullScreen()
-			}
-			return false
-		},
-		// The player's own preferences sit beside the theme and the source
-		// list, in the user data directory.
-		PlayerSettingsPath: filepath.Join(deps.userData, "player.json"),
-		PlayerWatchPath:    filepath.Join(deps.userData, "watch.json"),
-		Intro:              func() { deps.intro.Start(nil) },
-		IntroView:          deps.intro.View,
-		StopIntro:          deps.intro.Stop,
-		Base:               func(c *ui.Context) ui.Element { return set.navView(c, deps.shell.Selected()) },
+		Danmaku:       danmaku.NewBilibili(nil),
+		Back:          a.player.close,
+		Buttons:       a.buttons,
+		Window:        func() titlebar.Window { return a.player.native },
+		Shape:         a.player.follow,
+		SetFullScreen: a.player.setFullScreen,
 	})
 	return set
 }
 
-// close releases background goroutines and active media handles owned by the
-// superseded page set when the viewer switches sources or updates access keys.
+func (s *pageSet) openTitle(card source.Card) {
+	s.detail.Open(card)
+	s.app.shell.Show(appshell.ScreenTitle)
+}
+
+func (s *pageSet) play(src source.Source, d source.Detail, list []source.Episode, index int, line string) {
+	s.player.Close() // writes down where another title was left
+	s.player.SetSource(src)
+	s.player.Open(d, list, index, line)
+	s.app.intro.Start()
+	s.app.player.show(d.Title)
+}
+
+// content is what the window shows of the set.
+func (s *pageSet) content() *appshell.Content {
+	return &appshell.Content{
+		Title: s.detail.View,
+		Pages: func(page appshell.Page) {
+			switch page {
+			case appshell.Discover:
+				s.discover.View()
+			case appshell.Library:
+				s.catalog.View()
+			case appshell.Following:
+				s.following.View()
+			case appshell.Search:
+				s.search.View()
+			case appshell.Settings:
+				s.settings.View()
+			}
+		},
+	}
+}
+
+// close gives up the requests and the media of a set no longer shown.
 func (s *pageSet) close() {
 	if s == nil {
 		return
 	}
+	s.app.player.close()
+	s.app.intro.Stop()
+	s.player.Close()
 	s.discover.Close()
-	s.router.Close()
-}
-
-// navView draws the navigation page the shell selected.
-func (s *pageSet) navView(c *ui.Context, page appshell.Page) ui.Element {
-	switch page {
-	case appshell.Discover:
-		return s.discover.View(c)
-	case appshell.Library:
-		return s.catalog.View(c)
-	case appshell.Following:
-		return s.following.View(c)
-	case appshell.Search:
-		return s.search.View(c)
-	case appshell.Settings:
-		return s.settings.View(c)
-	}
-	return s.settings.View(c)
-}
-
-// sourceID is the id of the source in force, or "" when none loaded.
-func sourceID(src source.Source) string {
-	if src == nil {
-		return ""
-	}
-	return src.ID()
-}
-
-// sourceIDs lists the sources a viewer may switch between, in the order the
-// rules loaded.
-func sourceIDs(set *loader.Set) []string {
-	if set == nil {
-		return nil
-	}
-	sources := set.Sources()
-	ids := make([]string, len(sources))
-	for i, src := range sources {
-		ids[i] = src.ID()
-	}
-	return ids
-}
-
-// chooseSource re-points the profile at the wanted source and asks whether it
-// carries a schedule, which the Discover page needs to know before it draws.
-// The source already in force is returned untouched, so the first build costs
-// no second request.
-func chooseSource(p profile, wanted string) profile {
-	if p.rules == nil || (p.source != nil && p.source.ID() == wanted) {
-		return p
-	}
-	chosen := preferredSource(p.rules, wanted)
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	p.source, p.updates = chosen, hasUpdates(ctx, chosen)
-	return p
+	s.catalog.Close()
+	s.search.Close()
+	s.detail.Close()
 }

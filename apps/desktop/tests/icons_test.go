@@ -1,31 +1,54 @@
 package tests
 
 import (
+	"io/fs"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
 	"testing"
 
 	"luvia/apps/desktop/internal/icons"
 )
 
-func TestIconsParseAndWeighed(t *testing.T) {
+func TestIconsParseOnce(t *testing.T) {
 	if got := icons.Parse("does-not-exist"); got != nil {
 		t.Fatalf("Parse(unknown) = %v, want nil", got)
 	}
-	svg1 := icons.Parse("home-linear")
-	if svg1 == nil {
-		t.Fatal("Parse(home-linear) = nil, want embedded SVG")
+	first := icons.Parse("player-play-filled")
+	if first == nil {
+		t.Fatal("the play icon is not embedded")
 	}
-	if svg2 := icons.Parse("home-linear"); svg2 != svg1 {
-		t.Fatal("Parse(home-linear) did not return cached pointer")
+	if icons.Parse("player-play-filled") != first {
+		t.Fatal("an icon was parsed twice")
 	}
+}
 
-	if got := icons.Weighed("does-not-exist", 1.35); got != nil {
-		t.Fatalf("Weighed(unknown) = %v, want nil", got)
+// TestEveryIconNamedIsEmbedded covers a name the interface asks for that was
+// never drawn: it would leave an empty button rather than fail.
+func TestEveryIconNamedIsEmbedded(t *testing.T) {
+	named := regexp.MustCompile(`Icon\("([a-z0-9-]+)"`)
+	seen := 0
+	err := filepath.WalkDir("../internal", func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") {
+			return err
+		}
+		body, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		for _, m := range named.FindAllStringSubmatch(string(body), -1) {
+			seen++
+			if icons.Parse(m[1]) == nil {
+				t.Errorf("%s asks for %q, which is not embedded", path, m[1])
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
-	w1 := icons.Weighed("play-bold", 1.35)
-	if w1 == nil {
-		t.Fatal("Weighed(play-bold, 1.35) = nil, want SVG")
-	}
-	if w2 := icons.Weighed("play-bold", 1.35); w2 != w1 {
-		t.Fatal("Weighed(play-bold, 1.35) did not return cached pointer")
+	if seen == 0 {
+		t.Fatal("no icon was found by name; the pattern no longer fits the code")
 	}
 }

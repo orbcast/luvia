@@ -118,8 +118,13 @@ func TestDialContextSkipsPrivateAndDialsPublicIP(t *testing.T) {
 	dialer := &net.Dialer{Timeout: 100 * time.Millisecond}
 	conn, err := c.dialContext(dialer)(t.Context(), "tcp", net.JoinHostPort("mixed.example", port))
 	if err == nil {
+		// A machine behind a tunnel may have any address answer. What counts is
+		// which one was dialled.
+		remote := conn.RemoteAddr().String()
 		_ = conn.Close()
-		t.Fatal("expected dial to 192.0.2.1 to fail or time out")
+		if want := net.JoinHostPort("192.0.2.1", port); remote != want {
+			t.Fatalf("connected to %s, want the public address %s", remote, want)
+		}
 	}
 	select {
 	case <-accepted:

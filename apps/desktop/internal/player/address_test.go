@@ -305,7 +305,7 @@ func TestFirstPlayableDoesNotWaitForADeadLine(t *testing.T) {
 		Lines: []source.Line{{ID: "dead", Label: "dead"}, {ID: "live", Label: "live"}},
 	}
 	started := time.Now()
-	next, err := firstPlayable(context.Background(), src, source.Episode{ID: "e1"}, current, nil)
+	next, err := asking(src).firstPlayable(context.Background(), source.Episode{ID: "e1"}, current, nil)
 	if err != nil {
 		t.Fatalf("firstPlayable: %v", err)
 	}
@@ -335,7 +335,7 @@ func TestFirstPlayableCancelsTheLosingLines(t *testing.T) {
 	current := source.Playback{
 		Lines: []source.Line{{ID: "fast", Label: "fast"}, {ID: "slow", Label: "slow"}, {ID: "slower", Label: "slower"}},
 	}
-	next, err := firstPlayable(context.Background(), src, source.Episode{ID: "e1"}, current, nil)
+	next, err := asking(src).firstPlayable(context.Background(), source.Episode{ID: "e1"}, current, nil)
 	if err != nil {
 		t.Fatalf("firstPlayable: %v", err)
 	}
@@ -364,7 +364,7 @@ func TestFirstPlayableGivesUpWithItsCaller(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
 	defer cancel()
 	current := source.Playback{Lines: []source.Line{{ID: "a", Label: "a"}, {ID: "b", Label: "b"}}}
-	next, err := firstPlayable(ctx, src, source.Episode{ID: "e1"}, current, nil)
+	next, err := asking(src).firstPlayable(ctx, source.Episode{ID: "e1"}, current, nil)
 	if err != nil {
 		t.Fatalf("firstPlayable: %v", err)
 	}
@@ -382,7 +382,7 @@ func TestFirstPlayableSettlesWhenEveryLineWasPassedOver(t *testing.T) {
 	media := newMediaServer(t, "")
 	src := &raceSource{addresses: map[string]string{"a": media.URL + "/good.mp4"}}
 	current := source.Playback{Lines: []source.Line{{ID: "a", Label: "a"}}}
-	next, err := firstPlayable(context.Background(), src, source.Episode{ID: "e1"}, current, []string{"a"})
+	next, err := asking(src).firstPlayable(context.Background(), source.Episode{ID: "e1"}, current, []string{"a"})
 	if err != nil {
 		t.Fatalf("firstPlayable: %v", err)
 	}
@@ -406,7 +406,7 @@ func TestFirstPlayableStopsAtTheLineBudget(t *testing.T) {
 		lines = append(lines, source.Line{ID: id, Label: id})
 	}
 	current := source.Playback{Lines: lines}
-	if _, err := firstPlayable(context.Background(), src, source.Episode{ID: "e1"}, current, nil); err != nil {
+	if _, err := asking(src).firstPlayable(context.Background(), source.Episode{ID: "e1"}, current, nil); err != nil {
 		t.Fatalf("firstPlayable: %v", err)
 	}
 	src.mu.Lock()
@@ -415,3 +415,6 @@ func TestFirstPlayableStopsAtTheLineBudget(t *testing.T) {
 		t.Fatalf("%d lines were probed, want the budget of %d", len(src.asked), lineBudget)
 	}
 }
+
+// asking is a finder that remembers nothing and checks addresses itself.
+func asking(src source.Source) finder { return finder{resolve: src.Resolve, offers: mediaOffers} }

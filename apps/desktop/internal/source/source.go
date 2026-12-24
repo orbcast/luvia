@@ -214,6 +214,10 @@ type Source interface {
 	Resolve(ctx context.Context, episode Episode, lineID string) (Playback, error)
 }
 
+// Scheduler is a source that says without asking its upstream whether it
+// answers Updates.
+type Scheduler interface{ HasUpdates() bool }
+
 // Describe is a small helper for diagnostics.
 func Describe(s Source) string { return fmt.Sprintf("%s (%s)", s.Name(), s.ID()) }
 

@@ -113,6 +113,107 @@ func playableURL(raw string) bool {
 	return true
 }
 
+// finder looks for an address that plays.
+type finder struct {
+	// resolve asks the source, and offers whether an address answers with
+	// media.
+	resolve func(context.Context, source.Episode, string) (source.Playback, error)
+	offers  func(context.Context, probeTarget) bool
+}
+
+// finder is the page's: what it asks is remembered, and what it checks is kept
+// by the cache, so that the picture begins on it.
+func (p *Page) finder(src source.Source) finder {
+	f := finder{offers: mediaOffers, resolve: func(ctx context.Context, e source.Episode, line string) (source.Playback, error) {
+		return p.answers.resolve(ctx, src, e, line)
+	}}
+	if cache := p.deps.Cache; cache != nil {
+		f.offers = func(ctx context.Context, target probeTarget) bool {
+			if !playableURL(target.url) {
+				return false
+			}
+			ctx, cancel := context.WithTimeout(ctx, mediaProbeTimeout)
+			defer cancel()
+			return cache.Probe(ctx, target.url, target.headers, func(kind string, body []byte) bool {
+				media, known := recognizeHead(head{status: http.StatusOK, ctype: kind, body: body})
+				return media && known
+			})
+		}
+	}
+	return f
+}
+
+// hedgeAfter is how long the source's own line may keep silent before the others
+// are tried beside it.
+const hedgeAfter = 800 * time.Millisecond
+
+// address finds where an episode plays: on a line, or on the first that answers
+// with media once some have been passed over. It returns the line it asked for.
+func (f finder) address(ctx context.Context, episode source.Episode, line string, passed []string, known source.Playback) (source.Playback, string, error) {
+	playback := known
+	if line != "" || len(passed) == 0 {
+		var err error
+		playback, err = f.resolve(ctx, episode, line)
+		if source.IsKind(err, source.ErrNotFound) && line != "" {
+			// A line's id belongs to one episode's list: the next episode
+			// starts on its own default line.
+			line = ""
+			playback, err = f.resolve(ctx, episode, "")
+		}
+		if err != nil {
+			return playback, line, err
+		}
+	}
+	if len(passed) == 0 {
+		found, ok := f.checked(ctx, episode, playback, line == "")
+		if ok {
+			return found, line, nil
+		}
+	}
+	// Some lines answer with a poster or nothing while claiming a video.
+	if passesOver(passed, playback.Line.ID) {
+		playback = source.Playback{Lines: playback.Lines}
+	}
+	playback, err := f.firstPlayable(ctx, episode, playback, passed)
+	return playback, line, err
+}
+
+// checked is playback once it answers with media, or, for one nobody chose, the
+// first of the others when that is slow to.
+func (f finder) checked(ctx context.Context, episode source.Episode, playback source.Playback, hedge bool) (source.Playback, bool) {
+	target := probeTarget{url: playback.URL, headers: playback.Headers}
+	if !hedge || len(playback.Lines) < 2 {
+		return playback, f.offers(ctx, target)
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	own := make(chan bool, 1)
+	go func() { own <- f.offers(ctx, target) }()
+	select {
+	case ok := <-own:
+		return playback, ok
+	case <-time.After(hedgeAfter):
+	}
+	others := make(chan source.Playback, 1)
+	go func() {
+		found, _ := f.firstPlayable(ctx, episode, playback, nil)
+		others <- found
+	}()
+	for range 2 {
+		select {
+		case ok := <-own:
+			if ok {
+				return playback, true
+			}
+		case found := <-others:
+			if found.Line.ID != playback.Line.ID {
+				return found, true
+			}
+		}
+	}
+	return playback, false
+}
+
 // mediaOffers reports whether an address serves media rather than a picture or
 // a page. Some lines answer with a .jpg URL that the CDN serves as an ISO base
 // media file, and its Content-Type says image/jpeg all the same, so the
@@ -146,7 +247,7 @@ const probeConcurrency = 3
 // The first line to answer wins and the rest are cancelled, so a dead line no
 // longer delays a live one behind it. The original playback stands when none
 // answers.
-func firstPlayable(ctx context.Context, src source.Source, episode source.Episode, current source.Playback, passed []string) (source.Playback, error) {
+func (f finder) firstPlayable(ctx context.Context, episode source.Episode, current source.Playback, passed []string) (source.Playback, error) {
 	candidates := make([]source.Line, 0, lineBudget)
 	for _, line := range current.Lines {
 		if line.ID == "" || line.ID == current.Line.ID || passesOver(passed, line.ID) {
@@ -164,8 +265,8 @@ func firstPlayable(ctx context.Context, src source.Source, episode source.Episod
 		// A race of one is not a race: the only line left is resolved and
 		// checked on this goroutine, which is the common case of an episode
 		// with two lines.
-		next, err := src.Resolve(ctx, episode, candidates[0].ID)
-		if err == nil && mediaOffers(ctx, probeTarget{url: next.URL, headers: next.Headers}) {
+		next, err := f.resolve(ctx, episode, candidates[0].ID)
+		if err == nil && f.offers(ctx, probeTarget{url: next.URL, headers: next.Headers}) {
 			return next, nil
 		}
 		return settledPlayback(current, passed), nil
@@ -188,8 +289,8 @@ func firstPlayable(ctx context.Context, src source.Source, episode source.Episod
 				return
 			}
 			defer func() { <-slots }()
-			next, err := src.Resolve(raceCtx, episode, line.ID)
-			if err != nil || !mediaOffers(raceCtx, probeTarget{url: next.URL, headers: next.Headers}) {
+			next, err := f.resolve(raceCtx, episode, line.ID)
+			if err != nil || !f.offers(raceCtx, probeTarget{url: next.URL, headers: next.Headers}) {
 				return
 			}
 			select {

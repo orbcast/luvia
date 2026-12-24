@@ -29,7 +29,7 @@ EMBED_OUT = os.path.join(ROOT, "apps", "desktop", "internal", "playintro", "play
 
 CANVAS = 512          # 画布边长，与开屏动画素材一致
 FRAME_MS = 33         # 约 30fps
-DURATION = 2.2        # 总时长（秒）
+DURATION = 1.05       # 总时长（秒）：球体 0.50s 回弹落定后再短暂停留，避免起播等待过久
 BALL_SIZE = 300       # 球体满尺寸边长
 BALL_CENTER_Y = 215   # 球心纵坐标
 
@@ -51,9 +51,9 @@ def build_frames() -> list:
         t = i * FRAME_MS / 1000.0
         canvas = Image.new("RGBA", (CANVAS, CANVAS), (0, 0, 0, 0))
 
-        # 球体：0~0.55s 从小放大（带回弹），同时前 0.28s 淡入。
-        scale = 0.2 + max(0.0, ease_out_back(t / 0.55)) * 0.8 if t < 0.55 else 1.0
-        alpha = 1.0 if t >= 0.28 else max(0.0, t / 0.28)
+        # 球体：0~0.50s 从小放大（带回弹），同时前 0.24s 淡入。
+        scale = 0.2 + max(0.0, ease_out_back(t / 0.50)) * 0.8 if t < 0.50 else 1.0
+        alpha = 1.0 if t >= 0.24 else max(0.0, t / 0.24)
         size = int(BALL_SIZE * scale)
         if size > 0:
             sphere = ball.resize((size, size), Image.LANCZOS)

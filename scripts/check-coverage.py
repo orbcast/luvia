@@ -63,6 +63,8 @@ def main() -> int:
 
     for path in sorted(per_file):
         size, hits = per_file[path]
+        if not size:
+            continue  # 只有空函数的平台占位文件，没有可统计的语句
         print(f"  {hits / size * 100:5.1f}%  {path}")
     percent = covered / total * 100
     verdict = "达标" if percent + 1e-9 >= args.min else "低于门槛"

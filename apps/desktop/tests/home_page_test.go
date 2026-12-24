@@ -1,239 +1,366 @@
 package tests
 
 import (
-	"context"
+	"errors"
+	"fmt"
+	"slices"
 	"testing"
 	"time"
 
 	"github.com/egoist/mygo/ui"
 
-	"luvia/apps/desktop/internal/appshell"
 	"luvia/apps/desktop/internal/design"
-	"luvia/apps/desktop/internal/following"
 	"luvia/apps/desktop/internal/home"
 	"luvia/apps/desktop/internal/library"
 	"luvia/apps/desktop/internal/source"
 )
 
-// homeSource answers Home with a small document and nothing else.
-type homeSource struct {
-	home source.Home
-	done chan struct{}
-}
+// aSunday is the page's clock: the last day of the week from Monday the 9th.
+var aSunday = time.Date(2026, 11, 15, 20, 0, 0, 0, time.Local)
 
-func (h *homeSource) ID() string   { return "fake" }
-func (h *homeSource) Name() string { return "Fake" }
-func (h *homeSource) Home(context.Context) (source.Home, error) {
-	defer close(h.done)
-	return h.home, nil
-}
-func (h *homeSource) List(context.Context, source.ListQuery) (source.Page, error) {
-	return source.Page{}, &source.Error{Kind: source.ErrUnsupported, Source: "fake", Op: "list"}
-}
-func (h *homeSource) Detail(context.Context, source.Ref) (source.Detail, error) {
-	return source.Detail{}, &source.Error{Kind: source.ErrUnsupported, Source: "fake", Op: "detail"}
-}
-func (h *homeSource) Episodes(context.Context, source.Ref) ([]source.Episode, error) {
-	return nil, &source.Error{Kind: source.ErrUnsupported, Source: "fake", Op: "episodes"}
-}
-func (h *homeSource) Resolve(context.Context, source.Episode, string) (source.Playback, error) {
-	return source.Playback{}, &source.Error{Kind: source.ErrUnsupported, Source: "fake", Op: "resolve"}
-}
-func (h *homeSource) Updates(context.Context, source.Day) ([]source.Update, error) {
-	return nil, &source.Error{Kind: source.ErrUnsupported, Source: "fake", Op: "updates"}
-}
-
-func discoverSource() *homeSource {
-	movie := source.Card{Ref: source.Ref{Source: "fake", ID: "dune"}, Title: "Dune", Kind: source.Movie,
-		Year: 2021, Tags: []string{"Sci-Fi", "Adventure"},
-		Overview:  "A duke's son leads desert warriors against a galactic empire.",
+func dune() source.Card {
+	return source.Card{Ref: fakeRef("dune"), Title: "Dune", Kind: source.Movie, Year: 2021,
+		Tags: []string{"Sci-Fi", "Adventure", "Drama"}, Overview: "A duke's son leads desert warriors.",
 		PosterURL: "https://cdn.example/dune.jpg", BackdropURL: "https://cdn.example/dune-wide.jpg"}
-	series := source.Card{Ref: source.Ref{Source: "fake", ID: "severance"}, Title: "Severance",
-		Kind: source.Series, Year: 2022, PosterURL: "https://cdn.example/severance.jpg",
-		BackdropURL: "https://cdn.example/severance-wide.jpg"}
-	return &homeSource{home: source.Home{Sections: []source.Section{
-		{ID: "featured", Title: "Featured", Cards: []source.Card{movie, series}},
-		{ID: "latest", Title: "Latest", Cards: []source.Card{series}},
-	}}, done: make(chan struct{})}
 }
 
-func newDiscoverPage(t *testing.T) (*home.Page, *library.Store, *homeSource, <-chan struct{}) {
-	t.Helper()
-	store, err := library.Open("")
-	if err != nil {
-		t.Fatal(err)
-	}
-	src := discoverSource()
-	finished := make(chan struct{}, 8)
-	page := home.New(home.Deps{
-		Source:  src,
-		Library: store,
-		Run: func(fn func()) {
-			fn()
-			finished <- struct{}{}
-		},
-		Now: func() time.Time { return time.Date(2026, 11, 15, 20, 0, 0, 0, time.Local) },
-	})
-	return page, store, src, finished
+func severance() source.Card {
+	return source.Card{Ref: fakeRef("severance"), Title: "Severance", Kind: source.Series, Year: 2022,
+		PosterURL: "https://cdn.example/sev.jpg"}
 }
 
-func waitFor(t *testing.T, finished <-chan struct{}) {
-	t.Helper()
-	select {
-	case <-finished:
-	case <-time.After(5 * time.Second):
-		t.Fatal("home request never finished")
+func homeOf(cards ...source.Card) func() (source.Home, error) {
+	return func() (source.Home, error) {
+		return source.Home{Sections: []source.Section{
+			{ID: "latest", Title: "Latest", Cards: []source.Card{severance()}},
+			{ID: "featured", Title: "Featured", Cards: cards},
+		}}, nil
 	}
 }
 
-func TestDiscoverRendersHeroAndLibraryState(t *testing.T) {
-	page, store, _, finished := newDiscoverPage(t)
-	page.Start()
-	waitFor(t, finished)
-	tt := ui.NewTester(func(c *ui.Context) { page.View(c) }, 1100, 720)
-	tt.SetLocale("en")
-	tt.Frame()
+// discover opens the page over src and gives it what it asked for.
+func discover(st *stand, src source.Source, change func(*home.Deps), width, height int) *ui.Tester {
+	st.t.Helper()
+	deps := home.Deps{Source: src, Shelf: st.shelf, Images: st.images, Room: st.Room, Run: st.Run,
+		Now: func() time.Time { return aSunday }, Play: func(source.Card) {}, Detail: func(source.Card) {}, All: func() {}}
+	if change != nil {
+		change(&deps)
+	}
+	page := home.New(deps)
+	st.t.Cleanup(page.Close)
+	tt := st.open(page.View, width, height)
+	st.settle()
+	tt.Advance(time.Second)
+	return tt
+}
 
-	for _, text := range []string{"Dune", "Continue Watching", "This Week", "Nothing watched yet"} {
-		if !tt.HasText(text) {
-			t.Fatalf("missing %q in %v", text, tt.Texts())
-		}
-	}
+func withUpdates(d *home.Deps) { d.Updates = true }
 
-	if err := tt.Click("Follow"); err != nil {
-		t.Fatalf("follow button: %v", err)
+func TestDiscoverShowsTheFeaturedTitle(t *testing.T) {
+	st := newStand(t)
+	var played, opened []source.Ref
+	all := 0
+	src := &stub{home: homeOf(dune(), severance())}
+	tt := discover(st, src, func(d *home.Deps) {
+		d.Play = func(c source.Card) { played = append(played, c.Ref) }
+		d.Detail = func(c source.Card) { opened = append(opened, c.Ref) }
+		d.All = func() { all++ }
+	}, 1440, 900)
+	want(t, tt, "2021", "Sci-Fi", english.QualityHd(), english.ContinueWatching(), english.EmptyContinue(),
+		english.EmptyContinueHint(), english.ThisWeek(), english.EmptyWeek())
+	if n := src.homesAsked(); n != 1 {
+		t.Fatalf("the home was asked for %d times", n)
 	}
-	if !store.IsFollowing(source.Ref{Source: "fake", ID: "dune"}) {
-		t.Fatal("follow did not reach the library")
-	}
-	if !tt.HasText("Following") {
-		t.Fatal("button did not switch to the followed state")
+	click(t, tt, english.PlayAction())
+	click(t, tt, english.Details())
+	click(t, tt, english.ViewAll())
+	if !slices.Equal(played, []source.Ref{fakeRef("dune")}) || !slices.Equal(opened, played) || all != 1 {
+		t.Fatalf("played %v, opened %v, the library %d times", played, opened, all)
 	}
 }
 
-func TestDiscoverShowsDetailsHint(t *testing.T) {
-	page, _, _, finished := newDiscoverPage(t)
-	page.Start()
-	waitFor(t, finished)
-	tt := ui.NewTester(func(c *ui.Context) { page.View(c) }, 1100, 720)
-	tt.SetLocale("en")
-	tt.Frame()
-	if err := tt.Click("Details"); err != nil {
-		t.Fatalf("details button: %v", err)
+func TestDiscoverFollowsTheFeaturedTitle(t *testing.T) {
+	st := newStand(t)
+	tt := discover(st, &stub{home: homeOf(dune())}, nil, 1440, 900)
+	click(t, tt, english.Follow())
+	if !st.follows("dune") {
+		t.Fatal("the title was not followed")
 	}
-	if !tt.HasText("The detail page is not connected yet.") {
-		t.Fatalf("missing detail hint in %v", tt.Texts())
+	want(t, tt, english.FollowedFlash())
+	click(t, tt, english.FollowingShow())
+	if st.follows("dune") {
+		t.Fatal("the title is still followed")
 	}
+	want(t, tt, english.UnfollowedFlash())
+	tt.Advance(6 * time.Second)
+	wantNot(t, tt, english.UnfollowedFlash())
 }
 
-// TestShellShowsDiscoverAndFollowing mirrors the window wiring: the shell's
-// content follows the selected destination, so Discover hands over to the
-// Following page and comes back.
-func TestShellShowsDiscoverAndFollowing(t *testing.T) {
-	shell := appshell.New()
-	page, store, _, finished := newDiscoverPage(t)
-	follows := following.New(following.Deps{Library: store})
-	shell.SetContent(func(c *ui.Context) ui.Element {
-		if shell.Selected() == appshell.Following {
-			return follows.View(c)
-		}
-		return page.View(c)
-	})
-	page.Start()
-	waitFor(t, finished)
-	tt := ui.NewTester(shell.View, 1100, 720)
-	tt.SetLocale("en")
-	tt.Frame()
-	if !tt.HasText("Dune") {
-		t.Fatalf("discover content missing in %v", tt.Texts())
+func TestDiscoverTurnsItsTitles(t *testing.T) {
+	st := newStand(t)
+	tt := discover(st, &stub{home: homeOf(dune(), severance())}, func(d *home.Deps) { d.Interval = 6 * time.Second }, 1440, 900)
+	shown := func(name string) bool {
+		_, ok := tt.AccessByRole(ui.RoleHeading, name)
+		return ok
 	}
-	if err := tt.Click(appshell.Following.Label(english)); err != nil {
-		t.Fatal(err)
+	if !shown("Dune") {
+		t.Fatalf("the first title is not up: %v", tt.Texts())
 	}
-	tt.Frame()
-	if !tt.HasText(english.FollowingEmpty()) {
-		t.Fatalf("following page missing in %v", tt.Texts())
+	tt.Advance(7 * time.Second)
+	if !shown("Severance") {
+		t.Fatal("the still did not turn")
 	}
-	if err := tt.Click(appshell.Discover.Label(english)); err != nil {
-		t.Fatal(err)
+	tt.Advance(6 * time.Second)
+	if !shown("Dune") {
+		t.Fatal("the still did not come around")
 	}
-	tt.Frame()
-	if !tt.HasText("Dune") {
-		t.Fatalf("discover content did not come back in %v", tt.Texts())
+	// The pointer resting on the still keeps it.
+	tt.MoveTo(ui.Point{X: 900, Y: 300})
+	tt.Advance(20 * time.Second)
+	if !shown("Dune") {
+		t.Fatal("the still turned under the pointer")
 	}
-}
-
-func TestHeroActionsShareOneHeight(t *testing.T) {
-	page, _, _, finished := newDiscoverPage(t)
-	page.Start()
-	waitFor(t, finished)
-	tt := ui.NewTester(func(c *ui.Context) { page.View(c) }, 1100, 720)
-	tt.SetLocale("en")
-
-	// Find returns the labeled button itself, which is the box the design is
-	// about: both actions sit on one line and take one height.
-	play, ok := tt.Find("Continue Playing")
+	tab, ok := tt.AccessByRole(ui.RoleTab, "Severance")
 	if !ok {
-		t.Fatalf("no play action in %v", tt.Texts())
+		t.Fatal("no dot for the second title")
 	}
-	details, ok := tt.Find("Details")
-	if !ok {
-		t.Fatalf("no details action in %v", tt.Texts())
+	tt.ClickAt(ui.Point{X: tab.Bounds.X + tab.Bounds.W/2, Y: tab.Bounds.Y + tab.Bounds.H/2})
+	tt.Advance(time.Second)
+	if !shown("Severance") {
+		t.Fatal("the dot did not bring its title")
 	}
-	if play.H != 46 || details.H != 46 {
-		t.Fatalf("actions are %v and %v tall, want 46", play.H, details.H)
+	// A window nobody sees turns nothing.
+	tt.MoveTo(ui.Point{X: 5, Y: 895})
+	tt.SetWindowHidden(true)
+	tt.Advance(20 * time.Second)
+	if !shown("Severance") {
+		t.Fatal("the still turned in a hidden window")
 	}
-	if d := play.Y - details.Y; d > 0.5 || d < -0.5 {
-		t.Fatalf("actions start at different heights: %v vs %v", play.Y, details.Y)
+}
+
+func TestDiscoverNamesThePrint(t *testing.T) {
+	for _, tc := range []struct {
+		remarks   string
+		want, not []string
+	}{
+		{"", []string{english.QualityHd()}, []string{english.Quality4k(), english.DolbyVision()}},
+		{"4K HDR", []string{english.Quality4k()}, []string{english.QualityHd(), english.DolbyVision()}},
+		{"4K HDR · Dolby Vision", []string{english.Quality4k(), english.DolbyVision()}, nil},
+	} {
+		card := dune()
+		card.Remarks = tc.remarks
+		tt := discover(newStand(t), &stub{home: homeOf(card)}, nil, 1440, 900)
+		want(t, tt, tc.want...)
+		wantNot(t, tt, tc.not...)
 	}
-	if play.W < 150 || details.W < 110 {
-		t.Fatalf("actions are too tight: play %v wide, details %v wide", play.W, details.W)
+}
+
+func TestDiscoverActionsShareOneHeight(t *testing.T) {
+	tt := discover(newStand(t), &stub{home: homeOf(dune())}, nil, 1440, 900)
+	play, details, follow := find(t, tt, english.PlayAction()), find(t, tt, english.Details()), find(t, tt, english.Follow())
+	if play.H != 60 || details.H != play.H || follow.H != play.H || details.Y != play.Y || follow.Y != play.Y {
+		t.Fatalf("the actions are not one row of 60: %v, %v, %v", play, details, follow)
 	}
 }
 
 func TestDiscoverFitsANarrowWindow(t *testing.T) {
-	page, _, _, finished := newDiscoverPage(t)
-	page.Start()
-	waitFor(t, finished)
-	tt := ui.NewTester(func(c *ui.Context) { page.View(c) }, 460, 760)
-	tt.SetLocale("en")
-
-	inset := float32(design.NarrowGutter)
-	play, ok := tt.Find("Continue Playing")
-	if !ok {
-		t.Fatalf("no play action in %v", tt.Texts())
-	}
-	if play.X < inset-1 || play.X+play.W > float32(460)-inset+1 {
-		t.Fatalf("play action leaves the narrow page: %+v", play)
-	}
-	title, ok := tt.Find("Dune")
-	if !ok {
-		t.Fatalf("no hero title in %v", tt.Texts())
-	}
-	if title.X < inset-1 || title.X+title.W > float32(460)-inset+1 {
-		t.Fatalf("hero title overflows the narrow page: %+v", title)
+	for _, width := range []int{400, 460, 700} {
+		tt := discover(newStand(t), &stub{home: homeOf(dune())}, nil, width, 760)
+		gutter := design.PageGutter(float32(width))
+		for _, label := range []string{english.PlayAction(), english.Details(), english.Follow(), "Dune"} {
+			if r := find(t, tt, label); r.X < gutter-5 || r.X+r.W > float32(width)-gutter+5 {
+				t.Fatalf("at %d, %q leaves the page: %v", width, label, r)
+			}
+		}
 	}
 }
 
-// TestErrorPageClearsTheNavigation keeps the failure text readable on a wide
-// window: the floating navigation sits in the first 56 DIPs, so the page
-// starts at the page inset rather than the narrow gutter it used to.
-func TestErrorPageClearsTheNavigation(t *testing.T) {
-	page := home.New(home.Deps{
-		Source: failingSource{},
-		Run:    func(fn func()) { fn() },
-		Now:    func() time.Time { return time.Date(2026, 11, 15, 20, 0, 0, 0, time.Local) },
+func TestDiscoverFailureAndRetry(t *testing.T) {
+	st := newStand(t)
+	fail := true
+	src := &stub{}
+	src.home = func() (source.Home, error) {
+		if fail {
+			return source.Home{}, errors.New("boom")
+		}
+		return homeOf(dune())()
+	}
+	tt := discover(st, src, nil, 1440, 900)
+	want(t, tt, english.HomeError(), "boom")
+	if r := find(t, tt, english.HomeError()); r.Y < design.PageTop {
+		t.Fatalf("the failure sits under the navigation: %v", r)
+	}
+	fail = false
+	click(t, tt, english.Retry())
+	want(t, tt, english.HomeLoading())
+	st.settle()
+	tt.Advance(time.Second)
+	want(t, tt, dune().Overview)
+	wantNot(t, tt, "boom")
+}
+
+func TestDiscoverWithoutASource(t *testing.T) {
+	want(t, discover(newStand(t), nil, nil, 1440, 900), english.HomeError(), english.Retry())
+}
+
+func TestDiscoverSaysWhereToPutAMissingKey(t *testing.T) {
+	for kind, hint := range map[source.ErrorKind]bool{source.ErrMissingCredential: true, source.ErrUnauthorized: false} {
+		src := &stub{home: func() (source.Home, error) {
+			return source.Home{}, &source.Error{Kind: kind, Source: "fake", Op: "home", Detail: "refused"}
+		}}
+		tt := discover(newStand(t), src, nil, 1440, 900)
+		if got := tt.HasText(english.AccessKeyNeeded()); got != hint {
+			t.Fatalf("%v: the hint shows: %v, want %v in %v", kind, got, hint, tt.Texts())
+		}
+	}
+}
+
+func TestDiscoverContinuesWhatWasLeft(t *testing.T) {
+	st := newStand(t, halfway(library.Progress{Media: fakeRef("andor"), Title: "Andor", Episode: source.Episode{Number: 3},
+		Position: 12 * time.Minute, Duration: 48 * time.Minute, UpdatedAt: aSunday}))
+	var played source.Ref
+	tt := discover(st, &stub{home: homeOf(dune())}, func(d *home.Deps) { d.Play = func(c source.Card) { played = c.Ref } }, 1440, 900)
+	want(t, tt, "Andor", "36")
+	click(t, tt, english.PlayAction()+" Andor")
+	if played != fakeRef("andor") {
+		t.Fatalf("the still played %v", played)
+	}
+}
+
+// week answers each weekday with as many titles as counts says.
+func week(counts map[int]int) func(source.Day) ([]source.Update, error) {
+	return func(d source.Day) ([]source.Update, error) {
+		var out []source.Update
+		for i := range counts[d.Weekday] {
+			out = append(out, source.Update{Note: fmt.Sprintf("Status %d-%d", d.Weekday, i+1), Card: source.Card{
+				Ref: fakeRef(fmt.Sprintf("d%d-%d", d.Weekday, i)), Title: fmt.Sprintf("Day %d Show %d", d.Weekday, i+1), Kind: source.Series}})
+		}
+		return out, nil
+	}
+}
+
+// toWeek scrolls to the week, a window's height down the page.
+func toWeek(tt *ui.Tester) {
+	tt.Scroll(ui.Point{X: 700, Y: 300}, 0, 5000)
+	tt.Advance(time.Second)
+}
+
+// day presses a date of the week, counted from Monday the 9th.
+func day(t *testing.T, tt *ui.Tester, i int) {
+	t.Helper()
+	toWeek(tt)
+	for _, n := range tt.AccessAll() {
+		if n.Role == ui.RoleTab && len(n.Name) > 0 && slices.Contains([]string{fmt.Sprint(9 + i)}, dateIn(n.Name)) {
+			if err := tt.Click(n.Name); err != nil {
+				t.Fatal(err)
+			}
+			tt.Advance(time.Second)
+			return
+		}
+	}
+	t.Fatalf("no date %d in %v", 9+i, tt.Texts())
+}
+
+// dateIn is the first number of a label such as "Monday, November 9 0 updates".
+func dateIn(label string) string {
+	out := ""
+	for _, r := range label {
+		if r >= '0' && r <= '9' {
+			out += string(r)
+		} else if out != "" {
+			break
+		}
+	}
+	return out
+}
+
+func TestWeekListsTheSourcesDays(t *testing.T) {
+	st := newStand(t)
+	src := &stub{home: homeOf(dune()), updates: week(map[int]int{5: 3, 7: 8})}
+	var opened source.Ref
+	tt := discover(st, src, func(d *home.Deps) {
+		withUpdates(d)
+		d.Detail = func(c source.Card) { opened = c.Ref }
+	}, 1440, 2400)
+	days := src.askedDays()
+	slices.Sort(days)
+	if !slices.Equal(days, []int{1, 2, 3, 4, 5, 6, 7}) {
+		t.Fatalf("asked for weekdays %v, want each once", days)
+	}
+	// Today is Sunday. Every title of the day is there.
+	toWeek(tt)
+	want(t, tt, "Day 7 Show 1", "Day 7 Show 8", "Status 7-2", english.Updates(8), english.Today())
+	wantNot(t, tt, "Day 5 Show 1")
+	day(t, tt, 4)
+	want(t, tt, "Day 5 Show 3", english.Updates(3))
+	wantNot(t, tt, "Day 7 Show 1")
+	click(t, tt, "Day 5 Show 2")
+	if opened != fakeRef("d5-1") {
+		t.Fatalf("the cover opened %v", opened)
+	}
+	day(t, tt, 0)
+	want(t, tt, english.EmptyWeek())
+	if n := len(src.askedDays()); n != 7 {
+		t.Fatalf("choosing a day asked again: %d requests", n)
+	}
+}
+
+func TestWeekFallsBackToTheFollows(t *testing.T) {
+	kept := func() *stand {
+		return newStand(t, followed("a", "Alpha", time.Date(2026, 11, 13, 9, 0, 0, 0, time.Local)),
+			followed("b", "Beta", time.Date(2026, 11, 13, 21, 0, 0, 0, time.Local)),
+			followed("c", "Gamma", time.Date(2026, 11, 9, 7, 0, 0, 0, time.Local)))
+	}
+	t.Run("a source without a schedule", func(t *testing.T) {
+		src := &stub{home: homeOf(dune())}
+		tt := discover(kept(), src, nil, 1440, 2000)
+		day(t, tt, 4)
+		want(t, tt, "Alpha", "Beta", english.Updates(2))
+		wantNot(t, tt, "Gamma")
+		if n := len(src.askedDays()); n != 0 {
+			t.Fatalf("a source without a schedule was asked for %d days", n)
+		}
 	})
-	tt := ui.NewTester(func(c *ui.Context) { page.View(c) }, 1400, 900)
-	tt.Frame()
-	rect, ok := tt.Find("This source could not load")
-	if !ok {
-		t.Fatalf("error title not drawn: %v", tt.Texts())
-	}
-	if rect.X < design.ContentInset {
-		t.Fatalf("title starts at %v, inside the navigation at %v", rect.X, design.ContentInset)
-	}
-	if w, ok := tt.Find("Retry"); ok && w.W > 200 {
-		t.Fatalf("retry button is %v wide, want its label", w.W)
-	}
+	t.Run("a day that failed", func(t *testing.T) {
+		src := &stub{home: homeOf(dune()), updates: func(d source.Day) ([]source.Update, error) {
+			if d.Weekday == 5 {
+				return nil, errors.New("boom")
+			}
+			return week(map[int]int{3: 1})(d)
+		}}
+		tt := discover(kept(), src, withUpdates, 1440, 2000)
+		day(t, tt, 4)
+		want(t, tt, "Alpha", "Beta")
+		day(t, tt, 2)
+		want(t, tt, "Day 3 Show 1")
+	})
+}
+
+func TestWeekWaitsForItsDay(t *testing.T) {
+	st := newStand(t)
+	held := make(chan struct{})
+	src := &stub{home: homeOf(dune()), updates: func(d source.Day) ([]source.Update, error) {
+		<-held
+		return week(map[int]int{7: 1})(d)
+	}}
+	tt := discover(st, src, withUpdates, 1440, 2000)
+	toWeek(tt)
+	want(t, tt, english.LibraryLoading())
+	wantNot(t, tt, english.EmptyWeek(), "Day 7 Show 1")
+	close(held)
+	st.settle()
+	tt.Advance(time.Second)
+	want(t, tt, "Day 7 Show 1")
+	wantNot(t, tt, english.LibraryLoading())
+}
+
+func TestAClosedDiscoverDropsItsAnswers(t *testing.T) {
+	st := newStand(t)
+	page := home.New(home.Deps{Source: &stub{home: homeOf(dune())}, Shelf: st.shelf, Images: st.images, Room: st.Room, Run: st.Run})
+	tt := st.open(page.View, 1440, 900)
+	page.Close()
+	page.Close()
+	st.settle()
+	tt.Advance(time.Second)
+	wantNot(t, tt, dune().Overview)
 }

@@ -469,12 +469,7 @@
     "output": {
       "from": "pages[*]",
       "fields": {
-        "at": {
-          "fn": "int",
-          "args": [
-            "metadata.playback_context.position_seconds"
-          ]
-        },
+        "at": "metadata.playback_context.position_seconds",
         "text": "content",
         "author": "author.nickname",
         "episode": "metadata.playback_context.episode_id"
