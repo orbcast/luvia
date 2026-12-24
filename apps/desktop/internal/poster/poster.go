@@ -94,6 +94,10 @@ type Follow struct {
 	Label string
 	// On draws the accent disc with a solid bookmark: the title is followed.
 	On bool
+	// OnlyWhenOnOrHovered hides the unfollowed button until the card is hovered
+	// or focused, keeping dense poster walls uncluttered while preserving the
+	// amber badge on followed titles.
+	OnlyWhenOnOrHovered bool
 	// Toggle runs when the switch is pressed.
 	Toggle func()
 }
@@ -174,7 +178,7 @@ func (d Deps) frame(c *ui.Context, t *ui.Theme, m locales.Messages, card Card, w
 		for i, badge := range card.Badges {
 			d.badge(c, badge, i)
 		}
-		if actions.Follow != nil {
+		if actions.Follow != nil && (!actions.Follow.OnlyWhenOnOrHovered || actions.Follow.On || lifted) {
 			d.follow(c, t, *actions.Follow)
 		}
 	})
