@@ -1,11 +1,13 @@
 package tests
 
 import (
-	"errors"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
+
+	"luvia/apps/desktop/internal/design"
 	"luvia/apps/desktop/internal/preferences"
 	"luvia/apps/desktop/internal/settings"
 )
@@ -41,271 +43,177 @@ func newPreferences() *fakePreferences {
 	return &fakePreferences{theme: preferences.DefaultTheme(), locale: "en"}
 }
 
-// choose opens the drop-down that shows trigger and picks option in it.
-func choose(t *testing.T, tt *ui.Tester, trigger, option string) {
+// settingsPage opens the page over deps.
+func settingsPage(t *testing.T, deps settings.Deps, width, height int) (*settings.Page, *ui.Tester) {
 	t.Helper()
-	if err := tt.Click(trigger); err != nil {
-		t.Fatalf("open %q: %v", trigger, err)
-	}
-	tt.Frame()
-	if err := tt.Click(option); err != nil {
-		t.Fatalf("choose %q in %q: %v", option, trigger, err)
-	}
-	tt.Frame()
+	st := newStand(t)
+	deps.Room = st.Room
+	page := settings.New(deps)
+	return page, st.open(page.View, width, height)
 }
 
-func TestSettingsOffersAppearanceAndLanguage(t *testing.T) {
+func TestSettingsShowsThePreferences(t *testing.T) {
 	prefs := newPreferences()
-	page := settings.New(prefs.deps())
-	tt := ui.NewTester(func(c *ui.Context) { page.View(c) }, 900, 600)
-	tt.SetLocale("en")
-	tt.Frame()
-	// The app opens dark, so the closed drop-down shows that choice.
-	for _, want := range []string{"Settings", "Appearance", "Dark", "Language", "English"} {
-		if !tt.HasText(want) {
-			t.Fatalf("missing %q in %v", want, tt.Texts())
-		}
-	}
-	if err := tt.Click("Dark"); err != nil {
-		t.Fatalf("open appearance: %v", err)
-	}
-	tt.Frame()
-	for _, want := range []string{"Follow System", "Light"} {
-		if !tt.HasText(want) {
-			t.Fatalf("missing %q among %v", want, tt.Texts())
-		}
-	}
-}
-
-func TestSettingsThemeChoiceIsSaved(t *testing.T) {
-	prefs := newPreferences()
-	page := settings.New(prefs.deps())
-	tt := ui.NewTester(func(c *ui.Context) { page.View(c) }, 900, 600)
-	tt.SetLocale("en")
-	tt.Frame()
-	choose(t, tt, "Dark", "Follow System")
-	if prefs.theme != mygo.ThemeSystem {
-		t.Fatalf("theme = %q, want system", prefs.theme)
-	}
-	choose(t, tt, "Follow System", "Light")
-	if prefs.theme != mygo.ThemeLight {
-		t.Fatalf("theme = %q, want light", prefs.theme)
-	}
-}
-
-func TestSettingsShowsExternalThemeChange(t *testing.T) {
-	prefs := newPreferences()
-	page := settings.New(prefs.deps())
-	tt := ui.NewTester(func(c *ui.Context) { page.View(c) }, 900, 600)
-	tt.SetLocale("en")
-	prefs.theme = mygo.ThemeDark
-	tt.Frame()
-	// The menu changes the preference behind the page's back, and the page
-	// shows it before the next frame draws the drop-down.
+	page, tt := settingsPage(t, prefs.deps(), 900, 600)
+	want(t, tt, english.Settings(), english.AppearanceAndLanguage(), english.Appearance(), english.Dark(), english.Language(), "English")
+	wantNot(t, tt, english.DataSource(), english.AccessKeys())
+	// The menu changes a preference behind the page's back.
 	prefs.theme = mygo.ThemeLight
+	page.Refresh()
 	tt.Frame()
-	tt.Frame()
-	for _, want := range []string{"Light"} {
-		if !tt.HasText(want) {
-			t.Fatalf("page did not adopt the stored theme, missing %q in %v", want, tt.Texts())
+	want(t, tt, english.Light())
+	wantNot(t, tt, english.Dark())
+}
+
+func TestSettingsSavesTheTheme(t *testing.T) {
+	prefs := newPreferences()
+	_, tt := settingsPage(t, prefs.deps(), 900, 600)
+	for _, tc := range []struct {
+		name string
+		want mygo.ThemeSource
+	}{{english.FollowSystem(), mygo.ThemeSystem}, {english.Light(), mygo.ThemeLight}, {english.Dark(), mygo.ThemeDark}} {
+		pick(t, tt, english.Appearance(), tc.name)
+		if prefs.theme != tc.want {
+			t.Fatalf("%q saved %q", tc.name, prefs.theme)
 		}
-	}
-	// Choosing the theme in the page keeps it.
-	prefs.theme = mygo.ThemeDark
-	tt.Frame()
-	if !tt.HasText("Dark") {
-		t.Fatalf("page kept %v", tt.Texts())
 	}
 }
 
-func TestSettingsLanguageChoiceIsSaved(t *testing.T) {
+func TestSettingsSavesTheLanguage(t *testing.T) {
 	prefs := newPreferences()
-	page := settings.New(prefs.deps())
-	tt := ui.NewTester(func(c *ui.Context) { page.View(c) }, 900, 600)
-	tt.SetLocale("en")
-	tt.Frame()
-	// The drop-down names each language in the language shown, so a reader
-	// who cannot read English still finds their own.
-	choose(t, tt, "English", "简体中文")
+	_, tt := settingsPage(t, prefs.deps(), 900, 600)
+	// Each language is called by its own name, for who reads no other.
+	pick(t, tt, english.Language(), "简体中文")
 	if prefs.locale != "zh-Hans" {
-		t.Fatalf("locale = %q, want zh-Hans", prefs.locale)
+		t.Fatalf("saved %q", prefs.locale)
 	}
 	tt.SetLocale("zh-Hans")
 	tt.Frame()
-	for _, want := range []string{"设置", "外观", "语言", "简体中文"} {
-		if !tt.HasText(want) {
-			t.Fatalf("missing %q in %v", want, tt.Texts())
-		}
-	}
-	choose(t, tt, "简体中文", "English")
+	want(t, tt, "设置", "外观", "语言", "简体中文")
+	pick(t, tt, "语言", "English")
 	if prefs.locale != "en" {
-		t.Fatalf("locale = %q, want en", prefs.locale)
+		t.Fatalf("saved %q", prefs.locale)
 	}
 }
 
-func TestSettingsHidesTheSourceChoiceWithOneSource(t *testing.T) {
-	prefs := newPreferences()
-	prefs.sources, prefs.source = []string{"kanju"}, "kanju"
-	page := settings.New(prefs.deps())
-	tt := ui.NewTester(func(c *ui.Context) { page.View(c) }, 900, 600)
-	tt.SetLocale("en")
-	tt.Frame()
-	if tt.HasText("Data source") {
-		t.Fatalf("a single source still drew the row: %v", tt.Texts())
-	}
-	prefs.sources = nil
-	tt.Frame()
-	if tt.HasText("Data source") {
-		t.Fatalf("no source still drew the row: %v", tt.Texts())
-	}
-}
-
-func TestSettingsSourceChoiceIsSaved(t *testing.T) {
-	prefs := newPreferences()
-	prefs.sources, prefs.source = []string{"kanju", "hongguo"}, "kanju"
-	page := settings.New(prefs.deps())
-	tt := ui.NewTester(func(c *ui.Context) { page.View(c) }, 900, 600)
-	tt.SetLocale("en")
-	tt.Frame()
-	if !tt.HasText("Data source") {
-		t.Fatalf("source row missing with two sources: %v", tt.Texts())
-	}
-	choose(t, tt, "kanju", "hongguo")
-	if prefs.source != "hongguo" {
-		t.Fatalf("source = %q, want hongguo", prefs.source)
-	}
-}
-
-func TestSettingsShowsTheSystemLanguageWhenFollowingIt(t *testing.T) {
+func TestSettingsShowsTheSystemsLanguageWhenFollowingIt(t *testing.T) {
 	prefs := newPreferences()
 	prefs.locale = ""
-	page := settings.New(prefs.deps())
-	tt := ui.NewTester(func(c *ui.Context) { page.View(c) }, 900, 600)
+	_, tt := settingsPage(t, prefs.deps(), 900, 600)
 	tt.SetLocale("zh-Hans")
 	tt.Frame()
-	if !tt.HasText("简体中文") {
-		t.Fatalf("follow system language not shown: %v", tt.Texts())
-	}
-	choose(t, tt, "简体中文", "English")
-	if prefs.locale != "en" {
-		t.Fatalf("locale = %q, want en", prefs.locale)
+	want(t, tt, "简体中文")
+}
+
+func TestSettingsOffersAChoiceOfSources(t *testing.T) {
+	prefs := newPreferences()
+	prefs.sources, prefs.source = []string{"kanju"}, "kanju"
+	_, tt := settingsPage(t, prefs.deps(), 900, 600)
+	wantNot(t, tt, english.DataSource()) // one source is no choice
+
+	prefs.sources = []string{"kanju", "hongguo"}
+	_, tt = settingsPage(t, prefs.deps(), 900, 600)
+	want(t, tt, english.DataSource())
+	wantNot(t, tt, english.DataSourceAndKeys())
+	pick(t, tt, english.DataSource(), "hongguo")
+	if prefs.source != "hongguo" {
+		t.Fatalf("saved %q", prefs.source)
 	}
 }
 
-// TestSettingsOffersAFieldPerAccessKey covers the machine that never sees a
-// shell profile: a rule names its secret as ${env:NAME}, so the page offers
-// one field per name and stores what is typed there.
-func TestSettingsOffersAFieldPerAccessKey(t *testing.T) {
+// TestSettingsKeepsAnAccessKey covers the machine that never sees a shell
+// profile: a rule names its secret, so the page has a field for it.
+func TestSettingsKeepsAnAccessKey(t *testing.T) {
 	prefs := newPreferences()
 	prefs.names = []string{"KANJU_SECRET"}
-	page := settings.New(prefs.deps())
-	tt := ui.NewTester(func(c *ui.Context) { page.View(c) }, 900, 600)
-	tt.SetLocale("zh-Hans")
-	tt.Frame()
-	if !tt.HasText("访问密钥") {
-		t.Fatalf("access key section missing: %v", tt.Texts())
+	_, tt := settingsPage(t, prefs.deps(), 900, 800)
+	want(t, tt, english.DataSourceAndKeys(), english.AccessKeys(), english.AccessKeyHint(), "KANJU_SECRET")
+	focusKey(t, tt, "KANJU_SECRET")
+	tt.Type(" s3cr3t ")
+	if prefs.secrets != nil {
+		t.Fatal("a key was saved while it was typed")
 	}
-	if !tt.HasText("KANJU_SECRET") {
-		t.Fatalf("variable name missing: %v", tt.Texts())
+	tt.Key(0, ui.KeyTab)
+	if got := prefs.secrets["KANJU_SECRET"]; got != "s3cr3t" {
+		t.Fatalf("leaving the field saved %q", got)
 	}
-	// Click the field's own box: the name is on a label beside it.
-	x, y, err := fieldCentre(t, tt, prefs.names)
-	if err != nil {
-		t.Fatalf("field: %v", err)
+	for _, text := range tt.Texts() {
+		if text == "s3cr3t" {
+			t.Fatal("the key is readable on the page")
+		}
 	}
-	tt.ClickAt(x, y)
-	tt.Type("s3cr3t-value")
-	// The value is handed over when the field loses focus, so a reader is
-	// not interrupted halfway through a secret.
-	tt.ClickAt(860, 560)
-	tt.Frame()
-	if got := prefs.secrets["KANJU_SECRET"]; got != "s3cr3t-value" {
-		t.Fatalf("stored %q, want s3cr3t-value", got)
+	// An emptied field forgets the key.
+	focusKey(t, tt, "KANJU_SECRET")
+	tt.Key(ui.Cmd, ui.KeyA)
+	tt.Key(0, ui.KeyBackspace)
+	tt.Key(0, ui.KeyEnter)
+	if len(prefs.secrets) != 0 {
+		t.Fatalf("the emptied field left %d keys", len(prefs.secrets))
 	}
 }
 
-// TestSettingsHidesAccessKeySectionsWithoutNames keeps a source that asks for
-// no variable from growing an empty section.
-func TestSettingsHidesAccessKeySectionsWithoutNames(t *testing.T) {
+// TestSettingsAsksOnlyForKeysItLacks covers a key the environment has, as a
+// release's own: it is not asked for, unless the viewer has put one over it.
+func TestSettingsAsksOnlyForKeysItLacks(t *testing.T) {
 	prefs := newPreferences()
-	page := settings.New(prefs.deps())
-	tt := ui.NewTester(func(c *ui.Context) { page.View(c) }, 900, 600)
-	tt.SetLocale("zh-Hans")
-	tt.Frame()
-	if tt.HasText("访问密钥") {
-		t.Fatalf("empty access key section drawn: %v", tt.Texts())
-	}
-}
-
-// fieldCentre finds the box of the access key field, which sits to the right
-// of the row that names it: the page draws the name, then a 200 DIP input.
-func fieldCentre(t *testing.T, tt *ui.Tester, names []string) (float32, float32, error) {
-	t.Helper()
-	row, ok := tt.Find(names[0])
-	if !ok {
-		return 0, 0, errFieldMissing
-	}
-	return row.X + row.W + 100, row.Y + row.H/2, nil
-}
-
-var errFieldMissing = errors.New("access key row not drawn")
-
-// TestFieldCentreFindsTheInput pins the geometry the access key test relies
-// on: the name sits in the row, the input 200 DIPs to its right.
-func TestFieldCentreFindsTheInput(t *testing.T) {
-	prefs := newPreferences()
-	prefs.names = []string{"KANJU_SECRET"}
-	page := settings.New(prefs.deps())
-	tt := ui.NewTester(func(c *ui.Context) { page.View(c) }, 900, 600)
-	tt.Frame()
-	x, y, err := fieldCentre(t, tt, prefs.names)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if x < 0 || y < 0 {
-		t.Fatalf("field at (%v, %v)", x, y)
-	}
-}
-
-// TestSettingsHidesBundledAccessKeyWhenSatisfiedByEnv ensures a key already
-// provided by the process environment (such as a release's bundled seed) is
-// hidden from the settings page, and the group title narrows to DataSource
-// when multiple sources remain.
-func TestSettingsHidesBundledAccessKeyWhenSatisfiedByEnv(t *testing.T) {
-	prefs := newPreferences()
-	prefs.names = []string{"KANJU_SECRET"}
-	prefs.env = map[string]bool{"KANJU_SECRET": true}
-	page := settings.New(prefs.deps())
-	tt := ui.NewTester(func(c *ui.Context) { page.View(c) }, 900, 600)
-	tt.SetLocale("zh-Hans")
-	tt.Frame()
-	if tt.HasText("访问密钥") || tt.HasText("KANJU_SECRET") || tt.HasText("数据源与访问密钥") {
-		t.Fatalf("satisfied key section should be hidden: %v", tt.Texts())
-	}
-
-	prefs.sources = []string{"hongguo", "other"}
-	prefs.source = "hongguo"
-	tt.Frame()
-	if tt.HasText("访问密钥") || tt.HasText("KANJU_SECRET") || tt.HasText("数据源与访问密钥") {
-		t.Fatalf("satisfied key section should stay hidden with multiple sources: %v", tt.Texts())
-	}
-	if !tt.HasText("数据源") || !tt.HasText("hongguo") {
-		t.Fatalf("data source row missing: %v", tt.Texts())
-	}
-}
-
-// TestSettingsKeepsStoredAccessKeyEvenWhenEnvSet keeps a manually saved
-// override visible so the user can edit or clear it.
-func TestSettingsKeepsStoredAccessKeyEvenWhenEnvSet(t *testing.T) {
-	prefs := newPreferences()
-	prefs.names = []string{"KANJU_SECRET"}
-	prefs.env = map[string]bool{"KANJU_SECRET": true}
+	prefs.names, prefs.env = []string{"KANJU_SECRET"}, map[string]bool{"KANJU_SECRET": true}
+	_, tt := settingsPage(t, prefs.deps(), 900, 800)
+	wantNot(t, tt, "KANJU_SECRET", english.AccessKeys())
 	prefs.secrets = map[string]string{"KANJU_SECRET": "override"}
-	page := settings.New(prefs.deps())
-	tt := ui.NewTester(func(c *ui.Context) { page.View(c) }, 900, 600)
-	tt.SetLocale("zh-Hans")
+	_, tt = settingsPage(t, prefs.deps(), 900, 800)
+	want(t, tt, "KANJU_SECRET", english.AccessKeys())
+}
+
+func TestSettingsLaysOutOneColumn(t *testing.T) {
+	prefs := newPreferences()
+	prefs.names = []string{"KANJU_SECRET"}
+	for _, width := range []int{400, 900, 1440} {
+		_, tt := settingsPage(t, prefs.deps(), width, 900)
+		title, field := find(t, tt, english.Settings()), ui.Rect{}
+		if n, ok := tt.AccessByRole(ui.RoleTextField, "KANJU_SECRET"); ok {
+			field = n.Bounds
+		}
+		language, ok := tt.AccessByRole(ui.RolePopUpButton, english.Language())
+		if !ok {
+			t.Fatalf("no language menu in %v", tt.Texts())
+		}
+		column := min(640, float32(width)-2*design.PageGutter(float32(width)))
+		left, right := (float32(width)-column)/2, (float32(width)+column)/2
+		if !near(title.Y, design.PageTop) || !near(title.X, left) {
+			t.Fatalf("at %d the title is at %v, want %v, %v", width, title, left, design.PageTop)
+		}
+		// The menu's own padding hangs over the edge, so its arrow ends on it.
+		if !near(field.X+field.W, right) || !near(field.H, 40) || !near(language.Bounds.X+language.Bounds.W, right+14) {
+			t.Fatalf("at %d the values do not end on %v: the field %v, the menu %v", width, right, field, language.Bounds)
+		}
+	}
+}
+
+// near forgives what adding fractions of a pixel leaves behind.
+func near(a, b float32) bool { return a-b < 0.01 && b-a < 0.01 }
+
+// focusKey puts the caret in a key's field, which its row names as well.
+func focusKey(t *testing.T, tt *ui.Tester, name string) {
+	t.Helper()
+	n, ok := tt.AccessByRole(ui.RoleTextField, name)
+	if !ok {
+		t.Fatalf("no field %q in %v", name, tt.Texts())
+	}
+	tt.ClickAt(ui.Point{X: n.Bounds.X + n.Bounds.W/2, Y: n.Bounds.Y + n.Bounds.H/2})
 	tt.Frame()
-	if !tt.HasText("访问密钥") || !tt.HasText("KANJU_SECRET") {
-		t.Fatalf("stored override should remain visible: %v", tt.Texts())
+}
+
+func TestSettingsReachesItsLastRow(t *testing.T) {
+	prefs := newPreferences()
+	prefs.names = []string{"KEY_ONE", "KEY_TWO", "KEY_THREE", "KEY_FOUR", "KEY_FIVE", "KEY_SIX"}
+	const height = 480
+	_, tt := settingsPage(t, prefs.deps(), 900, height)
+	if r := find(t, tt, "KEY_SIX"); r.Y < height {
+		t.Fatalf("the last field is at %v already: the page has to be longer than the window here", r)
+	}
+	tt.Scroll(ui.Point{X: 450, Y: 300}, 0, 5000)
+	tt.Advance(time.Second)
+	if r := find(t, tt, "KEY_SIX"); r.Y < 0 || r.Y+r.H > height {
+		t.Fatalf("the last field stays out of reach at %v", r)
 	}
 }

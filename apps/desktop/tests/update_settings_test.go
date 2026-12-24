@@ -4,7 +4,6 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/ui"
 
 	"luvia/apps/desktop/internal/settings"
 	"luvia/apps/desktop/locales"
@@ -38,9 +37,7 @@ type updateState struct {
 // found it.
 func TestSettingsShowsTheVersionInForce(t *testing.T) {
 	deps, state := updateDeps("0.2.0")
-	page := settings.New(deps)
-	tt := ui.NewTester(func(c *ui.Context) { page.View(c) }, 900, 800)
-	tt.SetLocale("en")
+	page, tt := settingsPage(t, deps, 900, 800)
 	tt.Frame()
 	m := locales.In("en")
 	if !tt.HasText(m.UpdateVersion("0.2.0")) {
@@ -53,6 +50,7 @@ func TestSettingsShowsTheVersionInForce(t *testing.T) {
 	// A check that found a newer version replaces the row's text, so the
 	// page says what is available without opening the update window.
 	state.available = "0.3.0"
+	page.Refresh()
 	tt.Frame()
 	if !tt.HasText(m.UpdateAvailable("0.3.0")) {
 		t.Fatalf("an available version is not shown: %v", tt.Texts())
@@ -68,9 +66,7 @@ func TestSettingsLeavesTheUpdateGroupOutOfBuildsThatCannotUpdate(t *testing.T) {
 	deps.AutomaticChecks = nil
 	deps.SetAutomaticChecks = nil
 	deps.AvailableVersion = nil
-	page := settings.New(deps)
-	tt := ui.NewTester(func(c *ui.Context) { page.View(c) }, 900, 800)
-	tt.SetLocale("en")
+	_, tt := settingsPage(t, deps, 900, 800)
 	tt.Frame()
 	if tt.HasText(locales.In("en").AutomaticChecks()) {
 		t.Fatal("a build without updates offered the automatic-check switch")
@@ -81,9 +77,7 @@ func TestSettingsLeavesTheUpdateGroupOutOfBuildsThatCannotUpdate(t *testing.T) {
 // file: a redraw must not rewrite the stored answer, only a flip may.
 func TestSettingsSwitchIsWrittenBackOnlyWhenItChanges(t *testing.T) {
 	deps, state := updateDeps("0.2.0")
-	page := settings.New(deps)
-	tt := ui.NewTester(func(c *ui.Context) { page.View(c) }, 900, 800)
-	tt.SetLocale("en")
+	_, tt := settingsPage(t, deps, 900, 800)
 	tt.Frame()
 	tt.Frame()
 	if state.writes != 0 {
