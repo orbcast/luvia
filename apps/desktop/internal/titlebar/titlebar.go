@@ -26,8 +26,12 @@ const (
 // the desktop puts in its title bars.
 func Native(goos string) bool { return goos == "darwin" }
 
-// LightSize is how large the player's lights are on macOS.
-const LightSize = 16
+// LightSize is how large the lights are on macOS, and LightsX and LightsY where
+// they stand in the main window, clear of its corner.
+const (
+	LightSize        = 16
+	LightsX, LightsY = 24, 22
+)
 
 // Corner is the distance of the buttons from the window's corner.
 type Corner struct{ X, Y float32 }

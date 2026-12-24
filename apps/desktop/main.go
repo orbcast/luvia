@@ -127,8 +127,11 @@ func (a *application) newWindow() appwindow.Window {
 		Title: "Luvia", Width: design.WindowWidth, Height: design.WindowHeight,
 		MinWidth: design.MinWidth, MinHeight: design.MinHeight,
 		StateKey: "main", TitleBarStyle: mygo.TitleBarHidden, HideWindowButtons: !titlebar.Native(runtime.GOOS),
-		Content: ui.View(a.shell.View),
+		TrafficLightPosition: &mygo.Point{X: titlebar.LightsX, Y: titlebar.LightsY},
+		Content:              ui.View(a.shell.View),
 	})
+	titlebar.GrowLights(w.NativeHandle())
+	w.OnLeaveFullScreen(func() { titlebar.GrowLights(w.NativeHandle()) })
 	a.shell.SetWindow(w, drawnButtons())
 	return w
 }

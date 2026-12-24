@@ -23,4 +23,6 @@
 
 `ChromeTop` 起初在系统按钮下方留 12 个单位，与面板距窗口左边缘的 12 相同；后来按用户要求把顶部间距加宽为 `ShellTop`（20），左右与底边仍是 12，实测红绿灯底边距窗口顶部 23，导航列顶边因此落在 43，左上角读作内缩而非被按钮压住。若以后改用 `TitleBarHiddenInset` 或给窗口设置 `TrafficLightPosition`，`TitleBar` 报告的底边会随之变化，`ChromeTop` 不需要改，但视觉间距需要在 macOS 上重新看一次。
 
+两个窗口的红绿灯都由 `TrafficLightPosition` 定位、放大到 16（`titlebar.GrowLights`）；系统默认位置太贴窗口角。
+
 macOS 上播放页无法隐藏红绿灯（MyGo 没有运行期切换 `HideWindowButtons` 的接口），沉浸感略低于 Windows 与 Linux。若这一点日后成为问题，需要在 MyGo 侧提供运行期隐藏，或让播放页进入系统全屏，而不是在本应用里再画一套控件。
