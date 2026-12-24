@@ -762,9 +762,11 @@ func (p *Page) errorView(c *ui.Context, t *ui.Theme, m locales.Messages, err err
 			ui.Text(c, err.Error()).FontSize(12).TextColor(t.TextMuted).MaxLines(3)
 		}
 		// A signed source fails this way for one fixable reason: the machine
-		// has no value for the variable the rule names. Saying so here saves
-		// a reader from reading a signature error that looks like a bug.
-		if kind, ok := source.KindOf(err); ok && (kind == source.ErrUnauthorized || kind == source.ErrMissingCredential) {
+		// has no value for the variable the rule names. Only
+		// ErrMissingCredential means the key is absent locally; an upstream
+		// 403/unauthorized (for example a CDN block page) is not solved by
+		// entering a key in Settings.
+		if kind, ok := source.KindOf(err); ok && kind == source.ErrMissingCredential {
 			ui.Text(c, m.AccessKeyNeeded()).FontSize(12).TextColor(t.TextMuted)
 		}
 		ui.Row(c).Children(func() {

@@ -818,3 +818,41 @@ func TestCloseStopsCarouselRotation(t *testing.T) {
 		t.Fatalf("rotation kept ticking after Close: before=%d after=%d", after, ticks.Load())
 	}
 }
+
+func TestHomeErrorShowsAccessKeyHintOnlyForMissingCredential(t *testing.T) {
+	m := locales.In("en")
+	cases := []struct {
+		name     string
+		err      error
+		wantHint bool
+	}{
+		{
+			name: "missing credential prompts for access key",
+			err: &source.Error{
+				Kind: source.ErrMissingCredential, Source: "fake", Op: "home",
+				Detail: "missing secret",
+			},
+			wantHint: true,
+		},
+		{
+			name: "upstream 403 unauthorized does not prompt for access key",
+			err: &source.Error{
+				Kind: source.ErrUnauthorized, Source: "fake", Op: "home",
+				Detail: "POST home.steps[0] returned 403: ERROR: The request could not be satisfied",
+			},
+			wantHint: false,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			page, finished := newPage(t, Deps{Source: &fakeSource{err: tc.err}})
+			tt := ui.NewTester(func(c *ui.Context) { page.View(c) }, 1100, 720)
+			tt.SetLocale("en")
+			load(t, page, finished)
+			tt.Frame()
+			if got := tt.HasText(m.AccessKeyNeeded()); got != tc.wantHint {
+				t.Fatalf("HasText(AccessKeyNeeded) = %v, want %v (texts: %v)", got, tc.wantHint, tt.Texts())
+			}
+		})
+	}
+}
