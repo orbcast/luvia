@@ -9,17 +9,20 @@ import (
 	_ "image/png"
 
 	"github.com/egoist/mygo/ui"
+	_ "golang.org/x/image/bmp"
+	_ "golang.org/x/image/webp"
 )
 
 const (
 	// barChannelMax is the highest RGB byte value treated as black (allows
 	// JPEG compression noise around #000000).
-	barChannelMax = 18
+	barChannelMax = 24
 	// barAlphaMin requires pixels in a bar to be opaque.
 	barAlphaMin = 240
 	// barMatchPercent requires almost the entire row/column to be black before
-	// it is considered a baked-in letterbox or pillarbox band.
-	barMatchPercent = 98
+	// it is considered a baked-in letterbox or pillarbox band, while allowing
+	// tiny footer marks or JPEG edge noise inside the bar.
+	barMatchPercent = 90
 	// barSampleLimit bounds the number of pixels inspected per row/column.
 	barSampleLimit = 128
 	// minBarPercent ignores hairline dark borders and only triggers on genuine

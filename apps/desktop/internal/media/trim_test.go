@@ -42,6 +42,23 @@ func TestCropSolidBlackBarsPillarbox(t *testing.T) {
 	}
 }
 
+func TestCropSolidBlackBarsPillarboxWithFooterMark(t *testing.T) {
+	// Reproduces posters like Carré Blanc where pure-black sidebars have a
+	// small white studio/copyright line overlapping ~6% of the height near the
+	// bottom edge.
+	img := solidImage(200, 300, color.RGBA{R: 0, G: 0, B: 0, A: 255})
+	fillRect(img, 20, 0, 180, 300, color.RGBA{R: 220, G: 200, B: 180, A: 255})
+	fillRect(img, 0, 270, 200, 286, color.RGBA{R: 230, G: 230, B: 230, A: 255})
+
+	out, ok := cropSolidBlackBars(img)
+	if !ok {
+		t.Fatal("expected pillarbox bars with small footer mark to be trimmed")
+	}
+	if out.Bounds().Dx() != 160 || out.Bounds().Dy() != 300 {
+		t.Fatalf("got bounds %v, want 160x300", out.Bounds())
+	}
+}
+
 func TestCropSolidBlackBarsLetterbox(t *testing.T) {
 	img := solidImage(200, 300, color.RGBA{R: 8, G: 8, B: 10, A: 255})
 	fillRect(img, 0, 30, 200, 270, color.RGBA{R: 120, G: 160, B: 200, A: 255})
