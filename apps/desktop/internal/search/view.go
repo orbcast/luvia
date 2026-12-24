@@ -25,18 +25,28 @@ const (
 	// of them.
 	narrowPoster = 128
 	maxColumns   = 8
-	// keywordSize is the field's type size: the page's one loud element, but a
-	// search box, not a headline — it is read at a glance and typed in. The
-	// narrow size keeps a long keyword inside a docked window.
-	keywordSize       = 26
-	narrowKeywordSize = 19
-	// keywordLine is the field's height: its line box plus the padding the
-	// stock control keeps, so the row under it is a hairline and not a band.
-	keywordLine       = 42
-	narrowKeywordLine = 34
-	// accentRun is the length of the accent segment that ends the rule under
-	// the keyword.
-	accentRun = 28
+	// searchBoxWidth caps the search field so it reads as a focused input
+	// instead of stretching from edge to edge and leaving the clear button far
+	// from the query.
+	searchBoxWidth = 560
+	// searchBoxHeight matches the comfortable tap/click height of a primary
+	// search input on desktop and narrow docked windows.
+	searchBoxHeight       = 46
+	narrowSearchBoxHeight = 40
+	// searchBoxRadius matches the rounded card/control language in DESIGN.md.
+	searchBoxRadius = 14
+	// searchFontSize keeps the typed query crisp and proportionate to the box.
+	searchFontSize       = 15
+	narrowSearchFontSize = 14
+	// windowControlsReserve is the width the floating window-controls capsule
+	// occupies at the top-right of the window plus breathing room.
+	windowControlsReserve = design.WindowControlInset +
+		3*design.WindowControlWidth +
+		2*design.WindowControlGap +
+		2*design.WindowControlPadding + 16
+	// windowControlsBottom clears the floating capsule vertically when a
+	// narrow window cannot fit the search bar beside it.
+	windowControlsBottom = design.WindowControlHeight + 2*design.WindowControlPadding + 12
 )
 
 var (
@@ -65,6 +75,48 @@ func margins(width float32) (left, right float32) {
 	return design.Inset(width), design.PageGutter
 }
 
+// searchTopInset clears the floating window-controls capsule when a narrow
+// window cannot fit the search box beside it. On wider windows the search page
+// keeps the same PageTopInset rhythm as every other navigation page.
+func searchTopInset(barBottom, width float32) float32 {
+	top := design.PageTopInset(barBottom)
+	if design.Docked(width) {
+		return max(top, design.ChromeTop(barBottom)+windowControlsBottom)
+	}
+	return top
+}
+
+// searchBoxWidthFor returns the width of the search container so it stays
+// centered on wide windows while remaining clear of the top-right window
+// controls capsule on medium windows.
+func searchBoxWidthFor(width float32) float32 {
+	left, right := margins(width)
+	content := width - left - right
+	if design.Docked(width) {
+		return max(content, 0)
+	}
+	safe := width - left - windowControlsReserve
+	return max(min(float32(searchBoxWidth), min(content, safe)), 0)
+}
+
+// searchBoxOffset shifts the box horizontally within the content area: centered
+// when it fits clear of the top-right window controls capsule, otherwise pinned
+// to the left edge of the safe zone so it never overlaps them.
+func searchBoxOffset(width float32) float32 {
+	left, right := margins(width)
+	if design.Docked(width) {
+		return 0
+	}
+	content := width - left - right
+	boxW := searchBoxWidthFor(width)
+	centered := (content - boxW) / 2
+	maxLeft := (width - windowControlsReserve) - left - boxW
+	if maxLeft < 0 {
+		return 0
+	}
+	return max(min(centered, maxLeft), 0)
+}
+
 // View builds the search page inside the AppShell's content area.
 func (p *Page) View(c *ui.Context) ui.Element {
 	p.redraw = c.Invalidate
@@ -74,11 +126,11 @@ func (p *Page) View(c *ui.Context) ui.Element {
 	left, right := margins(width)
 
 	// The page's top margin sits above the scrolling column, so a scrolled
-	// result slides under the keyword instead of through it.
+	// result slides under the top inset cleanly.
 	scroll := ui.Scroll(c).Fill().Background(t.Background).ScrollbarAxes(false, true).TrackScroll(&p.scroll)
 	scroll.Children(func() {
 		ui.Column(c).FillWidth().
-			Padding(design.PageTopInset(c.TitleBar().Bottom), right, 64+design.BottomClearance(width), left).
+			Padding(searchTopInset(c.TitleBar().Bottom, width), right, 64+design.BottomClearance(width), left).
 			Gap(20).Children(func() {
 			p.queryLine(c, t, m, width)
 			p.body(c, t, m, width)
@@ -87,94 +139,130 @@ func (p *Page) View(c *ui.Context) ui.Element {
 	return scroll
 }
 
-// queryLine is the keyword itself, the page's one loud element: a magnifier
-// and the typed words over a hairline that ends in an accent run, with the
-// keywords searched this session at its right. Enter submits, and typing
-// settles into a search of its own after the debounce, so the page never
-// needs a separate action.
+// queryLine is the focused search container and, directly below it, the
+// session's recent keywords as compact pill chips. Keeping history on its own
+// row prevents it from colliding with the floating window controls at the
+// top-right corner.
 func (p *Page) queryLine(c *ui.Context, t *ui.Theme, m locales.Messages, width float32) {
-	ui.Column(c).FillWidth().Children(func() {
-		ui.Column(c).FillWidth().Gap(10).Children(func() {
-			ui.Row(c).FillWidth().Wrap().AlignItems(ui.Center).Gap(16).Children(func() {
-				p.field(c, t, m, width)
-				p.recent(c, t, m)
-			})
-			p.rule(c, t)
+	boxW := searchBoxWidthFor(width)
+	offset := searchBoxOffset(width)
+	ui.Column(c).FillWidth().Padding(0, 0, 0, offset).Gap(12).Children(func() {
+		ui.Box(c).Width(boxW).Children(func() {
+			p.field(c, t, m, width)
 		})
+		if len(p.history) > 0 {
+			ui.Box(c).Width(boxW).Children(func() {
+				p.recent(c, t, m, width)
+			})
+		}
 	})
 }
 
-// field is the keyword itself: the stock search field, in the page's inks and
-// with no plate or border of its own. Its magnifier and its placeholder are
-// the widget's own drawing, on a Solar icon, so the page draws neither; only
-// the words typed are the field's.
-//
-// The field keeps its internal paddings (the icon gap and the text inset), so
-// the words start where the widget places them rather than at a guessed
-// offset; the height is fixed, so the hairline under it stays a hairline
-// instead of drifting with the type size.
+// field is the rounded search container built with the project's Solar icons
+// and ControlSurface tokens: magnifier on the left, borderless TextInputBase
+// in the middle, and a compact clear button right next to the text when non-empty.
 func (p *Page) field(c *ui.Context, t *ui.Theme, m locales.Messages, width float32) {
-	size, height := float32(keywordSize), float32(keywordLine)
+	size, height := float32(searchFontSize), float32(searchBoxHeight)
 	if design.Docked(width) {
-		size, height = narrowKeywordSize, narrowKeywordLine
+		size, height = narrowSearchFontSize, narrowSearchBoxHeight
 	}
-	// The field's own state (focus, caret, text being edited) is identified by
-	// the key given before construction, as Key on the widget itself panics.
-	c.Key("search-input")
-	field := ui.SearchField(c, &p.keyword).Grow(1).Height(height).
-		Label(m.Search()).Placeholder(m.SearchPlaceholder()).FontSize(size).
-		TextColor(t.Text).Fill().Background(t.Background).Border(0, t.Background).
-		Radius(0)
-	if field.Changed() {
-		p.typed(p.keyword)
-	}
-	if field.Submitted() {
-		p.Search(p.keyword)
+	bg, border := design.ControlSurface(t)
+	container := ui.Row(c).Key("search-box").FillWidth().Height(height).
+		Radius(searchBoxRadius).PaddingX(14).Gap(10).AlignItems(ui.Center).
+		Background(bg).Border(1, border)
+
+	var focused bool
+	container.Children(func() {
+		iconColor := t.TextMuted
+		if p.focused {
+			iconColor = t.Accent
+		}
+		ui.Icon(c, icons.Parse("magnifer-linear")).Size(18, 18).TextColor(iconColor).Shrink(0)
+		c.Key("search-input")
+		input := ui.TextInputBase(c, &p.keyword).Grow(1).FillHeight().
+			Label(m.Search()).Placeholder(m.SearchPlaceholder()).FontSize(size).
+			TextColor(t.Text).PlaceholderColor(t.TextMuted).
+			Background(ui.Transparent).Border(0, ui.Transparent)
+		p.mu.Lock()
+		wantFocus := p.focusPending
+		p.focusPending = false
+		p.mu.Unlock()
+		if wantFocus {
+			input.Focus()
+		}
+		focused = input.Focused()
+		if input.Changed() {
+			p.typed(p.keyword)
+		}
+		if input.Submitted() {
+			p.Search(p.keyword)
+		}
+		if p.keyword != "" {
+			clearBtn := ui.ButtonBase(c).Key("search-input-clear").Size(26, 26).Radius(999).
+				Shrink(0).Center().Label(m.SearchClearInput()).Tooltip(m.SearchClearInput()).
+				Background(ui.Transparent).Transition(wordMotion)
+			clearInk := t.TextMuted
+			if clearBtn.Hovered() {
+				clearInk = t.Text
+				clearBtn.Background(t.SurfaceHover)
+			}
+			clearBtn.Children(func() {
+				ui.Icon(c, icons.Parse("close-circle-linear")).Size(18, 18).TextColor(clearInk)
+			})
+			if clearBtn.Clicked() {
+				p.stopDebounce()
+				p.keyword = ""
+				p.invalidate()
+			}
+		}
+	})
+	p.focused = focused
+	if focused {
+		container.Border(1.5, t.Accent)
 	}
 }
 
-// recent lists the keywords searched this session, as quiet words that run
-// their search again, on the keyword's own row.
-func (p *Page) recent(c *ui.Context, t *ui.Theme, m locales.Messages) {
-	if len(p.history) == 0 {
-		return
+// recent lists the keywords searched this session as compact pill chips below
+// the search container, so they stay clear of window controls and remain easy
+// to scan and tap.
+func (p *Page) recent(c *ui.Context, t *ui.Theme, m locales.Messages, width float32) {
+	justify := ui.Center
+	if design.Docked(width) {
+		justify = ui.Start
 	}
-	ui.Row(c).Shrink(0).Padding(0, 0, 12, 0).AlignItems(ui.Center).Gap(14).
+	ui.Row(c).FillWidth().Wrap().Justify(justify).AlignItems(ui.Center).Gap(8).
 		Children(func() {
-			ui.Text(c, m.SearchRecent()).FontSize(11).LetterSpacing(0.06).
-				TextColor(t.TextMuted)
+			ui.Row(c).Shrink(0).AlignItems(ui.Center).Gap(4).Padding(0, 4, 0, 0).Children(func() {
+				ui.Icon(c, icons.Parse("clock-circle-linear")).Size(12, 12).TextColor(t.TextMuted)
+				ui.Text(c, m.SearchRecent()).FontSize(11).TextColor(t.TextMuted)
+			})
 			for i, keyword := range p.history {
-				p.recentWord(c, t, keyword, 13, i == 0)
+				p.recentWord(c, t, keyword, i == 0)
 			}
 		})
 }
 
-// recentWord is one remembered keyword: plain text until the pointer finds
-// it, then the primary ink. The newest is the primary ink already.
-func (p *Page) recentWord(c *ui.Context, t *ui.Theme, keyword string, size float32, latest bool) {
+// recentWord is one remembered keyword chip: subtle surface with hairline,
+// highlighting on hover. The newest search uses primary text ink.
+func (p *Page) recentWord(c *ui.Context, t *ui.Theme, keyword string, latest bool) {
+	bg, border := design.ControlSurface(t)
 	ink := t.TextMuted
-	button := ui.ButtonBase(c).Key("history:" + keyword).Height(size * 1.6).
-		Radius(4).PaddingX(2).Label(keyword).Tooltip(keyword).
-		Background(ui.Transparent).Transition(wordMotion)
-	if latest || button.Hovered() {
+	if latest {
 		ink = t.Text
 	}
+	button := ui.ButtonBase(c).Key("history:"+keyword).Height(28).
+		Radius(999).PaddingX(12).Center().Label(keyword).Tooltip(keyword).
+		Background(bg).Border(1, border).Transition(wordMotion)
+	if button.Hovered() {
+		ink = t.Text
+		button.Background(t.SurfaceHover)
+	}
 	button.Children(func() {
-		ui.Text(c, keyword).FontSize(size).TextColor(ink)
+		ui.Text(c, keyword).FontSize(12).TextColor(ink).MaxLines(1)
 	})
 	if button.Clicked() {
 		p.Search(keyword)
 	}
-}
-
-// rule is the page's horizontal axis: a hairline under the keyword that ends
-// in an accent run, and the same line tops every shelf, so the shelves line
-// up as one column of text.
-func (p *Page) rule(c *ui.Context, t *ui.Theme) {
-	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(16).Children(func() {
-		ui.Box(c).Grow(1).Height(1).Background(t.Border)
-		ui.Box(c).Width(accentRun).Height(2).Radius(1).Background(t.Accent)
-	})
 }
 
 // body draws the idle, loading, error or result state under the keyword. A
@@ -409,9 +497,8 @@ func (p *Page) stateIcon(c *ui.Context, t *ui.Theme, name string) {
 	})
 }
 
-// idle is what the page says before a search: what the box searches, and the
-// keywords it can offer from this session. The very first visit has no titles
-// to show, so the page still has to say something a picture could not.
+// idle is what the page says before a search. Recent keywords already sit
+// right beneath the search box, so the idle block stays focused and uncluttered.
 func (p *Page) idle(c *ui.Context, t *ui.Theme, m locales.Messages, width float32) {
 	ui.Column(c).FillWidth().Padding(40, 0, 24, 0).AlignItems(ui.Center).Gap(14).Children(func() {
 		p.stateIcon(c, t, "magnifer-linear")
@@ -424,43 +511,7 @@ func (p *Page) idle(c *ui.Context, t *ui.Theme, m locales.Messages, width float3
 					TextColor(t.TextMuted).Padding(4, 0, 0, 0).TextAlign(ui.Center)
 			}
 		})
-		if len(p.history) > 0 {
-			p.recentSection(c, t, m)
-		}
 	})
-}
-
-// recentSection lists every keyword this session searched, each a line that
-// runs it again, under the page's axis: a head naming the list and a column of
-// words, no plate and no chips.
-func (p *Page) recentSection(c *ui.Context, t *ui.Theme, m locales.Messages) {
-	ui.Column(c).FillWidth().Padding(22, 0, 0, 0).Children(func() {
-		p.headLine(c, t, m.SearchRecent(), m.SearchRecentSession(), "", "", nil)
-		ui.Row(c).FillWidth().Wrap().Gap(0).Children(func() {
-			for _, keyword := range p.history {
-				p.recentRow(c, t, keyword)
-			}
-		})
-	})
-}
-
-// recentRow is one remembered keyword in the idle list: a word on the page
-// until the pointer finds it. The rows share the poster columns' width, so the
-// words line up with the shelves above them.
-func (p *Page) recentRow(c *ui.Context, t *ui.Theme, keyword string) {
-	ink := t.TextMuted
-	button := ui.ButtonBase(c).Key("history:" + keyword).Width(float32(224)).
-		Height(32).Radius(6).Justify(ui.Start).Label(keyword).Tooltip(keyword).
-		Background(ui.Transparent).Transition(wordMotion)
-	if button.Hovered() {
-		ink = t.Text
-	}
-	button.Children(func() {
-		ui.Text(c, keyword).FontSize(14).TextColor(ink).MaxLines(1)
-	})
-	if button.Clicked() {
-		p.Search(keyword)
-	}
 }
 
 // empty is what a search that answered nothing says: a visual anchor, the

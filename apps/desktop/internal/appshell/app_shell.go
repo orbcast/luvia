@@ -67,6 +67,7 @@ type Shell struct {
 	selected   Page
 	icons      [5][2]*ui.SVG
 	onNavigate func(Page)
+	onSearch   func()
 	content    func(*ui.Context) ui.Element
 
 	// docked is the layout the bar shows, and lastWidth the window width
@@ -146,6 +147,10 @@ func (s *Shell) SetNavigationHidden(hidden bool) { s.navHidden = hidden }
 func (s *Shell) SetWindowControlsHidden(hidden bool) { s.controlsHidden = hidden }
 func (s *Shell) SetOnNavigate(fn func(Page))         { s.onNavigate = fn }
 
+// SetOnSearch installs the callback run after Cmd+F / Ctrl+F navigates to the
+// Search page, so the search page can focus its input field.
+func (s *Shell) SetOnSearch(fn func()) { s.onSearch = fn }
+
 // SetContent installs the page that fills the window behind the navigation
 // column. The navigation column and the window drag strip stay above it.
 func (s *Shell) SetContent(fn func(*ui.Context) ui.Element) { s.content = fn }
@@ -190,6 +195,14 @@ func (s *Shell) View(c *ui.Context) {
 		c.OnShortcut(ui.Super, []ui.Key{ui.Key1, ui.Key2, ui.Key3, ui.Key4, ui.Key5}[i], func() { s.Navigate(p) })
 	}
 	c.OnShortcut(ui.Super, ui.KeyComma, func() { s.Navigate(Settings) })
+	if !s.navHidden {
+		c.OnShortcut(ui.Cmd, ui.KeyF, func() {
+			s.Navigate(Search)
+			if s.onSearch != nil {
+				s.onSearch()
+			}
+		})
+	}
 	width, height := c.Size()
 	bar := c.TitleBar()
 	ui.Column(c).Fill().Background(theme.Background).Children(func() {
