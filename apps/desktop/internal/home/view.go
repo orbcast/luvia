@@ -32,7 +32,7 @@ const (
 	actionHeight    = 46
 	sectionGap      = 40
 	cardGap         = 14
-	posterGap       = 14
+	posterGap       = 16
 
 	// dayPosterRows caps what one day shows: two rows of posters, which is six
 	// cards in the wide layout's three columns.

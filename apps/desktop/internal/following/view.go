@@ -28,7 +28,7 @@ const (
 	// posterGap separates the cards, minPoster is the narrowest a card may
 	// get, and maxColumns caps a wide window's row so a poster keeps its
 	// weight instead of shrinking to a stamp.
-	posterGap    = 20
+	posterGap    = 16
 	minPoster    = 128
 	maxColumns   = 6
 	continueWide = 3
@@ -266,8 +266,9 @@ func (p *Page) followCard(c *ui.Context, t *ui.Theme, m locales.Messages, follow
 			Ref: card.Ref,
 			// The switch's accessible name says what pressing it does, not
 			// what the card is: a viewer who lands on it hears "unfollow".
-			Label: m.Unfollow(),
-			On:    true,
+			Label:               m.Unfollow(),
+			On:                  true,
+			OnlyWhenOnOrHovered: true,
 			Toggle: func() {
 				if p.deps.Library != nil {
 					_ = p.deps.Library.Unfollow(card.Ref)

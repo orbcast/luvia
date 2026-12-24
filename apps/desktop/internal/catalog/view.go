@@ -21,7 +21,7 @@ const (
 	tabGap          = 10
 	minPosterWidth  = 128
 	maxColumns      = 6
-	posterGap       = 20
+	posterGap       = 16
 	// scrollOverscan keeps a couple of rows above and below the viewport alive so
 	// fast scrolling stays seamless while offscreen posters stay unmounted.
 	scrollOverscan = 480
@@ -193,7 +193,7 @@ const (
 func (p *Page) titleSwitch(c *ui.Context, t *ui.Theme, m locales.Messages) {
 	seg := design.SegmentedPill(t)
 	track := ui.Row(c).Height(segHeight).Radius(segRadius).Padding(segInset).
-		Background(seg.Track).Gap(segInset)
+		Background(seg.Track).Border(1, seg.SelBorder).Gap(segInset)
 	track.Children(func() {
 		p.segment(c, t, m, "filter:all", m.FilterAllTitles(), "bookmark-linear", !p.favorites, func() {
 			if p.favorites {
@@ -472,10 +472,11 @@ func (p *Page) posterCard(c *ui.Context, t *ui.Theme, m locales.Messages, card s
 	}, w, index, poster.Actions{
 		Open: func() { p.detail(card) },
 		Follow: &poster.Follow{
-			Ref:    card.Ref,
-			Label:  followLabel,
-			On:     following,
-			Toggle: func() { p.toggleFollow(card) },
+			Ref:                 card.Ref,
+			Label:               followLabel,
+			On:                  following,
+			OnlyWhenOnOrHovered: true,
+			Toggle:              func() { p.toggleFollow(card) },
 		},
 	})
 }
