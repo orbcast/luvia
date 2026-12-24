@@ -202,6 +202,9 @@ func (p *Page) look() {
 		return
 	}
 	if err := v.Err(); err != nil {
+		if p.pastTheEnd(v) {
+			return
+		}
 		log.Printf("player_engine_error line=%s err=%v", p.line.Peek(), err)
 		p.lastFailure = err
 		p.nextLine()
@@ -240,6 +243,22 @@ func (p *Page) look() {
 	if p.playing.Peek() && p.now().Sub(p.kept) >= keepEvery {
 		p.keep()
 	}
+}
+
+// pastTheEnd starts from the beginning a stream asked to begin after its end,
+// which the engine calls a failure: the place was kept on a longer cut.
+func (p *Page) pastTheEnd(v *ui.VideoPlayer) bool {
+	total := ui.Untrack(v.Duration)
+	if p.drew || total <= 0 || p.resume < total-time.Second {
+		return false
+	}
+	log.Printf("player_resume_past_end at=%s total=%s", p.resume, total)
+	episode, _ := p.current()
+	p.release()
+	p.resume = 0
+	p.waiting.Set(waitOpening)
+	p.openStream(episode)
+	return true
 }
 
 // stoodStill is how long the picture has not moved though it should. The engine

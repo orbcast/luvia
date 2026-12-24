@@ -2,7 +2,9 @@ package player
 
 import (
 	"context"
+	"errors"
 	"net/http"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -326,5 +328,49 @@ func TestAheadSparesTheWait(t *testing.T) {
 	st.settle()
 	if asked := src.resolved(); len(asked) != 1 || len(st.opened) != 1 {
 		t.Fatalf("the source was asked %v, opened %v", asked, st.opened)
+	}
+}
+
+// over is an engine that fails when it is begun past its end, as AVFoundation
+// does.
+type over struct{ reel }
+
+func (o *over) State() (ui.VideoState, error) {
+	if o.Position() >= o.Duration() {
+		return ui.VideoFailed, errors.New("played to its end without a picture")
+	}
+	return o.reel.State()
+}
+
+// TestPlayerStartsOverPastTheEnd covers a place kept on a longer cut of the
+// episode than the one that answers now: it plays, from its beginning, on the
+// line it was asked on.
+func TestPlayerStartsOverPastTheEnd(t *testing.T) {
+	store, err := library.Open(filepath.Join(t.TempDir(), "library.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := newFilm(t, season(1))
+	if err := store.RecordProgress(library.Progress{Media: filmRef, Episode: src.list[0], Position: 18 * time.Minute, Duration: 40 * time.Minute}); err != nil {
+		t.Fatal(err)
+	}
+	var reels []*over
+	st := set(t, src, func(d *Deps) {
+		d.Shelf = shelf.New(store)
+		d.OpenVideo = func(string) (*ui.VideoPlayer, error) {
+			reels = append(reels, &over{reel{loaded: true}})
+			return ui.NewEngineVideoPlayer(reels[len(reels)-1]), nil
+		}
+	})
+	st.page.playhead = nil
+	st.page.Open(source.Detail{Ref: filmRef}, src.list, 0, "")
+	st.show(1440, 900, true)
+	st.settle()
+	st.pass(time.Second, false)
+	if len(reels) != 2 || len(reels[1].sent()) != 0 {
+		t.Fatalf("opened %d streams, want the second from its beginning", len(reels))
+	}
+	if st.page.notice.Peek() != noticeNone || len(st.page.passed) != 0 {
+		t.Fatalf("notice %v, passed over %v", st.page.notice.Peek(), st.page.passed)
 	}
 }
