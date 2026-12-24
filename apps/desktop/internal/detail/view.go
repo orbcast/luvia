@@ -125,7 +125,7 @@ func (v *view) still(d source.Detail) {
 			return
 		}
 		p.ImageRegion(pic, shape.Cover(pic, b, 0.5, 0.5), b)
-		shape.Dim(p, shape.Round(0), b, stillLight)
+		page.Quiet(p, r, b, stillLight)
 		ground := r.Ground(p)
 		p.FillGradient(b, ui.LinearGradient{Angle: 180, From: ground.Alpha(0), To: ground, Start: fadeFrom, End: fadeTo}, 0)
 		page.Veil(p, r, b, seen.Peek())

@@ -43,6 +43,20 @@ func Veil(p *ui.Painter, r *room.Room, box ui.Rect, seen float32) {
 	}
 }
 
+// inWash is how much of a still shows in the light theme. Even black then
+// leaves a ground the dark words read on.
+const inWash = 0.4
+
+// Quiet makes a still something words can lie on: light times as bright in the
+// dark theme, washed out toward the ground in the light one.
+func Quiet(p *ui.Painter, r *room.Room, box ui.Rect, light float32) {
+	if p.Theme().Dark {
+		shape.Dim(p, shape.Round(0), box, light)
+		return
+	}
+	p.Fill(box, r.Ground(p).Alpha(1-inWash), 0)
+}
+
 // Screen is one navigation page: it scrolls, dyes the room by the picture focus
 // gives, or leaves it plain for nil, and tells the navigation how far it has
 // scrolled.

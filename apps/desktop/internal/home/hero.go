@@ -80,10 +80,11 @@ func (v *view) still() {
 					pic.Draw(func(p *ui.Painter, r ui.Rect) {
 						if b := art.Peek(); b != nil {
 							p.ImageRegion(b, shape.Cover(b, r, 0.5, 0.5), r)
-							shape.Dim(p, shape.Round(0), r, stillLight)
+							page.Quiet(p, v.deps.Room(), r, stillLight)
 						}
 					})
 					ui.Watch(art.Get, func(_, _ *ui.Bitmap) { pic.Repaint() })
+					v.deps.Room().Follow(pic)
 				})
 			})
 		})

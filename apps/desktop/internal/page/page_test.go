@@ -9,6 +9,8 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"luvia/apps/desktop/internal/design"
+	"luvia/apps/desktop/internal/media"
+	"luvia/apps/desktop/internal/room"
 )
 
 // block is the brightness and the top of a white block on black.
@@ -105,5 +107,49 @@ func TestSwapInHaste(t *testing.T) {
 	}
 	if light, top := block(tt); shown != 1 || light != 1 || top != 60 {
 		t.Fatalf("%d bodies, at %d, %.2f bright", shown, top, light)
+	}
+}
+
+// TestWordsReadOnAnyStill covers the darkest and the brightest still in both
+// themes under the dimmest words that lie on one, those of an overview.
+func TestWordsReadOnAnyStill(t *testing.T) {
+	for name, still := range map[string]s.Color{"black": s.RGB(0, 0, 0), "white": s.RGB(255, 255, 255)} {
+		for _, dark := range []bool{true, false} {
+			if dark && name == "white" {
+				continue // the design's own dimming, which leaves it to the picture
+			}
+			tt := ui.NewTester(func() {
+				ui.Current().SetThemes(design.Themes())
+				r := room.New(media.New(t.TempDir(), media.Options{}))
+				el := ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill)).Draw(func(p *ui.Painter, b ui.Rect) {
+					p.Fill(b, still, 0)
+					Quiet(p, r, b, 0.82)
+				})
+				el.Children(func() {
+					ui.Box().Style(s.Width(50), s.Height(s.Fill), s.Background(design.Ink.Alpha(0.85)))
+				})
+			}, 100, 40)
+			tt.SetDark(dark)
+			tt.Frame()
+			tt.Advance(time.Second)
+			shot := tt.Image()
+			w := shot.Bounds().Dx()
+			luma := func(x int) float64 {
+				r, g, b, _ := shot.At(x, 20).RGBA()
+				line := func(v uint32) float64 {
+					c := float64(v) / 0xffff
+					if c <= 0.04045 {
+						return c / 12.92
+					}
+					return math.Pow((c+0.055)/1.055, 2.4)
+				}
+				return 0.2126*line(r) + 0.7152*line(g) + 0.0722*line(b)
+			}
+			a, b := luma(w/4), luma(w*3/4)
+			if got := (max(a, b) + 0.05) / (min(a, b) + 0.05); got < 4.5 {
+				t.Errorf("on a %s still, dark %v, the words stand out %.1f times", name, dark, got)
+			}
+			tt.Close()
+		}
 	}
 }
