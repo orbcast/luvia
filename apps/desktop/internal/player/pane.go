@@ -212,7 +212,8 @@ func (v *view) listName() string {
 
 // pane is the list of episodes, a sheet of glass over the picture.
 func (v *view) pane() {
-	sheet := ui.ScrollView().Scrollbars(false).Role(ui.RoleGroup).Label(func() string { return v.m().EpisodesTitle() }).
+	v.list = ui.NewScrollState()
+	sheet := ui.ScrollView().TrackScroll(v.list).Scrollbars(false).Role(ui.RoleGroup).Label(func() string { return v.m().EpisodesTitle() }).
 		Style(s.Position(s.Absolute), s.Right(0), s.Bottom(0), s.Width(v.paneRoom), s.Height(v.paneTall), s.TextColor(design.Ink),
 			s.Dynamic(func() s.Attr {
 				if v.below() {
@@ -438,7 +439,7 @@ func (v *view) gridBody() {
 				}
 				return v.m().PanelStateMissing()
 			},
-			Pick: v.SelectEpisode,
+			Pick: v.SelectEpisode, Made: v.reveal,
 		}.View()
 	})
 	ui.Row().Style(s.MarginTop(12), s.Gap(20)).Children(func() {
@@ -541,8 +542,11 @@ func (v *view) reveal(el ui.Element) {
 			cancel = c.After(time.Second/60, look)
 			return
 		}
-		if b.Y < 0 || b.Y+b.H > v.size.Peek().Height {
-			el.ScrollIntoView(ui.ScrollIntoViewOptions{Align: s.Center})
+		// By the layout, not ScrollIntoView: the pane is still sliding in.
+		foot, tall := v.size.Peek().Height, ui.Untrack(v.paneTall)
+		if b.Y < foot-tall || b.Y+b.H > foot {
+			at := ui.Untrack(v.list.Y)
+			v.list.ScrollTo(0, at+b.Y+b.H/2-(foot-tall/2))
 		}
 	}
 	cancel = c.After(0, look)

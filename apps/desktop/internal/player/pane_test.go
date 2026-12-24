@@ -333,6 +333,30 @@ func TestPaneListsWhatHasNoNumber(t *testing.T) {
 	}
 }
 
+// TestPaneOpensOnWhatPlaysInAPortraitWindow covers the pane that rises: what it
+// scrolls to is not off by how far it has yet to come.
+func TestPaneOpensOnWhatPlaysInAPortraitWindow(t *testing.T) {
+	for _, view := range []PanelView{PanelGrid, PanelList, PanelGrouped} {
+		st := play(t, newFilm(t, season(400)), nil)
+		st.page.SelectEpisode(338)
+		st.settle()
+		st.page.choose(PanelChoice{View: view})
+		st.tt.Resize(600, 1066)
+		st.tt.Advance(time.Second)
+		st.page.TogglePanel()
+		st.tt.Advance(2 * time.Second)
+		seen := false
+		for _, n := range st.tt.AccessAll() {
+			if n.Role == ui.RoleButton && strings.HasPrefix(n.Description, "Episode 339 ") {
+				seen = n.Bounds.Y > 1066*(1-sheetShare) && n.Bounds.Y+n.Bounds.H <= 1066
+			}
+		}
+		if !seen {
+			t.Fatalf("view %v opens away from the episode playing: %v", view, st.told())
+		}
+	}
+}
+
 func TestPaneListsSpecialsUnderTheNumbers(t *testing.T) {
 	list := season(12)
 	st := unfold(t, append(list, source.Episode{Media: filmRef, ID: "sp", Title: "夏日祭"}), nil)

@@ -40,6 +40,9 @@ type Numbers struct {
 	Name func(Number, State) string
 	Tip  func(Number) string
 	Pick func(index int)
+	// Made, which may be nil, is told of the current number's cell as it is
+	// made.
+	Made func(ui.Element)
 }
 
 type overDrop struct{ of any }
@@ -91,6 +94,9 @@ func (n Numbers) cell(id *int, over *ui.Signal[int], x Number) {
 		}).
 		OnClick(func() { n.Pick(x.Index) }).Disabled(is(Missing)).
 		Style(s.Height(s.Length(height)), s.MinWidth(0), s.Align(s.Center), s.Justify(s.Center), text, design.Digits)
+	if n.Made != nil && ui.Untrack(state.Get) == Here {
+		n.Made(b)
+	}
 	ui.Watch(state.Get, func(at, _ State) {
 		if at == Here {
 			b.Current(ui.CurrentItem)

@@ -48,6 +48,8 @@ type view struct {
 	m    func() locales.Messages
 	size ui.Reader[ui.Size]
 	bar  ui.Reader[ui.TitleBar]
+	// list is how far the pane has scrolled, one of its own each time it opens.
+	list *ui.ScrollState
 }
 
 func (v *view) clock(p *ui.Painter) time.Time {
@@ -144,7 +146,7 @@ func round(f float64) float64 { return math.Round(f) }
 // View shows the player.
 func (p *Page) View() {
 	c := ui.Current()
-	v := &view{p, page.Messages(), c.Size(), c.TitleBar()}
+	v := &view{p, page.Messages(), c.Size(), c.TitleBar(), ui.NewScrollState()}
 	v.keys()
 	// The first picture is answered at once, not at the next look.
 	ui.Watch(func() bool { e := p.player.Get(); return e != nil && e.Ready() }, func(on, _ bool) {
