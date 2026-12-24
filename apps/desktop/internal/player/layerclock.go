@@ -93,48 +93,31 @@ func (c *layerClock) walk(now time.Time) time.Duration {
 	return c.at + time.Duration(float64(since)*pace)
 }
 
-// layerAdvancing reports whether the picture is currently moving forward, so
-// the comment layer should advance its clock and request animation frames.
-// While paused, loading, scrubbing, buffering, or waiting on a new stream the
-// comments hold still at the current playhead.
-func (p *Page) layerAdvancing() bool {
-	if !p.started || !p.playing || p.loading || p.scrubbing {
+// advancing reports whether the picture moves, and the comments with it.
+func (p *Page) advancing() bool {
+	if !p.playing.Get() || p.scrubbing.Get() || p.waiting.Get() != waitNone || p.notice.Get() != noticeNone {
 		return false
 	}
-	if p.playhead != nil {
-		return true
-	}
-	return p.player != nil && p.player.Ready() && p.player.Playing()
+	v := p.player.Get()
+	return p.playhead != nil || v != nil && v.Ready() && v.IsPlaying()
 }
 
-// layerPosition is where the layer draws its comments from: the playhead as the
-// player reports it, carried across the frames between reports by the clock of
-// the screen. While paused, loading, scrubbing, or buffering, the clock holds
-// still so comments pause with the picture and resume without jumping.
-func (p *Page) layerPosition() time.Duration {
-	pos := p.position()
-	if !p.started || !p.danmaku || !timedComments(p.comments) {
+// layerPosition is where the comments stand: the playhead the player reports,
+// carried across the frames between its reports. It holds still with the
+// picture, and goes on without a jump.
+func (p *Page) layerPosition(now time.Time) time.Duration {
+	at := p.position()
+	if p.scrubbing.Peek() {
 		p.layer.ok = false
-		return pos
+		return fraction(p.duration(), p.scrub.Peek())
 	}
-	now := p.now()
-	if !p.layerAdvancing() {
-		if p.scrubbing {
-			p.layer.ok = false
-			return time.Duration(p.scrub * float64(p.duration()))
-		}
-		if p.layer.ok {
-			drift := pos - p.layer.last
-			if drift < -sampleTolerance || drift > sampleTolerance {
-				p.layer.start(pos, now, p.rate)
-				return pos
-			}
-			p.layer.sampled = now
-			p.layer.told = now
-			return p.layer.at
-		}
-		p.layer.start(pos, now, p.rate)
-		return pos
+	if p.advancing() {
+		return p.layer.read(at, now, p.rate.Peek())
 	}
-	return p.layer.read(pos, now, p.rate)
+	if drift := at - p.layer.last; !p.layer.ok || drift < -sampleTolerance || drift > sampleTolerance {
+		p.layer.start(at, now, p.rate.Peek())
+		return at
+	}
+	p.layer.sampled, p.layer.told = now, now
+	return p.layer.at
 }

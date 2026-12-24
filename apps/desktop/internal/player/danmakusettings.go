@@ -1,5 +1,7 @@
 package player
 
+import "time"
+
 // The comment layer is set the way the sites that made danmaku popular set it:
 // the screen area it may use, how opaque and how big the text is, how fast it
 // crosses, which kinds of comment are let through, how many may be on screen at
@@ -26,8 +28,8 @@ const (
 	kindBottom
 )
 
-// DanmakuSpeed is how long one comment takes to cross the picture, as the scale
-// from the slowest to the fastest. A stored speed is clamped back into it.
+// The stored speed's scale, in the seconds a crossing took when the file was
+// first written. crossing turns it into the time one takes now.
 const (
 	danmakuSlowest = 14.0
 	danmakuFastest = 4.0
@@ -44,7 +46,7 @@ type Settings struct {
 	Size float32
 	// Bold draws every comment heavier, which reads better on a small screen.
 	Bold bool
-	// Speed is how long a comment takes to cross, in seconds.
+	// Speed runs from danmakuSlowest to danmakuFastest.
 	Speed float64
 	// Lanes is how many rows may be used at once.
 	Lanes int
@@ -80,19 +82,19 @@ func (s Settings) clamped() Settings {
 	return s
 }
 
-// LoadDanmakuSettings reads the stored settings. ok is false when there is
-// nothing to read or the file cannot be parsed, which is not a failure: a
-// preference is never worth keeping a viewer from playing, so the caller keeps
-// the defaults instead of reporting anything.
-func LoadDanmakuSettings(path string) (s Settings, ok bool) {
-	s, _, ok = loadPlayerFile(path)
-	return s, ok
+// crossing is how long a comment takes from the picture's right edge to its
+// left. The stored speed says how fast between the slowest and the fastest.
+func (s Settings) crossing() time.Duration {
+	return time.Duration((crossSlowest - (crossSlowest-crossFastest)*s.speedShare()) * float64(time.Second))
 }
 
-// SaveDanmakuSettings writes the settings, keeping whatever else the same file
-// holds: the panel choices are written beside them, and one preference must not
-// erase the other.
-func SaveDanmakuSettings(path string, s Settings) error {
-	_, panels, _ := loadPlayerFile(path)
-	return savePlayerFile(path, s, panels)
+// The time a comment takes to cross at either end of the speed control.
+const crossSlowest, crossFastest = 22.0, 6.0
+
+func (s Settings) speedShare() float64 {
+	return (danmakuSlowest - s.Speed) / (danmakuSlowest - danmakuFastest)
+}
+
+func speedAt(share float64) float64 {
+	return danmakuSlowest - clampF(share, 0, 1)*(danmakuSlowest-danmakuFastest)
 }

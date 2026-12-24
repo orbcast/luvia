@@ -59,10 +59,6 @@ type playerPrefs struct {
 	DanmakuEnabled *bool    `json:"danmakuEnabled,omitempty"`
 }
 
-func defaultPlayerPrefs() (volume float64, muted, danmaku bool) {
-	return defaultVolume, false, true
-}
-
 // playerFile is the document on disk: the comment layer's settings, whose field
 // names sit at the top level so an older build still reads them, the panel
 // choices per title, and general playback preferences.
@@ -72,15 +68,10 @@ type playerFile struct {
 	Prefs  *playerPrefs           `json:"prefs,omitempty"`
 }
 
-// loadPlayerFile reads the whole document. ok is false when there is nothing to
-// read or the file cannot be parsed; the caller keeps the defaults then, since a
-// preference is never worth keeping a viewer from playing.
-func loadPlayerFile(path string) (s Settings, panels map[string]PanelChoice, ok bool) {
-	s, panels, _, ok = loadPlayerState(path)
-	return s, panels, ok
-}
-
-// loadPlayerState reads settings, panel choices, and playback preferences.
+// loadPlayerState reads settings, panel choices, and playback preferences. ok is
+// false when there is nothing to read or the file cannot be parsed; the caller
+// keeps the defaults then, since a preference is never worth keeping a viewer
+// from playing.
 func loadPlayerState(path string) (s Settings, panels map[string]PanelChoice, prefs playerPrefs, ok bool) {
 	if path == "" {
 		return DefaultSettings(), nil, playerPrefs{}, false
@@ -97,12 +88,6 @@ func loadPlayerState(path string) (s Settings, panels map[string]PanelChoice, pr
 		prefs = *file.Prefs
 	}
 	return file.Settings.clamped(), file.Panels, prefs, true
-}
-
-// savePlayerFile writes the document, preserving any stored playback prefs.
-func savePlayerFile(path string, s Settings, panels map[string]PanelChoice) error {
-	_, _, prefs, _ := loadPlayerState(path)
-	return savePlayerState(path, s, panels, prefs)
 }
 
 // savePlayerState writes the full player document atomically.
