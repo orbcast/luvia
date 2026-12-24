@@ -75,6 +75,19 @@ func TestParseTitleReadsEveryShape(t *testing.T) {
 			want: Parsed{Kind: KindMain, Topic: "完全无规律的名字"},
 		},
 		{
+			name: "第4集 “等到春天”——旧车站（上）",
+			want: Parsed{EP: 4, Topic: "“等到春天”——旧车站（上）"},
+		},
+		{
+			name: "The.Lighthouse.S01E03.2160p.WEB-DL.DV.H.265-GROUP.mkv",
+			want: Parsed{EP: 3},
+		},
+		{
+			name: "20261228",
+			want: Parsed{Topic: "20261228"},
+			date: "2026-12-28",
+		},
+		{
 			name: "",
 			want: Parsed{Kind: KindMain},
 		},

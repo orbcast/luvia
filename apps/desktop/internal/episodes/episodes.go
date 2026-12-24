@@ -13,6 +13,7 @@ package episodes
 
 import (
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -78,7 +79,7 @@ const (
 
 var (
 	// A date in front of the name: 2026-11-28, 2026.11.28, 11-28.
-	datePrefix = regexp.MustCompile(`^\s*(?:\d{4}[-./]\d{1,2}[-./]\d{1,2}|\d{1,2}[-/.]\d{1,2})\s*`)
+	datePrefix = regexp.MustCompile(`^\s*(?:\d{4}[-./]\d{1,2}[-./]\d{1,2}|(?:19|20)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])\b|\d{1,2}[-/.]\d{1,2})\s*`)
 	// A span of issues named as one: 151-170, with or without the marker.
 	spanPrefix = regexp.MustCompile(hanDi + `?\s*(\d+)\s*[-~\x{2013}\x{2014}]\s*(\d+)\s*[` + hanQi + hanJi + hanHua + `]?`)
 	// An issue number written in the source's own words.
@@ -87,6 +88,13 @@ var (
 	seasonEpisode = regexp.MustCompile(`(?i)\bS\s*\d+\s*E\s*(\d+)`)
 	// An episode number as "EP12" or "E12", not the tail of a word.
 	episodePrefix = regexp.MustCompile(`(?i)(?:^|[^A-Za-z])E\s*P?\s*(\d+)`)
+	// A number alone, or with its counter and no ordinal mark.
+	bareEpisode = regexp.MustCompile(`^\s*(\d{1,4})\s*([` + hanQi + hanJi + hanHua + `]?)\s*$`)
+	// The marks of a release's file name: its resolution, where it was taken
+	// from, how it is encoded.
+	releaseName = regexp.MustCompile(`(?i)[. _-](?:\d{3,4}p|web-?dl|web-?rip|blu-?ray|hdtv|[xh]\.?26[45]|hevc)(?:[. _-]|$)`)
+	// Issues named as a span and nothing else.
+	onlySpan = regexp.MustCompile(`^\s*\d+\s*[-~\x{2013}\x{2014}]\s*\d+\s*$`)
 	// The part a video covers, right after its number.
 	partPrefix = regexp.MustCompile(`^\s*[.\x{00b7}\x{3001},:-]*\s*([` + hanShang + hanXia + hanZhong + `])`)
 )
@@ -198,6 +206,10 @@ func ParseTitle(name string) Parsed {
 		rest = strings.TrimPrefix(strings.TrimSpace(after), partTail(part))
 	}
 	out.Topic, out.Kind = takeKind(rest)
+	if out.EP > 0 && releaseName.MatchString(rest) {
+		// What is left of a release's file name says nothing of the episode.
+		out.Topic = ""
+	}
 	if out.EP == 0 {
 		// Nothing said which issue this is: the whole name is what the video is
 		// about, and the panel files it with the specials rather than guessing
@@ -230,6 +242,10 @@ func parseDate(text string) (time.Time, bool) {
 	fields := strings.FieldsFunc(text, func(r rune) bool {
 		return r == '-' || r == '.' || r == '/'
 	})
+	if len(fields) == 1 {
+		date, err := time.Parse("20060102", fields[0])
+		return date, err == nil
+	}
 	numbers := make([]int, 0, 3)
 	for _, field := range fields {
 		value, err := strconv.Atoi(strings.TrimSpace(field))
@@ -242,6 +258,9 @@ func parseDate(text string) (time.Time, bool) {
 	case 3:
 		return time.Date(numbers[0], time.Month(numbers[1]), numbers[2], 0, 0, 0, 0, time.UTC), true
 	case 2:
+		if numbers[0] < 1 || numbers[0] > 12 || numbers[1] < 1 || numbers[1] > 31 {
+			return time.Time{}, false // a span of issues
+		}
 		return time.Date(0, time.Month(numbers[0]), numbers[1], 0, 0, 0, 0, time.UTC), true
 	default:
 		return time.Time{}, false
@@ -310,6 +329,9 @@ const trimCut = ".,:;\"'`-_/\\()[]{}" + punctCJK
 // source file carries CJK text of its own.
 const punctCJK = "\u00b7\u3001\u2014\u3008\u3009\u3010\u3011\uff08\uff09\uff0c\uff1a\uff1b\u3002\u201c\u201d"
 
+// nameEnds separate a name from its number.
+const nameEnds = " \t.,:;-_\u00b7\u3001\uff0c\uff1a"
+
 // takeKind peels the version words off the name, at its end first and then at
 // its start, and returns what is left as the topic along with the kind it read.
 // The longest word wins, so "完整版" never leaves a stray "版".
@@ -345,7 +367,8 @@ func takeKind(name string) (topic string, kind Kind) {
 		}
 	}
 	if !seen {
-		kind = KindMain
+		// Brackets and quotes belong to a name no version word was taken from.
+		return strings.Trim(name, nameEnds), KindMain
 	}
 	return rest, kind
 }
@@ -380,8 +403,24 @@ func kindOfWord(word string) (Kind, bool) {
 // Parse takes apart every episode the source listed, in its own order.
 func Parse(list []source.Episode) []Item {
 	items := make([]Item, 0, len(list))
+	// "1-20" is a day unless "21-40" stands beside it.
+	spans := slices.ContainsFunc(list, func(e source.Episode) bool {
+		_, _, day := takeDate(e.Title)
+		return onlySpan.MatchString(e.Title) && !day
+	})
 	for index, episode := range list {
-		parsed := ParseTitle(episode.Title)
+		title := episode.Title
+		if spans && onlySpan.MatchString(title) {
+			title = hanDi + strings.TrimSpace(title) + hanJi
+		}
+		parsed := ParseTitle(title)
+		if parsed.SpanEnd > 0 && parsed.Topic == "" {
+			// Its first number alone would name another video.
+			parsed.Topic = strings.TrimSpace(episode.Title)
+		}
+		if n, ok := bareNumber(title, len(list)); ok && parsed.EP == 0 && (episode.Number == 0 || episode.Number == n) {
+			parsed.EP, parsed.Topic = n, ""
+		}
 		if parsed.EP == 0 && episode.Number > 0 {
 			// The name said nothing, but the rule did: a rule that maps a real
 			// number field is stating the issue, not the row it came from.
@@ -405,6 +444,43 @@ func Parse(list []source.Episode) []Item {
 	}
 	return items
 }
+
+// bareNumber reads a name that is a number and nothing else, or a number and its
+// counter. One far past the length of the list is a year or a resolution.
+func bareNumber(name string, listed int) (int, bool) {
+	m := bareEpisode.FindStringSubmatch(name)
+	if m == nil {
+		return 0, false
+	}
+	n, err := strconv.Atoi(m[1])
+	return n, err == nil && n > 0 && (m[2] != "" || n <= listed*2+2)
+}
+
+// Dated reports whether the day it was published is all a video's name says.
+func (i Item) Dated() bool {
+	_, rest, ok := takeDate(i.Raw)
+	return ok && i.EP <= 0 && strings.TrimSpace(rest) == ""
+}
+
+// DayName writes a day as the source did, without a year it did not state.
+func DayName(day time.Time) string {
+	if day.Year() == 0 {
+		return day.Format("01-02")
+	}
+	return day.Format(time.DateOnly)
+}
+
+// String is what a segment is called: its first number and its last.
+func (s Segment) String() string {
+	if s.From == s.To {
+		return strconv.Itoa(s.From)
+	}
+	return strconv.Itoa(s.From) + "-" + strconv.Itoa(s.To)
+}
+
+// SegmentOf is the segment that holds an issue, the first for one without a
+// number.
+func SegmentOf(ep int) int { return max(ep-1, 0) / SegmentSize }
 
 // MaxEP is the highest issue number among the items.
 func MaxEP(items []Item) int {
@@ -508,6 +584,9 @@ func Read(items []Item) Reading {
 	reading.Topics = float64(withTopic) >= 0.6*float64(len(items))
 
 	switch {
+	case numbered == 0:
+		// A matrix of numbers has nothing to show.
+		reading.Layout = LayoutList
 	case reading.Continuous && !reading.MultiVersion:
 		reading.Layout = LayoutGrid
 	case !reading.Continuous && reading.MultiVersion:
