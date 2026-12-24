@@ -26,19 +26,16 @@ const (
 	ShellHeight        = 5*NavigationHeight + 4*ShellGap + 2*ShellPadding
 	TitleBarHeight     = 28
 
-	// WindowControlWidth and WindowControlHeight are the hit area of each window
-	// button in the capsule the shell draws in place of the system's, and
-	// WindowControlGap the space between them. WindowControlPadding is the room
-	// between the buttons and the capsule's edge, WindowControlInset the room
-	// between the capsule and the window's right edge; the capsule starts on
-	// ChromeTop with the AppShell column.
-	WindowControlWidth    = 38
+	// WindowControlWidth and WindowControlHeight are the hit area of each
+	// frameless window button sitting flush in the top corner of the window,
+	// matching native desktop title-bar controls with no floating pill chrome.
+	WindowControlWidth    = 44
 	WindowControlHeight   = 32
-	WindowControlGap      = 2
-	WindowControlRadius   = 999
-	WindowControlIconSize = 16
-	WindowControlPadding  = 5
-	WindowControlInset    = 12
+	WindowControlGap      = 0
+	WindowControlRadius   = 0
+	WindowControlIconSize = 14
+	WindowControlPadding  = 0
+	WindowControlInset    = 0
 
 	// ContentInset is where page content starts, clear of the floating AppShell.
 	ContentInset  = ShellInset + ShellWidth
@@ -69,29 +66,44 @@ func NavigationTint() ui.Color { return ui.RGBA(128, 128, 128, 0.22) }
 // mark stays legible.
 func PlayIntroBackground() ui.Color { return ui.Hex("#0B0A0F") }
 
-// The window controls are a capsule of glass floating over the page, so they
-// keep one deep tint at either theme, as a title bar over artwork does.
+// WindowControlInk is the resting icon color for frameless window controls.
+func WindowControlInk(t *ui.Theme) ui.Color {
+	if t.Dark {
+		return ui.RGBA(255, 255, 255, 0.72)
+	}
+	return ui.RGBA(34, 27, 51, 0.72)
+}
 
-// WindowControlFill is the capsule's tint over the blurred backdrop.
-func WindowControlFill() ui.Color { return ui.RGBA(18, 20, 25, 0.55) }
+// WindowControlInkHover is the icon color while the pointer rests on a control.
+func WindowControlInkHover(t *ui.Theme) ui.Color {
+	if t.Dark {
+		return ui.RGBA(255, 255, 255, 1)
+	}
+	return ui.Hex("#221B33")
+}
 
-// WindowControlBorder is the hairline around the capsule, and
-// WindowControlHighlight the light along its top rim, as glass throws it.
-func WindowControlBorder() ui.Color    { return ui.RGBA(255, 255, 255, 0.14) }
-func WindowControlHighlight() ui.Color { return ui.RGBA(255, 255, 255, 0.10) }
+// WindowControlHover is the quiet flat wash behind a hovered control button.
+func WindowControlHover(t *ui.Theme) ui.Color {
+	if t.Dark {
+		return ui.RGBA(255, 255, 255, 0.08)
+	}
+	return ui.RGBA(34, 27, 51, 0.07)
+}
 
-// WindowControlShadow lifts the capsule off the page.
-func WindowControlShadow() ui.Color { return ui.RGBA(0, 0, 0, 0.75) }
-
-// WindowControlInk is the controls' figure, and WindowControlInkHover the one
-// under the pointer; WindowControlHover is the wash a button takes there.
-func WindowControlInk() ui.Color      { return ui.RGBA(255, 255, 255, 0.80) }
-func WindowControlInkHover() ui.Color { return ui.RGBA(255, 255, 255, 1) }
-func WindowControlHover() ui.Color    { return ui.RGBA(255, 255, 255, 0.11) }
+// WindowControlPressed is the slightly deeper flat wash while pressed.
+func WindowControlPressed(t *ui.Theme) ui.Color {
+	if t.Dark {
+		return ui.RGBA(255, 255, 255, 0.14)
+	}
+	return ui.RGBA(34, 27, 51, 0.12)
+}
 
 // CloseHover is the one color the cluster gives a meaning: the close button
 // turns red under the pointer, the one button that leaves the window.
 func CloseHover() ui.Color { return ui.Hex("#E5484D") }
+
+// CloseHoverInk is the white cross drawn on the red close hover wash.
+func CloseHoverInk() ui.Color { return ui.Hex("#FFFFFF") }
 
 // ShellGroupHeight is the glass panel around count destinations stacked in
 // a column: the padding on both ends and one gap between each pair.

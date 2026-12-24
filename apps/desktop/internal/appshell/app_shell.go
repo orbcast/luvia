@@ -8,7 +8,6 @@ import (
 	mglass "github.com/egoist/mygo/plugins/glass"
 	"github.com/egoist/mygo/ui"
 	"luvia/apps/desktop/internal/design"
-	"luvia/apps/desktop/internal/glass"
 	"luvia/apps/desktop/internal/icons"
 	"luvia/apps/desktop/locales"
 )
@@ -230,7 +229,7 @@ func (s *Shell) View(c *ui.Context) {
 		// own presses: nothing is laid over it.
 		s.dragStrip(c, s.TitleStrip(width, strip), s.controlsHidden, bar)
 		if !s.controlsHidden {
-			s.windowControls(c, m, bar, width)
+			s.windowControls(c, &theme, m, bar, width)
 		}
 		// The AppShell is placed by the window width: a dock along the bottom
 		// when it narrows, or, at the left edge, two panels split around the
@@ -317,10 +316,10 @@ var windowControlGlyph = map[string]string{
 // maximized, the figure that restores it, as every desktop draws the pair. It
 // paints after the button's children, so the window's state it reads is the
 // one the click just left, and none of the button's figure shows on top of it.
-func windowControlSquare(p *ui.Painter, r ui.Rect, w *mygo.Window) {
+func windowControlSquare(p *ui.Painter, r ui.Rect, w *mygo.Window, ink ui.Color) {
 	maximized := w != nil && w.IsMaximized()
 	for _, box := range windowControlSquareFrames(r, maximized) {
-		p.Stroke(box, design.WindowControlInk(), 1.5, 1.3)
+		p.Stroke(box, ink, 1.35, 1.2)
 	}
 }
 
@@ -408,9 +407,9 @@ func (s *Shell) windowControlNames() (names []string, atStart bool) {
 	return s.layout.End, false
 }
 
-// WindowControlCapsule is where the capsule of window buttons sits on a window
-// of the given size: one inset from the window's edge, on ChromeTop below the
-// title bar's room.
+// WindowControlCapsule is where the flat frameless window buttons sit on a
+// window of the given size: flush to the top corner so they never float over
+// page headers, calendars, or search bars.
 func (s *Shell) WindowControlCapsule(bar ui.TitleBar, width float32) (ui.Rect, bool) {
 	names, atStart := s.windowControlNames()
 	if len(names) == 0 {
@@ -418,7 +417,7 @@ func (s *Shell) WindowControlCapsule(bar ui.TitleBar, width float32) (ui.Rect, b
 	}
 	n := float32(len(names))
 	capsuleWidth := n*design.WindowControlWidth + (n-1)*design.WindowControlGap + 2*design.WindowControlPadding
-	top := design.ChromeTop(bar.Bottom)
+	top := float32(0)
 	left := width - design.WindowControlInset - capsuleWidth
 	if atStart {
 		left = design.WindowControlInset
@@ -426,61 +425,54 @@ func (s *Shell) WindowControlCapsule(bar ui.TitleBar, width float32) (ui.Rect, b
 	return ui.Rect{X: left, Y: top, W: capsuleWidth, H: design.WindowControlHeight + 2*design.WindowControlPadding}, true
 }
 
-// windowControls draws the window's buttons in the capsule the AppShell floats
-// over the page: at the start of the title bar on Linux, at its end there and
-// on Windows. It draws none under a desktop that decorates windows itself and
-// asks for none, and none where the platform draws its own, as macOS does.
-func (s *Shell) windowControls(c *ui.Context, m locales.Messages, bar ui.TitleBar, width float32) {
+// windowControls draws the frameless window's buttons flush in the top corner:
+// at the start of the title bar on Linux when configured there, or at its end
+// on Windows/Linux. It uses no floating glass capsule, border, highlight, or
+// shadow so the controls stay quiet and native.
+func (s *Shell) windowControls(c *ui.Context, theme *ui.Theme, m locales.Messages, bar ui.TitleBar, width float32) {
 	capsule, ok := s.WindowControlCapsule(bar, width)
 	if !ok {
 		return
 	}
 	names, _ := s.windowControlNames()
-	left, top := capsule.X, capsule.Y
-	cluster := ui.Row(c).Key("window-controls").Absolute().Left(left).Top(top).Radius(design.WindowControlRadius).
-		Padding(design.WindowControlPadding).Gap(design.WindowControlGap).AlignItems(ui.Center).ZIndex(21).
-		Material(glass.Surface{
-			Fill:      design.WindowControlFill(),
-			Border:    design.WindowControlBorder(),
-			Highlight: design.WindowControlHighlight(),
-			Shadow:    design.WindowControlShadow(),
-			Lift:      10, Softness: 28, Spread: -10,
-			Blur: 14,
-		})
+	cluster := ui.Row(c).Key("window-controls").Absolute().Left(capsule.X).Top(capsule.Y).
+		Padding(design.WindowControlPadding).Gap(design.WindowControlGap).AlignItems(ui.Center).ZIndex(21)
 	cluster.Children(func() {
 		for _, name := range names {
 			control, ok := s.controls[name]
 			if !ok {
 				continue
 			}
-			s.windowControl(c, m, control)
+			s.windowControl(c, theme, m, control)
 		}
 	})
 }
 
-// windowControl draws one window button: a figure on the capsule that only
-// lights as the pointer reaches it. The close button is the one that takes a
-// color there, red, as leaving the window is the one promise a color can keep.
-func (s *Shell) windowControl(c *ui.Context, m locales.Messages, control WindowControl) {
+// windowControl draws one flat window button: quiet icon until hovered, soft
+// surface wash on hover, and red on close hover.
+func (s *Shell) windowControl(c *ui.Context, theme *ui.Theme, m locales.Messages, control WindowControl) {
 	label := control.label(m)
+	fill := ui.Transparent
+	ink := design.WindowControlInk(theme)
 	button := ui.ButtonBase(c).Key("window-"+control.key).
 		Size(design.WindowControlWidth, design.WindowControlHeight).Radius(design.WindowControlRadius).
-		Label(label).Tooltip(label).TextColor(design.WindowControlInk()).Center()
-	fill := ui.Transparent
-	ink := design.WindowControlInk()
-	if !button.Pressed() {
-		if button.Hovered() {
-			fill, ink = design.WindowControlHover(), design.WindowControlInkHover()
-			if control.key == "close" {
-				fill = design.CloseHover()
-			}
+		Label(label).Tooltip(label).TextColor(ink).Center()
+	if button.Pressed() {
+		fill, ink = design.WindowControlPressed(theme), design.WindowControlInkHover(theme)
+		if control.key == "close" {
+			fill, ink = design.CloseHover(), design.CloseHoverInk()
+		}
+	} else if button.Hovered() {
+		fill, ink = design.WindowControlHover(theme), design.WindowControlInkHover(theme)
+		if control.key == "close" {
+			fill, ink = design.CloseHover(), design.CloseHoverInk()
 		}
 	}
 	button.Background(fill).TextColor(ink)
 	button.Children(func() {
 		if control.key == "maximize" {
 			ui.Box(c).Size(design.WindowControlIconSize, design.WindowControlIconSize).
-				DrawOver(func(p *ui.Painter, r ui.Rect) { windowControlSquare(p, r, s.window) })
+				DrawOver(func(p *ui.Painter, r ui.Rect) { windowControlSquare(p, r, s.window, ink) })
 			return
 		}
 		ui.Icon(c, icons.Parse(windowControlGlyph[control.key])).Size(design.WindowControlIconSize, design.WindowControlIconSize)
