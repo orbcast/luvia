@@ -41,7 +41,7 @@ assets/                跨端共享的正式品牌与界面素材母版，禁止
 scripts/icons.sh        图标母版 → 当前桌面应用图标文件（make icons）
 scripts/check-rules.py  仓库规则检查：临时产物、文档链接与索引、AGENTS 预算、文案与配色字面量
 .githooks/pre-commit    提交前跑 make check（克隆后执行一次 make hooks 启用）
-.github/workflows/ci.yml CI：文档规则在 Linux、应用检查在 macOS 上执行
+.github/workflows/ci.yml CI：检查与覆盖率在 Linux、竞态与打包在 macOS，全部用 GitHub 托管 runner
 docs/                  Agent 与人类共同参考的正式专题文档
   README.md            文档归属、索引、查阅与维护约定
   adr/                 架构决策记录：为什么这样定、代价与重新评估条件
@@ -104,7 +104,7 @@ make skills   # 更新 .agents/skills
 
 `make check` 是提交前唯一需要记住的入口：MyGo vet、Go vet、测试、gofmt、仓库规则（`scripts/check-rules.py` 的 16 项可判定检查）与 catalogs 校验。仓库规则不只查文档，还查文档代码块里的命令是否真实存在、apps 之间是否互相导入、有没有引入前端工程文件或 WebView 绑定、有没有私钥与本机路径、入口 `main.go` 是否超过 300 行。`.githooks/pre-commit` 调用 `make check`，`.githooks/commit-msg` 校验 `type(scope): 简述` 与 scope 白名单，首次克隆后执行一次 `make hooks` 同时启用两者。CI 分三个作业：Linux 跑仓库规则与 Windows/Linux 交叉 vet，macOS 跑 `make check`、覆盖率门槛（`make cover`，生成代码不计，门槛 80%）、竞态检测（`make race`）、生成物同步（`make check-gen`）与真实打包（`make build`）。检查失败时修代码或修脚本，不用 `--no-verify` 绕过。设计取向与检查边界见 [ADR 0006](docs/adr/0006-verification-gates.md)，决策清单见 [docs/adr/](docs/adr/README.md)。
 
-仓库已配置 `origin` 远端，但 CI 流水线（特别是 macOS 构建与交叉检查）仍需在远端实际触发验证；本地日常验证以 `make check` 与 Git 钩子为准。
+`dev`、`main` 的推送与指向 `main` 的 PR 会触发 CI；本地日常验证以 `make check` 与 Git 钩子为准。
 
 ## 写自己的界面
 
@@ -188,13 +188,13 @@ go tool mygo build -platform darwin/arm64 -skip-dmg
 
 每个版本的发布说明取自根目录 [CHANGELOG.md](CHANGELOG.md) 里与 `mygo.json` 的 `version` 同名的小节，缺这一节构建会失败；发版时先改版本号并补上这一节。
 
-推一个 `v*` tag 就会在 GitHub Actions 上跑 [release.yml](.github/workflows/release.yml)：先过 `make check` 与 `make check-gen` 的门禁，再用各自的原生 runner 把 macOS（arm64 与 amd64 各一台）、Windows 和 Linux 各打一份，连同 `SHA256SUMS.txt` 挂到该 tag 的 Release 上。想重发某个版本时在 Actions 里手动触发 `Release`，填上已存在的 tag 即可。
+`dev` 经 PR 合入 `main`，再在 `main` 上推一个 `v*` tag，就会在 GitHub 托管的 runner 上跑 [release.yml](.github/workflows/release.yml)：先核对 tag 在 `main` 上、与 `mygo.json` 及更新日志一致、所需密钥（secret `KANJU_SECRET`、`MYGO_UPDATER_PRIVATE_KEY`，variable `LUVIA_SEED_SALT`）齐全，过 `make check` 与 `make check-gen` 的门禁，再用各自的原生 runner 把 macOS（arm64 与 amd64 各一台）、Windows 和 Linux 各打一份，连同 `SHA256SUMS.txt` 挂到该 tag 的 Release 上。想重发某个版本时在 Actions 里手动触发 `Release`，填上已存在的 tag 即可。
 
 ```bash
 git tag v0.2.0 && git push origin v0.2.0
 ```
 
-不用等 tag 也能拿到临时产物：CI 的 `apps/desktop checks` 任务会构建当前平台，但那份产物只留在该次运行的 artifact 里，不会作为下载页发布。别人用你的版本时直接下 Release 里的压缩包，解压即可运行，不需要在自己机器上编译。
+不用等 tag 也能拿到临时产物：本地 `make build` 会构建当前平台；CI 的 `macos / build` 只验证能打包，不留产物。别人用你的版本时直接下 Release 里的压缩包，解压即可运行，不需要在自己机器上编译。
 
 macOS 产物未签名时首次打开会被 Gatekeeper 拦下，右键“打开”或在“系统设置 → 隐私与安全性”里放行；要免去这一步就得配好证书与公证。
 

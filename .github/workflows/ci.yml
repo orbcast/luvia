@@ -1,8 +1,13 @@
 name: CI
 
+# 全部在 GitHub 托管的 runner 上执行，仓库没有自建 runner。
+# dev 与 main 的推送、指向 main 的 PR 各跑一遍；发布由 release.yml 在 main 的 tag 上触发。
 on:
   push:
+    branches: [dev, main]
   pull_request:
+    branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -20,37 +25,50 @@ jobs:
       - name: Check repository rules
         run: make rules
 
-  app:
-    name: apps/desktop checks
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-go@v6
-        with:
-          go-version-file: apps/desktop/go.mod
-          cache-dependency-path: apps/desktop/go.sum
-      - name: Check app
-        run: make check
-      - name: Check coverage
-        run: make cover
-      - name: Check races
-        run: make race
-      - name: Check generated code
-        run: make check-gen
-      - name: Build the app
-        run: make build
-
-  cross:
-    name: cross build
+  # 与发布门禁同一台系统、同一组命令：这里过了，打 tag 才不会倒在门禁上。
+  linux:
+    name: linux / ${{ matrix.name }}
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: check
+            run: make check && make check-gen
+          - name: coverage
+            run: make cover
+          - name: cross vet
+            run: |
+              cd apps/desktop
+              for os in windows darwin; do CGO_ENABLED=0 GOOS=$os go vet ./...; done
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-go@v6
         with:
           go-version-file: apps/desktop/go.mod
           cache-dependency-path: apps/desktop/go.sum
-      - name: Vet for Windows and Linux
+      - name: Run ${{ matrix.name }}
         run: |
-          cd apps/desktop
-          CGO_ENABLED=0 GOOS=windows go vet ./...
-          CGO_ENABLED=0 GOOS=linux go vet ./...
+          set -euo pipefail
+          ${{ matrix.run }}
+
+  # 只留必须在 macOS 上跑的两件事，互不等待。
+  macos:
+    name: macos / ${{ matrix.name }}
+    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: race
+            run: make race
+          - name: build
+            run: make build
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: apps/desktop/go.mod
+          cache-dependency-path: apps/desktop/go.sum
+      - name: Run make ${{ matrix.name }}
+        run: ${{ matrix.run }}
