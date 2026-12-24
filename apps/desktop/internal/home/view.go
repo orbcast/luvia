@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/i18n"
-	"github.com/egoist/mygo/plugins/glass"
 	"github.com/egoist/mygo/ui"
 
 	"luvia/apps/desktop/internal/design"
@@ -33,13 +32,14 @@ const (
 	sectionGap      = 40
 	cardGap         = 14
 	posterGap       = 16
+	minPosterWidth  = 128
+	maxColumns      = 6
 
-	// dayPosterRows caps what one day shows: two rows of posters, which is six
-	// cards in the wide layout's three columns.
-	dayPosterRows = 2
-	// dayPosterMinWidth is the narrowest artwork a title stays recognizable
-	// at, and what decides how many columns a day's row takes.
-	dayPosterMinWidth = 110
+	// dayPosterLimit caps one day's shelf in the wide layout to one full
+	// six-column row, matching the library grid's density and card size.
+	dayPosterLimit = 6
+	// dayPosterLimitDocked caps a docked window to two rows of two posters.
+	dayPosterLimitDocked = 4
 
 	// continueScrim is how tall the shading under a continue-watching frame's
 	// track and play mark is, in share of the frame's height and in pixels.
@@ -52,6 +52,10 @@ const (
 	// dayCountWidth is the width under which the day drops its count.
 	dayCountWidth = 76
 )
+
+// controlMotion carries hover and selection colors between states, matching the
+// library page's tabs and filter controls.
+var controlMotion = ui.ElementTransition{Duration: 140 * time.Millisecond, Colors: true}
 
 // margins are the page's left and right gutters. The left clears the floating
 // AppShell; the right uses PageGutter so wide pages align with Catalog and Search.
@@ -254,20 +258,20 @@ func (p *Page) heroMeta(c *ui.Context, t *ui.Theme, m locales.Messages, card sou
 	})
 }
 
-// qualityBadge states the hero print's resolution as a subtle frosted pill so
-// it never competes with the primary play action.
+// qualityBadge states the hero print's resolution as a subtle plate matching
+// the library poster badges so it never competes with the primary play action.
 func (p *Page) qualityBadge(c *ui.Context, t *ui.Theme, m locales.Messages, card source.Card) {
-	art := design.OnArtwork(t)
 	label := m.QualityHd()
 	if hasQuality(card, "4K") {
 		label = m.Quality4k()
 	}
+	bg, ink := design.PosterBadge()
 	ui.Row(c).AlignItems(ui.Center).Gap(4).Radius(6).Padding(3, 8).
-		Background(art.Veil).Border(1, art.Border).Children(func() {
+		Background(bg).Children(func() {
 		head, tail := splitBadge(label)
-		ui.Text(c, head).FontSize(11).Bold().TextColor(art.Ink)
+		ui.Text(c, head).FontSize(11).Bold().TextColor(ink)
 		if tail != "" {
-			ui.Text(c, tail).FontSize(10.5).TextColor(art.Muted)
+			ui.Text(c, tail).FontSize(10.5).TextColor(ink.Mix(ui.Transparent, 0.25))
 		}
 	})
 }
@@ -325,12 +329,12 @@ func splitBadge(label string) (head, tail string) {
 }
 
 func (p *Page) heroActions(c *ui.Context, t *ui.Theme, m locales.Messages, card source.Card) {
-	art := design.OnArtwork(t)
+	ctrlBg, ctrlBorder := design.ControlSurface(t)
 	ui.Row(c).FillWidth().Gap(12).AlignItems(ui.Center).Wrap().Children(func() {
 		// A button already lays its children out in a row, so the icon and
 		// label are direct children and every action shares one height.
 		play := ui.ButtonBase(c).Key("hero-play").Height(actionHeight).Radius(12).PaddingX(26).Gap(10).
-			Background(t.Inverse).TextColor(t.InverseText).Label(m.PlayAction())
+			Background(t.Inverse).TextColor(t.InverseText).Label(m.PlayAction()).Transition(controlMotion)
 		if play.Hovered() {
 			play.Background(t.Inverse.Mix(t.InverseText, 0.08))
 		}
@@ -343,9 +347,9 @@ func (p *Page) heroActions(c *ui.Context, t *ui.Theme, m locales.Messages, card 
 		}
 
 		details := ui.ButtonBase(c).Key("hero-details").Height(actionHeight).Radius(12).PaddingX(24).Gap(10).
-			Material(glass.Glass{}).TextColor(art.Ink).Label(m.Details())
+			Background(ctrlBg).Border(1, ctrlBorder).TextColor(t.Text).Label(m.Details()).Transition(controlMotion)
 		if details.Hovered() {
-			details.Material(glass.Glass{Interactive: true})
+			details.Background(t.SurfaceHover)
 		}
 		details.Children(func() {
 			ui.Icon(c, icons.Parse("info-circle-linear")).Size(14, 14)
@@ -361,12 +365,14 @@ func (p *Page) heroActions(c *ui.Context, t *ui.Theme, m locales.Messages, card 
 			followLabel = m.FollowingShow()
 		}
 		follow := ui.ButtonBase(c).Key("hero-follow").Size(actionHeight, actionHeight).Radius(12).
-			Label(followLabel).TextColor(art.Ink).Tooltip(followLabel)
-		if follow.Hovered() {
-			follow.Background(art.Veil).Material(glass.Glass{})
-		}
+			Background(ctrlBg).Border(1, ctrlBorder).Label(followLabel).TextColor(t.Text).
+			Tooltip(followLabel).Transition(controlMotion)
 		if following {
-			follow.TextColor(t.Accent)
+			follow.Background(design.CategoryWash(t)).
+				Border(1.5, ui.RGBA(t.Accent.R, t.Accent.G, t.Accent.B, 0.55)).
+				TextColor(t.Accent)
+		} else if follow.Hovered() {
+			follow.Background(t.SurfaceHover)
 		}
 		follow.Children(func() {
 			name := "bookmark-linear"
@@ -441,7 +447,7 @@ func (p *Page) sectionHeader(c *ui.Context, t *ui.Theme, title string, trailing 
 func (p *Page) continueSection(c *ui.Context, t *ui.Theme, m locales.Messages, snap library.Snapshot, width float32) {
 	ui.Column(c).FillWidth().Gap(16).Children(func() {
 		p.sectionHeader(c, t, m.ContinueWatching(), func() {
-			all := ui.ButtonBase(c).Height(28).Padding(8, 0).Radius(8).Label(m.ViewAll())
+			all := ui.ButtonBase(c).Height(28).Padding(0, 10).Radius(8).Label(m.ViewAll()).Transition(controlMotion)
 			ink := t.TextMuted
 			if all.Hovered() {
 				all.Background(t.SurfaceHover)
@@ -473,7 +479,10 @@ func (p *Page) continueSection(c *ui.Context, t *ui.Theme, m locales.Messages, s
 		case available < 4*minCardWidth+3*cardGap:
 			columns = 3
 		}
-		cardW := clamp((available-float32(columns-1)*cardGap)/float32(columns), minCardWidth, 290)
+		cardW := (available - float32(columns-1)*cardGap) / float32(columns)
+		if cardW < minCardWidth {
+			cardW = minCardWidth
+		}
 		ui.Row(c).FillWidth().Gap(cardGap).AlignItems(ui.Start).Children(func() {
 			for i, progress := range snap.Continues {
 				if i >= columns {
@@ -488,7 +497,8 @@ func (p *Page) continueSection(c *ui.Context, t *ui.Theme, m locales.Messages, s
 func (p *Page) continueCard(c *ui.Context, t *ui.Theme, m locales.Messages, progress library.Progress, w float32) {
 	art := design.OnArtwork(t)
 	card := source.Card{Ref: progress.Media, Title: progress.Title, PosterURL: progress.PosterURL}
-	button := ui.ButtonBase(c).Width(w).Radius(12).Label(progress.Title).Background(ui.Transparent)
+	button := ui.ButtonBase(c).Key("continue:" + progress.Media.String()).Width(w).Radius(12).Label(progress.Title).Background(ui.Transparent)
+	lifted := button.Hovered() || button.FocusWithin()
 	button.Children(func() {
 		ui.Column(c).FillWidth().Gap(8).Children(func() {
 			frame := ui.Box(c).FillWidth().Height(w * 9 / 16).Radius(12).Clip().Background(t.Surface)
@@ -513,12 +523,26 @@ func (p *Page) continueCard(c *ui.Context, t *ui.Theme, m locales.Messages, prog
 						{Color: art.Foot, At: 1},
 					},
 				})
+				if lifted {
+					ui.Box(c).Absolute().Left(0).Right(0).Top(0).Bottom(0).Center().Children(func() {
+						ui.Box(c).Size(36, 36).Radius(18).Background(design.PosterPlayDisc()).Center().
+							Children(func() {
+								ui.Icon(c, icons.Parse("play-bold")).Size(14, 14).TextColor(design.PosterPlayInk())
+							})
+					})
+				}
 				if progress.Duration > 0 {
 					p.track(c, t, progress)
 				}
 				ui.Icon(c, icons.Parse("play-bold")).Absolute().Right(10).Bottom(14).Size(12, 12).
 					TextColor(art.Ink).Shadow(0, 1, 2, 0, design.PlayMarkShadow())
 			})
+			frame.DrawOver(func(painter *ui.Painter, r ui.Rect) {
+				painter.Stroke(r, art.Border, 12, 1)
+			})
+			if lifted {
+				frame.AnimatePose(ui.Pose{Y: -3, Scale: 1.012}, ui.Snappy)
+			}
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
 				ui.Text(c, progress.Title).FontSize(13).Bold().TextColor(t.Text).MaxLines(1)
 				ui.Spacer(c)
@@ -601,19 +625,12 @@ func (p *Page) weekSection(c *ui.Context, t *ui.Theme, m locales.Messages, snap 
 		case len(snap.Follows) == 0 && len(scheduled) == 0 && !loading:
 			p.emptyPanel(c, t, m.EmptyWeek(), m.EmptyContinueHint())
 		case len(scheduled) > 0:
-			columns := float32(3)
-			if design.Docked(width) {
-				columns = 2
-			}
-			p.dayPosters(c, t, m, scheduled, available, columns)
+			p.dayPosters(c, t, m, scheduled, available, design.Docked(width))
 		case loading:
 			p.emptyPanel(c, t, m.LibraryLoading(), m.EmptyContinueHint())
 		case len(updates) > 0:
-			columns := float32(3)
-			if design.Docked(width) {
-				columns = 2
-			}
-			posterW := clamp((available-(columns-1)*posterGap)/columns, 120, 220)
+			columns, posterW := posterGrid(available, design.Docked(width))
+			_ = columns
 			ui.Row(c).FillWidth().Gap(posterGap).AlignItems(ui.Start).Wrap().Children(func() {
 				for i, follow := range updates {
 					p.posterCard(c, t, m, follow, posterW, i)
@@ -623,23 +640,35 @@ func (p *Page) weekSection(c *ui.Context, t *ui.Theme, m locales.Messages, snap 
 	})
 }
 
-// dayPosters lays out one day's scheduled titles, as narrow as the column count
-// allows: a busy day then shows six posters in the room three wide ones take,
-// and a quiet one stays legible. The column count is the widest the width fits,
-// capped so one day never floods the page.
-func (p *Page) dayPosters(c *ui.Context, t *ui.Theme, m locales.Messages, scheduled []source.Update, available, maxColumns float32) {
-	columns := float32(1)
-	for candidate := maxColumns; candidate > 1; candidate-- {
-		if fit := (available - (candidate-1)*posterGap) / candidate; fit >= dayPosterMinWidth {
-			columns = candidate
-			break
+// posterGrid matches the library and following pages: up to six columns on a
+// wide window, two columns on a docked one, with the shared poster gap.
+func posterGrid(available float32, docked bool) (columns int, cardW float32) {
+	if docked {
+		columns = 2
+	} else {
+		columns = int((available + posterGap) / (minPosterWidth + posterGap))
+		if columns < 1 {
+			columns = 1
+		}
+		if columns > maxColumns {
+			columns = maxColumns
 		}
 	}
-	limit := int(columns) * dayPosterRows
+	cardW = (available-posterGap*float32(columns-1))/float32(columns) - 0.5
+	return columns, cardW
+}
+
+// dayPosters lays out one day's scheduled titles using the same six-column
+// grid as the library page (one full row wide, two rows of two when docked).
+func (p *Page) dayPosters(c *ui.Context, t *ui.Theme, m locales.Messages, scheduled []source.Update, available float32, docked bool) {
+	_, posterW := posterGrid(available, docked)
+	limit := dayPosterLimit
+	if docked {
+		limit = dayPosterLimitDocked
+	}
 	if limit > len(scheduled) {
 		limit = len(scheduled)
 	}
-	posterW := clamp((available-(columns-1)*posterGap)/columns, 96, 220)
 	ui.Row(c).FillWidth().Gap(posterGap).AlignItems(ui.Start).Wrap().Children(func() {
 		for i := 0; i < limit; i++ {
 			p.updateCard(c, t, m, scheduled[i], posterW, i)
@@ -647,25 +676,25 @@ func (p *Page) dayPosters(c *ui.Context, t *ui.Theme, m locales.Messages, schedu
 	})
 }
 
-// dayCell is one day of the week strip. The day the viewer picked is the cell's
-// focus: it takes the accent ring and an accent wash. Today is only a quiet
-// marker on top of that, a small accent dot beside its weekday, so the two
-// states never fight for the same cell and picking another day stays visible.
-// A narrow cell drops its count for a dot, so a day with news still says so.
+// dayCell is one day of the week strip. The day the viewer picked wears the
+// same accent wash and soft accent ring as the library's selected category tab;
+// unselected days sit on the shared control surface with a subtle border.
 func (p *Page) dayCell(c *ui.Context, t *ui.Theme, m locales.Messages, day time.Time, index, today int, w float32, snap library.Snapshot) {
 	count := len(updatesOn(snap.Follows, day))
 	if scheduled, ok := p.dayUpdates(index); ok && len(scheduled) > 0 {
 		count = len(scheduled)
 	}
 	selected := index == p.selected
-	cell := ui.ButtonBase(c).Width(w).Radius(14).Padding(10, 12).Label(m.Updates(count))
+	bg, border := design.ControlSurface(t)
+	cell := ui.ButtonBase(c).Key(fmt.Sprintf("day:%d", index)).Width(w).Radius(14).Padding(10, 12).
+		Label(m.Updates(count)).Transition(controlMotion)
 	ink := t.TextMuted
 	switch {
 	case selected:
-		cell.Background(design.CategoryWash(t)).Border(1.5, t.Accent)
+		cell.Background(design.CategoryWash(t)).Border(1.5, ui.RGBA(t.Accent.R, t.Accent.G, t.Accent.B, 0.55))
 		ink = t.Text
 	default:
-		cell.Background(t.Surface)
+		cell.Background(bg).Border(1, border)
 		if cell.Hovered() {
 			cell.Background(t.SurfaceHover)
 			ink = t.Text
@@ -701,24 +730,49 @@ func (p *Page) dayCell(c *ui.Context, t *ui.Theme, m locales.Messages, day time.
 	}
 }
 
-// updateCard is one title the source schedules for a day: its poster, its title
-// and the status line the source states, e.g. how far the episodes have come.
+// updateCard is one title the source schedules for a day: its poster, quality
+// and updating badges, hover follow switch, title and the status line the
+// source states.
 func (p *Page) updateCard(c *ui.Context, t *ui.Theme, m locales.Messages, update source.Update, w float32, index int) {
-	bg, fg := design.PosterStatus(true)
+	statusBg, statusFg := design.PosterStatus(true)
+	qualityBg, qualityFg := design.PosterBadge()
+	quality := m.QualityHdShort()
+	if hasQuality(update.Card, "4K") {
+		quality = m.Quality4kShort()
+	}
+	following := p.deps.Library != nil && p.deps.Library.IsFollowing(update.Card.Ref)
+	followLabel := m.Follow()
+	if following {
+		followLabel = m.FollowingShow()
+	}
 	p.poster.View(c, t, m, poster.Card{
 		Ref:       update.Card.Ref,
 		Title:     update.Title,
 		PosterURL: update.Card.PosterURL,
-		// These cards are the week's fresh updates, so they wear the updating
-		// status pill. The note is the source's own status line, data rather
-		// than interface copy, so it shows as reported.
-		Badges:   []poster.Badge{{Label: m.StatusUpdating(), Background: bg, Ink: fg}},
+		Badges: []poster.Badge{
+			{Label: quality, Background: qualityBg, Ink: qualityFg},
+			{Label: m.StatusUpdating(), Background: statusBg, Ink: statusFg},
+		},
 		Subtitle: update.Note,
-	}, w, index, poster.Actions{Open: func() { p.detail(update.Card) }})
+	}, w, index, poster.Actions{
+		Open: func() { p.detail(update.Card) },
+		Follow: &poster.Follow{
+			Ref:                 update.Card.Ref,
+			Label:               followLabel,
+			On:                  following,
+			OnlyWhenOnOrHovered: true,
+			Toggle:              func() { p.toggleFollow(update.Card) },
+		},
+	})
 }
 
 func (p *Page) posterCard(c *ui.Context, t *ui.Theme, m locales.Messages, follow library.Follow, w float32, index int) {
 	card := source.Card{Ref: follow.Media, Title: follow.Title, PosterURL: follow.PosterURL}
+	following := p.deps.Library != nil && p.deps.Library.IsFollowing(follow.Media)
+	followLabel := m.Follow()
+	if following {
+		followLabel = m.FollowingShow()
+	}
 	p.poster.View(c, t, m, poster.Card{
 		Ref:       follow.Media,
 		Title:     follow.Title,
@@ -726,7 +780,16 @@ func (p *Page) posterCard(c *ui.Context, t *ui.Theme, m locales.Messages, follow
 		// The update date under the title, the one fact the library keeps
 		// about a follow besides its artwork.
 		Subtitle: p.followMeta(c, follow),
-	}, w, index, poster.Actions{Open: func() { p.detail(card) }})
+	}, w, index, poster.Actions{
+		Open: func() { p.detail(card) },
+		Follow: &poster.Follow{
+			Ref:                 follow.Media,
+			Label:               followLabel,
+			On:                  following,
+			OnlyWhenOnOrHovered: true,
+			Toggle:              func() { p.toggleFollow(card) },
+		},
+	})
 }
 
 // followMeta writes the day a followed series last updated, the one fact the
