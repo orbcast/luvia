@@ -5,9 +5,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
+	"luvia/apps/desktop/internal/design"
 	"luvia/apps/desktop/internal/source"
+	"luvia/apps/desktop/internal/titlebar"
 )
 
 func TestPlayerShowsWhatPlaysAndItsControls(t *testing.T) {
@@ -51,24 +54,63 @@ func TestPlayerChangesEpisodes(t *testing.T) {
 	at(1)
 }
 
-// TestPlayersWayOut covers the button a viewer looks for in the corner: it is
-// there from the first frame, before any picture, on one line with the tools.
-func TestPlayersWayOut(t *testing.T) {
+// TestPlayersFirstRow covers what stands beside the lights of macOS: the title
+// and the episode, on one line with them and the tools, and no way out of the
+// player's own. Full screen has no lights, and the words take their place.
+func TestPlayersFirstRow(t *testing.T) {
 	src := newFilm(t, season(2))
 	st := set(t, src, nil)
 	st.page.Open(source.Detail{Ref: filmRef, Title: "Edgerunners"}, src.list, 0, "")
 	st.show(1280, 900, true)
-	back, tools := st.find(english.ClosePlayer()), st.find(english.MuteLabel())
-	if back.X != edgeX || back.Y != edgeY {
-		t.Fatalf("the way out is at %v, want the corner", back)
+	lights := ui.TitleBar{Height: 32, Left: 100, Bottom: LightsY + lightSize, ControlsLeft: LightsX}
+	st.tt.SetTitleBar(lights)
+	st.tt.Advance(time.Second)
+	st.wantNot(english.ClosePlayer())
+	name, episode, tools := st.find("Edgerunners"), st.find("Episode 1"), st.find(english.MuteLabel())
+	if name.X != lights.Left+lightsGap || episode.X <= name.X+name.W {
+		t.Fatalf("the title is at %v and the episode at %v, want them after the lights", name, episode)
 	}
-	if back.H != barLine || middle(back).Y != middle(tools).Y {
-		t.Fatalf("the way out at %v and the tools at %v are not one line", back, tools)
+	line := float32(LightsY + lightSize/2)
+	for _, at := range []ui.Rect{name, episode, tools} {
+		if d := middle(at).Y - line; d < -1 || d > 1 {
+			t.Fatalf("%v is %v off the line of the lights", at, d)
+		}
 	}
-	st.click(english.ClosePlayer())
-	if st.backs != 1 || st.page.live {
-		t.Fatalf("left %d times, still open: %v", st.backs, st.page.live)
+	st.tt.SetTitleBar(ui.TitleBar{})
+	st.tt.Advance(time.Second)
+	if name := st.find("Edgerunners"); name.X != edgeX {
+		t.Fatalf("the title is at %v without lights", name)
 	}
+}
+
+// TestPlayersDrawnButtons covers the windows whose buttons the app draws: the
+// player's rows and its pane keep clear of them, they leave with the controls,
+// and full screen has none.
+func TestPlayersDrawnButtons(t *testing.T) {
+	src := newFilm(t, season(2))
+	st := set(t, src, func(d *Deps) {
+		d.Buttons = func() {
+			titlebar.Buttons(mygo.WindowButtons{End: []string{"minimize", "maximize", "close"}}, func() titlebar.Window { return nil },
+				titlebar.Look{Ink: design.OnPicture, Hover: design.OnPicture})
+		}
+	})
+	st.page.Open(source.Detail{Ref: filmRef, Title: "Edgerunners"}, src.list, 0, "")
+	st.show(1280, 900, true)
+	last := st.find(english.CloseWindow())
+	if last.X+last.W < 1270 || last.Y > 10 {
+		t.Fatalf("the close button is at %v, want the top right corner", last)
+	}
+	if tools := st.find(english.MuteLabel()); tools.Y < last.Y+last.H {
+		t.Fatalf("the tools at %v meet the buttons at %v", tools, last)
+	}
+	st.click(english.ExpandPanel())
+	st.tt.Advance(time.Second)
+	if pane := st.find(english.PanelView()); pane.Y < last.Y+last.H {
+		t.Fatalf("the pane at %v meets the buttons at %v", pane, last)
+	}
+	st.page.SyncFullScreen(true)
+	st.tt.Advance(time.Second)
+	st.wantNot(english.CloseWindow())
 }
 
 func TestPlayersSound(t *testing.T) {
@@ -193,8 +235,8 @@ func TestPlayerFollowsTheWindowsFullScreen(t *testing.T) {
 	if len(st.full) != 0 {
 		t.Fatal("following the window asked it again")
 	}
-	st.click(english.ClosePlayer())
-	if len(st.full) != 1 || st.full[0] {
+	st.page.Back()
+	if len(st.full) != 1 || st.full[0] || st.backs != 1 || st.page.live {
 		t.Fatalf("leaving kept the window full: %v", st.full)
 	}
 }

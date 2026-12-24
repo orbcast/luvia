@@ -4,7 +4,7 @@ Luvia 的 Go / MyGo 桌面应用。包含发现、资源库、追剧、搜索、
 
 ## 界面与交互
 
-窗口首次以 1440 × 900 打开，最小 400 × 400。macOS 保留系统红黄绿按钮（`TitleBarHidden`）；Windows 与 Linux 隐藏系统按钮，由 `internal/appshell/window_buttons.go` 绘制最小化、最大化、关闭。播放页有自己的窗口（`playerwindow.go`），详情页留在主窗口，见 [ADR 0025](../../docs/adr/0025-player-in-its-own-window.md)。[AppShell / 应用Tabbar](../../docs/terminology.md) 是窗口顶部居中的五个词，选中项下有水滴，内容滚动后得到玻璃底。每次启动默认发现，点击、系统菜单和 `⌘1`～`⌘5` 同步切换；`⌘,` 进入设置，`⌘F` 进入搜索并聚焦。
+窗口首次以 1440 × 900 打开，最小 400 × 400。macOS 保留系统红黄绿按钮（`TitleBarHidden`）；Windows 与 Linux 隐藏系统按钮，由 `internal/titlebar` 为主窗口和播放窗口绘制同一套最小化、最大化、关闭。播放页有自己的窗口（`playerwindow.go`），详情页留在主窗口，见 [ADR 0025](../../docs/adr/0025-player-in-its-own-window.md)。[AppShell / 应用Tabbar](../../docs/terminology.md) 是窗口顶部居中的五个词，选中项下有水滴，内容滚动后得到玻璃底。每次启动默认发现，点击、系统菜单和 `⌘1`～`⌘5` 同步切换；`⌘,` 进入设置，`⌘F` 进入搜索并聚焦。
 
 发现页从首页横幅最多的分区取最多五部影片轮播，每 6 秒一张，指针停在剧照上或窗口隐藏时暂停；下面是继续观看与一周更新。继续观看只读本地库，没有记录时不显示，不填演示数据。各页的外观、断点与动效见 [DESIGN.md](../../DESIGN.md)。
 
@@ -19,7 +19,7 @@ Luvia 的 Go / MyGo 桌面应用。包含发现、资源库、追剧、搜索、
 | 位置 | 职责 |
 | --- | --- |
 | `home`、`catalog`、`following`、`search`、`settings`、`detail`、`player` | 七个页面，各自持有状态与视图 |
-| `appshell`、`appwindow`、`preferences` | 导航、窗口按钮与菜单；窗口关闭与重新激活；主题等偏好 |
+| `appshell`、`titlebar`、`appwindow`、`preferences` | 导航、窗口按钮与菜单；窗口关闭与重新激活；主题等偏好 |
 | `design` | 颜色、尺寸、字体与动效 Token |
 | `shape`、`controls`、`page`、`poster`、`picker` | 轮廓与玻璃；水滴切换、菜单与按钮；页面框架与等待、失败状态；封面墙；选集 |
 | `room`、`shelf` | 页面底色与滚动状态；本地库的信号视图 |

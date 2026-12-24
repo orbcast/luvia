@@ -158,11 +158,9 @@ func TestThePlayerHasItsOwnWindow(t *testing.T) {
 		t.Fatalf("the second title shows as %+v: %v", playing(), theirs.Texts())
 	}
 
-	if err := theirs.Click("Close"); err != nil {
-		t.Fatal(err)
-	}
+	theirs.Key(0, ui.KeyEscape)
 	if playing() != nil || a.intro.Active() {
-		t.Fatal("the player's way out left its window or its opening")
+		t.Fatal("escape left its window or its opening")
 	}
 	if a.window.Current() != nil {
 		t.Fatal("closing the player opened the window of the pages")
@@ -228,3 +226,33 @@ func TestPagesAtRestDrawNothing(t *testing.T) {
 		}
 	}
 }
+
+// TestThePlayersDrawnButtonsActOnItsWindow covers Windows and Linux, where both
+// windows have the same buttons and each set moves its own.
+func TestThePlayersDrawnButtonsActOnItsWindow(t *testing.T) {
+	w := newPlayerWindow(func() appwindow.Window { return &fakeWindow{} })
+	if w.buttons(mygo.WindowButtons{}) != nil {
+		t.Fatal("a desktop that asks for no buttons gets some")
+	}
+	native := &fakeButtons{}
+	w.native = native
+	tt := ui.NewTester(w.buttons(mygo.WindowButtons{End: []string{"minimize", "maximize", "close"}}), 800, 600)
+	defer tt.Close()
+	tt.SetLocale("en")
+	tt.Frame()
+	for _, name := range []string{"Minimize window", "Maximize window", "Close window"} {
+		if err := tt.Click(name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := *native; got != (fakeButtons{1, 1, 1}) {
+		t.Fatalf("the buttons did %+v", got)
+	}
+}
+
+type fakeButtons struct{ minimized, maximized, closed int }
+
+func (b *fakeButtons) Minimize()         { b.minimized++ }
+func (b *fakeButtons) ToggleMaximize()   { b.maximized++ }
+func (b *fakeButtons) Close()            { b.closed++ }
+func (b *fakeButtons) IsMaximized() bool { return b.maximized%2 == 1 }

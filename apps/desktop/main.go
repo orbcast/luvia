@@ -18,6 +18,7 @@ import (
 	"luvia/apps/desktop/internal/playintro"
 	"luvia/apps/desktop/internal/preferences"
 	"luvia/apps/desktop/internal/settings"
+	"luvia/apps/desktop/internal/titlebar"
 	"luvia/apps/desktop/locales"
 )
 
@@ -43,7 +44,7 @@ type application struct {
 	userData string
 	shell    *appshell.Shell
 	window   *appwindow.Main
-	player   playerWindow
+	player   *playerWindow
 	intro    *playintro.Controller
 	settings *settings.Page
 	pages    *pageSet
@@ -122,18 +123,13 @@ func open() *application {
 // the ends it has them, and none where it asks for none, as under a tiling
 // compositor.
 func (a *application) newWindow() appwindow.Window {
-	native := appshell.NativeWindowButtons(runtime.GOOS)
 	w := mygo.NewWindow(mygo.WindowOptions{
 		Title: "Luvia", Width: design.WindowWidth, Height: design.WindowHeight,
 		MinWidth: design.MinWidth, MinHeight: design.MinHeight,
-		StateKey: "main", TitleBarStyle: mygo.TitleBarHidden, HideWindowButtons: !native,
+		StateKey: "main", TitleBarStyle: mygo.TitleBarHidden, HideWindowButtons: !titlebar.Native(runtime.GOOS),
 		Content: ui.View(a.shell.View),
 	})
-	var buttons mygo.WindowButtons
-	if !native {
-		buttons = mygo.Theme.WindowButtons()
-	}
-	a.shell.SetWindow(w, buttons)
+	a.shell.SetWindow(w, drawnButtons())
 	return w
 }
 

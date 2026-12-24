@@ -162,7 +162,7 @@ func Solid[V ui.StringValue](label V, o shape.Outline, click func()) ui.Element 
 	return Surface(b, o, Always(design.Ink), Always(design.Ink), design.Fade(design.Quick))
 }
 
-// Back is the drop in the corner that leaves a screen: a pane of glass with a
+// Back is the drop in the corner that leaves a page: a pane of glass with a
 // figure in ink.
 func Back(label func() string, click func(), glass, ink s.Color) ui.Element {
 	b := ui.ButtonBase().Label(label).Tooltip(label).OnClick(click).Style(s.Size(52), s.Align(s.Center), s.Justify(s.Center),

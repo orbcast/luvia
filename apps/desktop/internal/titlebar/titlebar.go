@@ -1,4 +1,6 @@
-package appshell
+// Package titlebar draws the window buttons where the system draws none, the
+// same set in every window of the app.
+package titlebar
 
 import (
 	"slices"
@@ -19,41 +21,48 @@ const (
 	buttonGap, buttonInset    = 2, 6
 )
 
-// NativeWindowButtons reports whether the system draws the window's buttons over
-// the page, as macOS does its traffic lights. Elsewhere the shell draws the set
+// Native reports whether the system draws the window's buttons over
+// the page, as macOS does its traffic lights. Elsewhere the app draws the set
 // the desktop puts in its title bars.
-func NativeWindowButtons(goos string) bool { return goos == "darwin" }
+func Native(goos string) bool { return goos == "darwin" }
 
-// windowButton is one button of a title bar.
-type windowButton struct {
+// Bottom is how much of a window's top the drawn buttons take, with their
+// margin.
+const Bottom = buttonInset + buttonHeight + buttonInset
+
+// Window is what the buttons act on. *mygo.Window is one.
+type Window interface {
+	Minimize()
+	ToggleMaximize()
+	Close()
+	IsMaximized() bool
+}
+
+type button struct {
 	icon  string
 	label func(locales.Messages) string
-	act   func(*mygo.Window)
+	act   func(Window)
 }
 
-var windowButtons = map[string]windowButton{
-	"minimize": {"minus", locales.Messages.MinimizeWindow, (*mygo.Window).Minimize},
-	"maximize": {"square", locales.Messages.MaximizeWindow, (*mygo.Window).ToggleMaximize},
-	"close":    {"x", locales.Messages.CloseWindow, (*mygo.Window).Close},
+var known = map[string]button{
+	"minimize": {"minus", locales.Messages.MinimizeWindow, Window.Minimize},
+	"maximize": {"square", locales.Messages.MaximizeWindow, Window.ToggleMaximize},
+	"close":    {"x", locales.Messages.CloseWindow, Window.Close},
 }
 
-// dragStrip is the band along the window's top that moves it. The navigation and
-// the window's buttons lie over it.
-func (sh *Shell) dragStrip() {
-	bar := ui.Current().TitleBar()
-	ui.Row().DragWindow().Style(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Top(0), s.Height(func() float32 {
-		return max(design.TitleStrip, bar.Get().Bottom)
-	}))
-}
+// Look is the color of the figures and of what lies under a hovered one. The
+// close button has its own.
+type Look struct{ Ink, Hover s.Color }
 
-// windowButtons are the minimize, maximize and close buttons, in the corner and
-// the order the desktop has them.
-func (sh *Shell) windowButtons() {
-	names, side := sh.layout.End, s.Right(buttonInset)
-	if len(sh.layout.Start) > 0 {
-		names, side = sh.layout.Start, s.Left(buttonInset)
+// Buttons are the minimize, maximize and close buttons, in the corner and the
+// order the desktop has them: none where layout names none. window may report
+// nil while there is none.
+func Buttons(layout mygo.WindowButtons, window func() Window, look Look) {
+	names, side := layout.End, s.Right(buttonInset)
+	if len(layout.Start) > 0 {
+		names, side = layout.Start, s.Left(buttonInset)
 	}
-	names = slices.DeleteFunc(slices.Clone(names), func(n string) bool { _, ok := windowButtons[n]; return !ok })
+	names = slices.DeleteFunc(slices.Clone(names), func(n string) bool { _, ok := known[n]; return !ok })
 	if len(names) == 0 {
 		return
 	}
@@ -61,18 +70,19 @@ func (sh *Shell) windowButtons() {
 	size := c.Size()
 	maximized := func() bool {
 		size.Get() // a window changes size as it is maximized
-		return sh.window != nil && sh.window.IsMaximized()
+		w := window()
+		return w != nil && w.IsMaximized()
 	}
 	ui.Row().Style(s.Position(s.Absolute), side, s.Top(buttonInset), s.Gap(buttonGap)).Children(func() {
 		for _, name := range names {
-			w := windowButtons[name]
-			label := func() string { return w.label(locales.In(c.Locale())) }
+			k := known[name]
+			label := func() string { return k.label(locales.In(c.Locale())) }
 			b := ui.ButtonBase().Group().Label(label).Tooltip(label).OnClick(func() {
-				if sh.window != nil {
-					w.act(sh.window)
+				if w := window(); w != nil {
+					k.act(w)
 				}
 			}).Style(s.Size(buttonWidth, buttonHeight), s.Align(s.Center), s.Justify(s.Center))
-			hover, ink := design.VeilStrong, design.Ink
+			hover, ink := look.Hover, look.Ink
 			switch name {
 			case "maximize":
 				b.MaximizeButton()
@@ -81,13 +91,13 @@ func (sh *Shell) windowButtons() {
 			}
 			controls.Surface(b, shape.Round(10), controls.Always(design.Clear), controls.Always(hover), design.Fade(design.Quick)).
 				Children(func() {
-					ui.Box().Style(controls.Words(design.Ink.Alpha(0.8), ink, design.Fade(design.Quick))).
+					ui.Box().Style(controls.Words(look.Ink.Alpha(0.8), ink, design.Fade(design.Quick))).
 						Children(func() {
 							controls.IconOf(func() string {
 								if name == "maximize" && maximized() {
 									return "copy"
 								}
-								return w.icon
+								return k.icon
 							}, 16)
 						})
 				})

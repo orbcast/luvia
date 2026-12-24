@@ -16,6 +16,7 @@ import (
 	"luvia/apps/desktop/internal/home"
 	"luvia/apps/desktop/internal/search"
 	"luvia/apps/desktop/internal/source"
+	"luvia/apps/desktop/internal/titlebar"
 	"luvia/apps/desktop/locales"
 )
 
@@ -121,7 +122,7 @@ func TestNavigationFitsEveryWindow(t *testing.T) {
 
 func TestAppShellNativeWindowButtons(t *testing.T) {
 	for goos, native := range map[string]bool{"darwin": true, "windows": false, "linux": false} {
-		if got := appshell.NativeWindowButtons(goos); got != native {
+		if got := titlebar.Native(goos); got != native {
 			t.Errorf("on %s the system draws the window's buttons: %v, want %v", goos, got, native)
 		}
 	}

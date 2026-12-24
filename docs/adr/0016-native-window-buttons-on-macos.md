@@ -1,6 +1,6 @@
 # 0016 macOS 使用系统原生红黄绿按钮
 
-- 状态：已采纳；按平台分工仍然有效；`internal/glass` 与 `ChromeTop` 已随 [ADR 0024](0024-immersive-interface.md) 删除，Windows 与 Linux 的按钮由 `internal/appshell/window_buttons.go` 绘制
+- 状态：已采纳；按平台分工仍然有效；`internal/glass` 与 `ChromeTop` 已随 [ADR 0024](0024-immersive-interface.md) 删除，Windows 与 Linux 的按钮由 `internal/titlebar` 绘制
 - 日期：2026-11-22
 
 ## 背景

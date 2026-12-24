@@ -13,6 +13,7 @@ import (
 	"luvia/apps/desktop/internal/media"
 	"luvia/apps/desktop/internal/room"
 	"luvia/apps/desktop/internal/shape"
+	"luvia/apps/desktop/internal/titlebar"
 	"luvia/apps/desktop/locales"
 )
 
@@ -176,7 +177,12 @@ func (sh *Shell) View() {
 		})
 		sh.dragStrip()
 		ui.Show(func() bool { return sh.screen.Get() == ScreenPages }, sh.navigation)
-		sh.windowButtons()
+		titlebar.Buttons(sh.layout, func() titlebar.Window {
+			if sh.window == nil {
+				return nil
+			}
+			return sh.window
+		}, titlebar.Look{Ink: design.Ink, Hover: design.VeilStrong})
 	})
 }
 
@@ -254,4 +260,13 @@ func (sh *Shell) destination(p Page, m func() locales.Messages, compact *ui.Memo
 		controls.Slide(on.Get, navDrop{sh}, navChosen, design.Ink)
 		ui.Text(label).Style(controls.Picked(on.Get, 0.8))
 	})
+}
+
+// dragStrip is the band along the window's top that moves it. The navigation and
+// the window's buttons lie over it.
+func (sh *Shell) dragStrip() {
+	bar := ui.Current().TitleBar()
+	ui.Row().DragWindow().Style(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Top(0), s.Height(func() float32 {
+		return max(design.TitleStrip, bar.Get().Bottom)
+	}))
 }

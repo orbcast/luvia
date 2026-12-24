@@ -216,7 +216,7 @@ func (v *view) listName() string {
 // pane is the list of episodes, a sheet of glass over the picture.
 func (v *view) pane() {
 	sheet := ui.ScrollView().Scrollbars(false).Role(ui.RoleGroup).Label(func() string { return v.m().EpisodesTitle() }).
-		Style(s.Position(s.Absolute), s.Top(paneInset), s.Right(paneInset), s.Bottom(paneInset), s.Width(v.paneRoom),
+		Style(s.Position(s.Absolute), s.Top(v.paneTop), s.Right(paneInset), s.Bottom(paneInset), s.Width(v.paneRoom),
 			s.Radius(34), s.TextColor(design.Ink),
 			s.Enter(s.X(460), s.Opacity(0.4)), s.Exit(s.X(460), s.Opacity(0)),
 			ui.Animate(&ui.Transition{Animation: design.Slide, Pose: true, Opacity: true}))

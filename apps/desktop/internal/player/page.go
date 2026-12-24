@@ -110,6 +110,9 @@ type Deps struct {
 	OpenVideo func(string) (*ui.VideoPlayer, error)
 	// SetFullScreen takes the window in and out of full screen.
 	SetFullScreen func(bool)
+	// Buttons draws the window's buttons along its top, nil where the system
+	// has its own.
+	Buttons func()
 }
 
 // Page is the player's state. Everything here runs on the main thread.

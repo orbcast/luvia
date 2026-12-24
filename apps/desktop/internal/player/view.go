@@ -12,6 +12,7 @@ import (
 	"luvia/apps/desktop/internal/design"
 	"luvia/apps/desktop/internal/page"
 	"luvia/apps/desktop/internal/shape"
+	"luvia/apps/desktop/internal/titlebar"
 	"luvia/apps/desktop/internal/titles"
 	"luvia/apps/desktop/locales"
 )
@@ -25,6 +26,10 @@ const (
 	// playScale is how much closer a playing picture stands than a paused one.
 	playScale = 1.03
 	barLine   = 52
+	// The system's lights on macOS stand in the middle of the first row, and
+	// the words after them.
+	lightSize, lightsGap = 14, 20
+	LightsX, LightsY     = edgeX, edgeY + (barLine-lightSize)/2
 )
 
 // Fills over the picture, the same in both themes.
@@ -38,6 +43,7 @@ type view struct {
 	*Page
 	m    func() locales.Messages
 	size ui.Reader[ui.Size]
+	bar  ui.Reader[ui.TitleBar]
 }
 
 func (v *view) clock(p *ui.Painter) time.Time {
@@ -56,6 +62,32 @@ func (v *view) edge() float32 {
 	return edgeX
 }
 
+// drawn reports whether the window's buttons are drawn here. Full screen has
+// none, as it has no lights on macOS.
+func (v *view) drawn() bool { return v.deps.Buttons != nil && !v.cinema.Get() }
+
+// top is where the first row starts: under the window's buttons where those are
+// drawn. The system's stand in the row.
+func (v *view) top() float32 {
+	if v.drawn() {
+		return titlebar.Bottom
+	}
+	return edgeY
+}
+
+// paneTop keeps the pane clear of the window's buttons, which it only meets at
+// the left in a narrow window.
+func (v *view) paneTop() float32 {
+	bar := v.bar.Get()
+	switch {
+	case v.drawn():
+		return titlebar.Bottom
+	case v.size.Get().Width-paneInset-v.paneRoom() < bar.Left:
+		return bar.Bottom + paneInset/2
+	}
+	return paneInset
+}
+
 // paneRoom is how much of the window the pane of episodes takes.
 func (v *view) paneRoom() float32 { return min(paneWidth, v.size.Get().Width-2*paneInset) }
 
@@ -64,7 +96,7 @@ func round(f float64) float64 { return math.Round(f) }
 // View shows the player.
 func (p *Page) View() {
 	c := ui.Current()
-	v := &view{p, page.Messages(), c.Size()}
+	v := &view{p, page.Messages(), c.Size(), c.TitleBar()}
 	v.keys()
 	p.bars.attach(p, c, func(on bool) string {
 		if on {
@@ -93,11 +125,16 @@ func (p *Page) View() {
 			p.TogglePlay()
 		}).Style(controls.Fill)
 		// The top moves the window. The controls lie over it.
-		ui.Row().DragWindow().Style(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Top(0), s.Height(s.Length(edgeY+barLine)))
+		ui.Row().DragWindow().Style(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Top(0), s.Height(func() float32 { return v.top() + barLine }))
 		ui.Show(p.danmaku.Get, v.danmakuLayer)
 		v.states()
 		v.chrome()
 		ui.Show(p.panelOpen.Get, v.pane)
+		ui.Show(v.drawn, func() {
+			buttons := ui.Box().PassThrough(true).IgnoreInput(func() bool { return !shown() }).Style(controls.Fill)
+			v.leaving(buttons)
+			buttons.Children(p.deps.Buttons)
+		})
 	})
 }
 
@@ -278,7 +315,7 @@ func (v *view) chrome() {
 		return v.edge()
 	}, design.Slide)
 	hidden := func() bool { return !v.bars.shown.Get() }
-	ui.Column().PassThrough(true).IgnoreInput(hidden).Style(controls.Fill, s.Justify(s.SpaceBetween), s.PaddingY(edgeY),
+	ui.Column().PassThrough(true).IgnoreInput(hidden).Style(controls.Fill, s.Justify(s.SpaceBetween), s.PaddingTop(v.top), s.PaddingBottom(edgeY),
 		s.PaddingLeft(v.edge), s.PaddingRight(right.Get)).Children(func() {
 		head := ui.Row().PassThrough(true).Style(s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(16))
 		v.leaving(head)
@@ -289,10 +326,18 @@ func (v *view) chrome() {
 	})
 }
 
+// header says what plays, on one line with the lights of macOS.
 func (v *view) header() {
-	ui.Row().PassThrough(true).Style(s.Align(s.Center), s.Gap(16), s.MinWidth(0), s.Shrink(1)).Children(func() {
-		controls.Back(func() string { return v.m().ClosePlayer() }, v.Page.Back, design.PictureGlass, design.OnPicture)
-		ui.Text(v.episodeName).Style(design.Body(17, 25.5, design.Semibold), s.SingleLine(true))
+	clear := func() float32 {
+		if left := v.bar.Get().Left; left > 0 {
+			return max(0, left+lightsGap-v.edge())
+		}
+		return 0
+	}
+	ui.Row().PassThrough(true).Style(s.PaddingLeft(clear), s.Align(s.Center), s.Gap(12), s.MinWidth(0), s.Shrink(1),
+		design.Body(17, 25.5, design.Semibold)).Children(func() {
+		ui.Text(func() string { return v.title.Get().Title }).Style(s.SingleLine(true), s.Shrink(1), s.MinWidth(0))
+		ui.Text(v.episodeName).Style(s.SingleLine(true), s.Shrink(1), s.MinWidth(0), s.TextColor(design.OnPicture.Alpha(0.7)))
 	})
 	bar := ui.Row().Style(s.Height(barLine), s.PaddingX(8), s.Gap(4), s.Align(s.Center), s.NoShrink(true))
 	v.glass(bar, barOutline).Children(func() {
