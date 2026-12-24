@@ -20,7 +20,8 @@ import (
 
 const (
 	panePad     = 28
-	gridColumns = 6
+	gridColumns = 6 // and more where the pane is wide enough for a gridCell each
+	gridCell    = 60
 	// groupFold is how many videos of one issue the grouped list shows before
 	// folding the rest behind a count, and gapsUpTo the longest run whose
 	// missing numbers keep their places.
@@ -216,8 +217,13 @@ func (v *view) listName() string {
 // pane is the list of episodes, a sheet of glass over the picture.
 func (v *view) pane() {
 	sheet := ui.ScrollView().Scrollbars(false).Role(ui.RoleGroup).Label(func() string { return v.m().EpisodesTitle() }).
-		Style(s.Position(s.Absolute), s.Top(0), s.Right(0), s.Bottom(0), s.Width(v.paneRoom), s.TextColor(design.Ink),
-			s.Enter(s.X(paneWidth), s.Opacity(0.4)), s.Exit(s.X(paneWidth), s.Opacity(0)),
+		Style(s.Position(s.Absolute), s.Right(0), s.Bottom(0), s.Width(v.paneRoom), s.Height(v.paneTall), s.TextColor(design.Ink),
+			s.Dynamic(func() s.Attr {
+				if v.below() {
+					return s.Of(s.Enter(s.Y(v.paneTall()), s.Opacity(0.4)), s.Exit(s.Y(v.paneTall()), s.Opacity(0)))
+				}
+				return s.Of(s.Enter(s.X(v.paneRoom()), s.Opacity(0.4)), s.Exit(s.X(v.paneRoom()), s.Opacity(0)))
+			}),
 			ui.Animate(&ui.Transition{Animation: design.Slide, Pose: true, Opacity: true}))
 	shape.Glaze(sheet, shape.Pane{Outline: shape.Round(0), Blur: design.BlurSheet, Lift: 34,
 		Tone: shape.Solid(design.Sheet)})
@@ -392,7 +398,7 @@ func (v *view) gridBody() {
 	}
 	ui.Box().Style(s.MarginX(-8)).Children(func() {
 		picker.Numbers{
-			Columns: func() int { return gridColumns },
+			Columns: func() int { return max(gridColumns, int((v.paneRoom()-2*panePad)/gridCell)) },
 			Items: func() []picker.Number {
 				seg := segments[min(max(v.segment.Get(), 0), len(segments)-1)]
 				var out []picker.Number

@@ -21,6 +21,11 @@ import (
 const (
 	edgeX, edgeY = 40, 36
 	paneWidth    = 416
+	// paneLeast is the narrowest the pane goes to leave a small window half of
+	// its picture, and sheetShare how much of a portrait one it takes from
+	// below.
+	paneLeast  = 320
+	sheetShare = 0.46
 	// playScale is how much closer a playing picture stands than a paused one.
 	playScale = 1.03
 	barLine   = 52
@@ -76,6 +81,9 @@ func (v *view) buttons() (left, right float32) {
 // paneTop is where the pane's content begins: under the window's buttons where
 // they stand over it. Those at the left it only meets in a narrow window.
 func (v *view) paneTop() float32 {
+	if v.below() {
+		return panePad
+	}
 	left, right := v.buttons()
 	if right > 0 || left > 0 && v.size.Get().Width-v.paneRoom() < headX+left {
 		return headY + barLine
@@ -86,11 +94,29 @@ func (v *view) paneTop() float32 {
 // buttonsOverPane reports whether the drawn buttons stand on the pane.
 func (v *view) buttonsOverPane() bool {
 	_, right := v.buttons()
-	return right > 0 && v.panelOpen.Get()
+	return right > 0 && v.panelOpen.Get() && !v.below()
 }
 
-// paneRoom is how wide the pane of episodes is.
-func (v *view) paneRoom() float32 { return min(paneWidth, v.size.Get().Width) }
+// below reports whether the pane rises from the window's lower edge instead of
+// lying along its right: a portrait picture has height to spare and no width.
+func (v *view) below() bool { return v.size.Get().Height > v.size.Get().Width }
+
+// paneRoom is how wide the pane of episodes is, and paneTall how high.
+func (v *view) paneRoom() float32 {
+	width := v.size.Get().Width
+	if v.below() {
+		return width
+	}
+	return min(paneWidth, max(paneLeast, width/2), width)
+}
+
+func (v *view) paneTall() float32 {
+	height := v.size.Get().Height
+	if v.below() {
+		return height * sheetShare
+	}
+	return height
+}
 
 // shape is the picture's width over its height, 0 before it is known.
 func (v *view) shape() float64 {

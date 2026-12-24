@@ -36,7 +36,7 @@ func unfold(t *testing.T, list []source.Episode, change func(*Deps)) *stage {
 	t.Helper()
 	st := play(t, newFilm(t, list), change)
 	st.page.TogglePanel()
-	st.tt.Resize(1440, 2400)
+	st.tt.Resize(2401, 2400) // wide, for the pane to be at the side, and all of it in sight
 	st.tt.Advance(time.Second)
 	return st
 }
@@ -271,17 +271,17 @@ func TestPaneSwitchesTheLine(t *testing.T) {
 func TestPaneFitsTheWindow(t *testing.T) {
 	st := play(t, newFilm(t, season(12)), nil)
 	tools := map[float32]ui.Rect{}
-	for _, width := range []float32{1440, 900, 420} {
-		st.tt.Resize(width, 800)
+	for _, width := range []float32{1440, 900, 640} {
+		st.tt.Resize(width, 600)
 		st.tt.Advance(time.Second)
 		tools[width] = st.find(english.FullscreenLabel())
 	}
 	st.page.TogglePanel()
-	for _, width := range []float32{1440, 900, 420} {
-		st.tt.Resize(width, 800)
+	for _, width := range []float32{1440, 900, 640} {
+		st.tt.Resize(width, 600)
 		st.tt.Advance(time.Second)
 		pane := st.find(english.EpisodesTitle())
-		want := ui.Rect{W: min(paneWidth, width), H: 800}
+		want := ui.Rect{W: min(paneWidth, width/2), H: 600}
 		if want.X = width - want.W; pane != want {
 			t.Fatalf("at %v the pane is at %v, want %v", width, pane, want)
 		}
@@ -294,6 +294,26 @@ func TestPaneFitsTheWindow(t *testing.T) {
 	st.tt.Advance(time.Second)
 	if st.page.panelOpen.Peek() || st.backs != 0 {
 		t.Fatalf("Escape left the pane open, or the player (%d)", st.backs)
+	}
+}
+
+// TestPaneRisesInAPortraitWindow covers a portrait picture, which has no width to
+// give: the pane takes the lower part and most of the picture stays in sight, and
+// it goes back to the side as the window turns.
+func TestPaneRisesInAPortraitWindow(t *testing.T) {
+	st := play(t, newFilm(t, season(30)), nil)
+	st.tt.Resize(590, 1050)
+	st.page.TogglePanel()
+	st.tt.Advance(time.Second)
+	pane := st.find(english.EpisodesTitle())
+	if pane.X != 0 || pane.W != 590 || pane.Y+pane.H != 1050 || pane.Y < 1050/2 {
+		t.Fatalf("the pane is at %v", pane)
+	}
+	st.want("30")
+	st.tt.Resize(1280, 720)
+	st.tt.Advance(time.Second)
+	if pane := st.find(english.EpisodesTitle()); pane != (ui.Rect{X: 1280 - paneWidth, W: paneWidth, H: 720}) {
+		t.Fatalf("in a wide window the pane is at %v", pane)
 	}
 }
 
