@@ -8,6 +8,7 @@ package search
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -69,6 +70,16 @@ type Page struct {
 	history    []HistoryEntry
 
 	cards []source.Card
+	// allTotal and tabCounts remember the latest unfiltered ("All") search so
+	// switching to a specific kind tab keeps the other tabs visible.
+	allTotal  int
+	tabCounts map[source.Kind]int
+	// page / hasMore track upstream pagination for the active keyword+kind.
+	page        int
+	hasMore     bool
+	loadingMore bool
+	moreQueued  bool
+	moreErr     error
 	// searched reports whether a keyword was answered at least once, so the
 	// idle state is told apart from an empty answer.
 	searched     bool
@@ -131,6 +142,8 @@ func (p *Page) Search(keyword string) {
 		p.activeKind = ""
 		p.gen++
 		p.loading, p.err = false, nil
+		p.loadingMore, p.moreQueued, p.moreErr = false, false, nil
+		p.hasMore = false
 		p.submitted = ""
 		p.mu.Unlock()
 		p.invalidate()
@@ -141,7 +154,7 @@ func (p *Page) Search(keyword string) {
 	p.activeKind = ""
 	p.mu.Unlock()
 	p.remember(keyword)
-	p.request(keyword)
+	p.request(keyword, "")
 }
 
 // typed schedules the search the box runs by itself once typing settles. It
@@ -170,17 +183,23 @@ func (p *Page) Retry() {
 		p.Search(p.keyword)
 		return
 	}
-	p.request(p.submitted)
+	p.request(p.submitted, p.activeKind)
 }
 
-// request asks for the first page of keyword, keeping what is on screen until
-// the answer arrives so the page never blanks out between searches.
-func (p *Page) request(keyword string) {
+// request asks for the first page of keyword (and optional kind), keeping what
+// is on screen until the answer arrives so the page never blanks out between
+// searches.
+func (p *Page) request(keyword string, kind source.Kind) {
 	src := p.deps.Source
 	p.mu.Lock()
 	p.submitted = keyword
 	p.gen++
 	gen := p.gen
+	p.page = 0
+	p.hasMore = false
+	p.loadingMore = false
+	p.moreQueued = false
+	p.moreErr = nil
 	if src == nil {
 		p.err = errNoSource
 		p.loading = false
@@ -194,7 +213,7 @@ func (p *Page) request(keyword string) {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), requestTimeout)
 		defer cancel()
-		found, err := src.List(ctx, source.ListQuery{Keyword: keyword, Page: 1})
+		found, err := src.List(ctx, source.ListQuery{Keyword: keyword, Kind: kind, Page: 1})
 		p.deps.Run(func() {
 			p.mu.Lock()
 			if gen != p.gen {
@@ -204,14 +223,146 @@ func (p *Page) request(keyword string) {
 			p.loading = false
 			p.err = err
 			if err == nil {
-				p.cards = found.Cards
+				p.cards = sortByYearDesc(found.Cards)
+				p.page = max(found.Page, 1)
+				p.hasMore = found.HasMore
 				p.searched = true
-				p.updateHistory(keyword, found.Cards)
+				if kind == "" {
+					p.recordTabCounts(p.cards)
+					p.updateHistory(keyword, p.cards)
+				}
 			}
 			p.mu.Unlock()
 			p.invalidate()
 		})
 	}()
+}
+
+// scheduleLoadMore defers fetching the next page onto the main runner so a
+// scroll frame never starts a goroutine synchronously inside View.
+func (p *Page) scheduleLoadMore() {
+	p.mu.Lock()
+	skip := p.moreQueued || p.loading || p.loadingMore || !p.hasMore || p.moreErr != nil || p.submitted == "" || p.deps.Source == nil
+	if !skip {
+		p.moreQueued = true
+	}
+	p.mu.Unlock()
+	if skip {
+		return
+	}
+	p.deps.Run(func() {
+		p.loadMore()
+	})
+}
+
+// loadMore fetches the next page of cards for the active keyword and kind,
+// deduplicating across pages and keeping earlier results if the fetch fails.
+func (p *Page) loadMore() {
+	p.mu.Lock()
+	p.moreQueued = false
+	if p.loading || p.loadingMore || !p.hasMore || p.submitted == "" || p.deps.Source == nil {
+		p.mu.Unlock()
+		return
+	}
+	gen := p.gen
+	keyword := p.submitted
+	kind := p.activeKind
+	nextPage := p.page + 1
+	if nextPage < 2 {
+		nextPage = 2
+	}
+	src := p.deps.Source
+	p.loadingMore, p.moreErr = true, nil
+	p.mu.Unlock()
+	p.invalidate()
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), requestTimeout)
+		defer cancel()
+		found, err := src.List(ctx, source.ListQuery{Keyword: keyword, Kind: kind, Page: nextPage})
+		p.deps.Run(func() {
+			p.mu.Lock()
+			if gen != p.gen {
+				p.mu.Unlock()
+				return
+			}
+			p.loadingMore = false
+			if err != nil {
+				p.moreErr = err
+			} else {
+				merged := appendUniqueCards(p.cards, found.Cards)
+				p.cards = sortByYearDesc(merged)
+				if found.Page > p.page {
+					p.page = found.Page
+				} else {
+					p.page = nextPage
+				}
+				p.hasMore = found.HasMore
+				if kind == "" {
+					p.recordTabCounts(p.cards)
+					p.updateHistory(keyword, p.cards)
+				}
+			}
+			p.mu.Unlock()
+			p.invalidate()
+		})
+	}()
+}
+
+// sortByYearDesc returns a copy of cards ordered newest year first while
+// preserving upstream order within the same year. Cards without a year go last.
+func sortByYearDesc(cards []source.Card) []source.Card {
+	if len(cards) < 2 {
+		return cards
+	}
+	out := make([]source.Card, len(cards))
+	copy(out, cards)
+	slices.SortStableFunc(out, func(a, b source.Card) int {
+		switch {
+		case a.Year == b.Year:
+			return 0
+		case a.Year <= 0:
+			return 1
+		case b.Year <= 0:
+			return -1
+		case a.Year > b.Year:
+			return -1
+		default:
+			return 1
+		}
+	})
+	return out
+}
+
+func appendUniqueCards(existing, incoming []source.Card) []source.Card {
+	if len(incoming) == 0 {
+		return existing
+	}
+	seen := make(map[string]struct{}, len(existing))
+	for _, card := range existing {
+		seen[card.Ref.String()] = struct{}{}
+	}
+	out := make([]source.Card, len(existing), len(existing)+len(incoming))
+	copy(out, existing)
+	for _, card := range incoming {
+		key := card.Ref.String()
+		if _, ok := seen[key]; ok {
+			continue
+		}
+		seen[key] = struct{}{}
+		out = append(out, card)
+	}
+	return out
+}
+
+func (p *Page) recordTabCounts(cards []source.Card) {
+	p.allTotal = len(cards)
+	counts := make(map[source.Kind]int)
+	for _, card := range cards {
+		if card.Kind != "" {
+			counts[card.Kind]++
+		}
+	}
+	p.tabCounts = counts
 }
 
 // remember puts keyword at the head of the session history, once, keeping the
@@ -254,16 +405,28 @@ func (p *Page) updateHistory(keyword string, cards []source.Card) {
 	}
 }
 
-// setKind narrows the displayed result grid to one content kind, or "" for all.
+// setKind narrows the displayed result grid to one content kind (or "" for all)
+// and queries the source for that kind so server-side pagination works for each
+// category tab.
 func (p *Page) setKind(kind source.Kind) {
+	if kind == p.activeKind {
+		return
+	}
 	p.activeKind = kind
+	p.scroll.Y = 0
+	if p.submitted != "" {
+		p.request(p.submitted, kind)
+		return
+	}
 	p.invalidate()
 }
 
-// filteredCards returns the subset of p.cards matching p.activeKind.
+// filteredCards returns the cards matching p.activeKind sorted newest year
+// first. Keeping the local kind check ensures mock sources that ignore
+// ListQuery.Kind still behave correctly in tests and fallbacks.
 func (p *Page) filteredCards() []source.Card {
 	if p.activeKind == "" {
-		return p.cards
+		return sortByYearDesc(p.cards)
 	}
 	out := make([]source.Card, 0, len(p.cards))
 	for _, card := range p.cards {
@@ -271,7 +434,7 @@ func (p *Page) filteredCards() []source.Card {
 			out = append(out, card)
 		}
 	}
-	return out
+	return sortByYearDesc(out)
 }
 
 // follows returns the viewer's locally followed titles, safe without a library.

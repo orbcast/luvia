@@ -114,6 +114,9 @@ func (p *Page) View(c *ui.Context) ui.Element {
 			p.body(c, t, m, width)
 		})
 	})
+	if p.scroll.MaxY > 0 && p.scroll.Y >= p.scroll.MaxY-240 {
+		p.scheduleLoadMore()
+	}
 	return scroll
 }
 
@@ -249,21 +252,39 @@ func (p *Page) lastShelf(c *ui.Context, t *ui.Theme, m locales.Messages, width f
 	p.grid(c, t, m, width, p.cards)
 }
 
-// resultsView draws the filter/recent bar and the unified 6-column poster wall.
+// resultsView draws the filter/recent bar, the unified 6-column poster wall and
+// pagination controls below it.
 func (p *Page) resultsView(c *ui.Context, t *ui.Theme, m locales.Messages, width float32) {
 	p.filterAndRecentBar(c, t, m, width)
 	p.grid(c, t, m, width, p.filteredCards())
+	p.moreFooter(c, t, m)
 }
 
 // filterAndRecentBar shows plain-text kind tabs with counts on the left and
 // recent keywords (excluding the active query) on the right.
 func (p *Page) filterAndRecentBar(c *ui.Context, t *ui.Theme, m locales.Messages, width float32) {
+	allCount := p.allTotal
+	if allCount == 0 || p.activeKind == "" {
+		allCount = len(p.cards)
+	}
 	groups := groupByKind(p.cards)
 	ui.Row(c).FillWidth().Wrap().AlignItems(ui.Center).Gap(18).Children(func() {
 		ui.Row(c).Wrap().AlignItems(ui.Center).Gap(18).Children(func() {
-			p.kindTab(c, t, m.CategoryAll(), len(p.cards), "", p.activeKind == "")
-			for _, g := range groups {
-				p.kindTab(c, t, kindLabel(m, g.kind), len(g.cards), g.kind, p.activeKind == g.kind)
+			p.kindTab(c, t, m.CategoryAll(), allCount, "", p.activeKind == "")
+			if p.activeKind != "" && len(p.tabCounts) > 0 {
+				for _, k := range kindOrder {
+					count := p.tabCounts[k]
+					if k == p.activeKind {
+						count = len(p.filteredCards())
+					}
+					if count > 0 || k == p.activeKind {
+						p.kindTab(c, t, kindLabel(m, k), count, k, p.activeKind == k)
+					}
+				}
+			} else {
+				for _, g := range groups {
+					p.kindTab(c, t, kindLabel(m, g.kind), len(g.cards), g.kind, p.activeKind == g.kind)
+				}
 			}
 		})
 		ui.Box(c).Grow(1)
@@ -353,18 +374,63 @@ func (p *Page) quietTextAction(c *ui.Context, t *ui.Theme, label, key string, ru
 	}
 }
 
-// grid lays posters out in a 6-column grid on desktop (2 rows max).
+// grid lays all loaded posters out in a 6-column grid on desktop.
 func (p *Page) grid(c *ui.Context, t *ui.Theme, m locales.Messages, width float32, cards []source.Card) {
 	left, right := margins(width)
 	content := width - left - right
-	w, gap, columns := gridFor(content)
-	shown := cards
-	if len(shown) > columns*2 {
-		shown = shown[:columns*2]
-	}
+	w, gap, _ := gridFor(content)
 	ui.Row(c).FillWidth().Wrap().Gap(gap).AlignItems(ui.Start).Children(func() {
-		for i, card := range shown {
+		for i, card := range cards {
 			p.posterCard(c, t, m, card, w, i)
+		}
+	})
+}
+
+// moreFooter renders pagination controls below search results: a live spinner
+// while fetching the next page, an inline retry on failure, or an explicit
+// load-more button when the upstream reports more pages.
+func (p *Page) moreFooter(c *ui.Context, t *ui.Theme, m locales.Messages) {
+	if p.loading || p.err != nil || len(p.cards) == 0 {
+		return
+	}
+	if p.loadingMore {
+		ui.Row(c).FillWidth().Padding(16, 0).Justify(ui.Center).AlignItems(ui.Center).Gap(8).Children(func() {
+			ui.Spinner(c).Size(14, 14).TextColor(t.TextMuted)
+			ui.Text(c, m.LoadingMore()).FontSize(12.5).TextColor(t.TextMuted)
+		})
+		return
+	}
+	if p.moreErr != nil {
+		ui.Row(c).FillWidth().Padding(16, 0).Justify(ui.Center).AlignItems(ui.Center).Gap(10).Children(func() {
+			ui.Text(c, p.moreErr.Error()).FontSize(12).TextColor(t.TextMuted).MaxLines(1)
+			retry := ui.ButtonBase(c).Height(30).Radius(8).PaddingX(12).Label(m.Retry()).
+				Background(t.Surface).Border(1, t.Border)
+			if retry.Hovered() {
+				retry.Background(t.SurfaceHover)
+			}
+			retry.Children(func() {
+				ui.Text(c, m.Retry()).FontSize(12).TextColor(t.Text)
+			})
+			if retry.Clicked() {
+				p.loadMore()
+			}
+		})
+		return
+	}
+	if !p.hasMore {
+		return
+	}
+	ui.Row(c).FillWidth().Padding(16, 0).Justify(ui.Center).Children(func() {
+		more := ui.ButtonBase(c).Height(34).Radius(10).PaddingX(18).Label(m.LoadMore()).
+			Background(t.Surface).Border(1, t.Border)
+		if more.Hovered() {
+			more.Background(t.SurfaceHover)
+		}
+		more.Children(func() {
+			ui.Text(c, m.LoadMore()).FontSize(12.5).TextColor(t.Text)
+		})
+		if more.Clicked() {
+			p.loadMore()
 		}
 	})
 }

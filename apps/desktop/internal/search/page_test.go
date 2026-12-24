@@ -784,9 +784,16 @@ func TestFilterTabsNarrowResults(t *testing.T) {
 	if err := tt.Click("Series"); err != nil {
 		t.Fatalf("click Series filter tab: %v", err)
 	}
+	wait(t, finished)
 	tt.Frame()
+	if query := src.lastQuery(); query.Keyword != "dune" || query.Kind != source.Series || query.Page != 1 {
+		t.Fatalf("expected kind query for Series, got %+v", query)
+	}
 	if !tt.HasText("Dune Series") || tt.HasText("Dune Movie") {
 		t.Fatalf("expected only series result under Series tab, got %v", tt.Texts())
+	}
+	if !tt.HasText("Movies") {
+		t.Fatalf("expected Movies tab to remain visible while filtering Series, got %v", tt.Texts())
 	}
 }
 
@@ -850,5 +857,184 @@ func TestInputClearButtonKeepsLastResults(t *testing.T) {
 	}
 	if !tt.HasText("Last search") || !tt.HasText("Dune") {
 		t.Fatalf("expected last results to stay labelled after clear, got %v", tt.Texts())
+	}
+}
+
+type pagedSearchSource struct {
+	mu      sync.Mutex
+	queries []source.ListQuery
+	pages   map[string]source.Page
+	errs    map[string]error
+}
+
+func (p *pagedSearchSource) ID() string   { return "paged" }
+func (p *pagedSearchSource) Name() string { return "Paged" }
+func (p *pagedSearchSource) Home(context.Context) (source.Home, error) {
+	return source.Home{}, &source.Error{Kind: source.ErrUnsupported, Source: "paged", Op: "home"}
+}
+func (p *pagedSearchSource) List(_ context.Context, query source.ListQuery) (source.Page, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.queries = append(p.queries, query)
+	key := fmt.Sprintf("%s|%s|%d", query.Keyword, query.Kind, query.Page)
+	if err, ok := p.errs[key]; ok {
+		return source.Page{}, err
+	}
+	if page, ok := p.pages[key]; ok {
+		return page, nil
+	}
+	return source.Page{Page: query.Page}, nil
+}
+func (p *pagedSearchSource) Detail(context.Context, source.Ref) (source.Detail, error) {
+	return source.Detail{}, &source.Error{Kind: source.ErrUnsupported, Source: "paged", Op: "detail"}
+}
+func (p *pagedSearchSource) Episodes(context.Context, source.Ref) ([]source.Episode, error) {
+	return nil, &source.Error{Kind: source.ErrUnsupported, Source: "paged", Op: "episodes"}
+}
+func (p *pagedSearchSource) Resolve(context.Context, source.Episode, string) (source.Playback, error) {
+	return source.Playback{}, &source.Error{Kind: source.ErrUnsupported, Source: "paged", Op: "resolve"}
+}
+func (p *pagedSearchSource) Updates(context.Context, source.Day) ([]source.Update, error) {
+	return nil, &source.Error{Kind: source.ErrUnsupported, Source: "paged", Op: "updates"}
+}
+
+func TestSearchPaginationLoadsMoreDedupsAndSortsNewestFirst(t *testing.T) {
+	src := &pagedSearchSource{
+		pages: map[string]source.Page{
+			"go||1": {
+				Cards: []source.Card{
+					{Ref: source.Ref{Source: "paged", ID: "old"}, Title: "Old Show", Kind: source.Variety, Year: 2020},
+					{Ref: source.Ref{Source: "paged", ID: "nodate"}, Title: "Undated Show", Kind: source.Variety, Year: 0},
+					{Ref: source.Ref{Source: "paged", ID: "dup"}, Title: "Mid Show", Kind: source.Variety, Year: 2023},
+				},
+				Page:    1,
+				HasMore: true,
+			},
+			"go||2": {
+				Cards: []source.Card{
+					{Ref: source.Ref{Source: "paged", ID: "dup"}, Title: "Mid Show", Kind: source.Variety, Year: 2023},
+					{Ref: source.Ref{Source: "paged", ID: "new"}, Title: "Now Go S4", Kind: source.Variety, Year: 2026},
+				},
+				Page:    2,
+				HasMore: false,
+			},
+		},
+	}
+	page, finished := newPage(t, Deps{Source: src})
+	tt := render(page, 1100, 1400, true)
+	tt.Frame()
+
+	page.Search("go")
+	wait(t, finished)
+	tt.Frame()
+
+	if page.cards[0].ID != "dup" || page.cards[1].ID != "old" || page.cards[2].ID != "nodate" {
+		t.Fatalf("page 1 not sorted newest first (unknown last): %+v", page.cards)
+	}
+	if !tt.HasText("Load more") {
+		t.Fatalf("expected Load more button when hasMore=true, got %v", tt.Texts())
+	}
+
+	if err := tt.Click("Load more"); err != nil {
+		t.Fatalf("click Load more: %v", err)
+	}
+	wait(t, finished)
+	tt.Frame()
+
+	if len(page.cards) != 4 {
+		t.Fatalf("expected 4 unique cards after page 2, got %d (%+v)", len(page.cards), page.cards)
+	}
+	if page.cards[0].ID != "new" || page.cards[1].ID != "dup" || page.cards[2].ID != "old" || page.cards[3].ID != "nodate" {
+		t.Fatalf("merged cards not sorted newest first: %+v", page.cards)
+	}
+	if tt.HasText("Load more") {
+		t.Fatalf("expected Load more button gone when hasMore=false, got %v", tt.Texts())
+	}
+}
+
+func TestSearchPaginationErrorKeepsResultsAndRetries(t *testing.T) {
+	src := &pagedSearchSource{
+		pages: map[string]source.Page{
+			"go||1": {
+				Cards:   []source.Card{{Ref: source.Ref{Source: "paged", ID: "p1"}, Title: "First Show", Kind: source.Variety, Year: 2024}},
+				Page:    1,
+				HasMore: true,
+			},
+			"go||2": {
+				Cards:   []source.Card{{Ref: source.Ref{Source: "paged", ID: "p2"}, Title: "Second Show", Kind: source.Variety, Year: 2026}},
+				Page:    2,
+				HasMore: false,
+			},
+		},
+		errs: map[string]error{"go||2": errors.New("network blip")},
+	}
+	page, finished := newPage(t, Deps{Source: src})
+	tt := render(page, 1100, 1400, true)
+	tt.Frame()
+
+	page.Search("go")
+	wait(t, finished)
+	tt.Frame()
+
+	if err := tt.Click("Load more"); err != nil {
+		t.Fatalf("click Load more: %v", err)
+	}
+	wait(t, finished)
+	tt.Frame()
+
+	if !tt.HasText("First Show") || !tt.HasText("network blip") || !tt.HasText("Retry") {
+		t.Fatalf("expected page 1 kept with inline retry error, got %v", tt.Texts())
+	}
+
+	delete(src.errs, "go||2")
+	if err := tt.Click("Retry"); err != nil {
+		t.Fatalf("click inline Retry: %v", err)
+	}
+	wait(t, finished)
+	tt.Frame()
+
+	if !tt.HasText("Second Show") || page.cards[0].ID != "p2" {
+		t.Fatalf("expected page 2 loaded and sorted newest first, got %+v", page.cards)
+	}
+}
+
+func TestSearchGridRendersMoreThanTwoRows(t *testing.T) {
+	cards := make([]source.Card, 0, 18)
+	for i := 0; i < 18; i++ {
+		cards = append(cards, source.Card{
+			Ref:   source.Ref{Source: "fake", ID: fmt.Sprintf("id-%d", i)},
+			Title: fmt.Sprintf("Show %02d", i+1),
+			Kind:  source.Variety,
+			Year:  2026 - (i % 5),
+		})
+	}
+	src := &fakeSource{answers: map[string][]source.Card{"go": cards}}
+	page, finished := newPage(t, Deps{Source: src})
+	tt := render(page, 1100, 2200, true)
+	tt.Frame()
+
+	page.Search("go")
+	wait(t, finished)
+	tt.Frame()
+
+	if !tt.HasText("Show 18") {
+		t.Fatalf("expected all 18 cards rendered without 2-row truncation, got %v", tt.Texts())
+	}
+}
+
+func TestSortByYearDescIsStableAndPutsUnknownLast(t *testing.T) {
+	cards := []source.Card{
+		{Ref: source.Ref{ID: "a"}, Year: 2024},
+		{Ref: source.Ref{ID: "b"}, Year: 0},
+		{Ref: source.Ref{ID: "c"}, Year: 2026},
+		{Ref: source.Ref{ID: "d"}, Year: 2024},
+		{Ref: source.Ref{ID: "e"}, Year: 2026},
+	}
+	got := sortByYearDesc(cards)
+	want := []string{"c", "e", "a", "d", "b"}
+	for i, id := range want {
+		if got[i].ID != id {
+			t.Fatalf("index %d: got %s, want %s (%+v)", i, got[i].ID, id, got)
+		}
 	}
 }
