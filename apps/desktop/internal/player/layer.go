@@ -29,7 +29,8 @@ const (
 // area is the band of the layer a setting uses, as shares of its height.
 var areas = [4]struct{ top, height float32 }{{0, 1}, {0, 0.5}, {0.25, 0.5}, {0.5, 0.5}}
 
-// seat is one comment with its place in the layer: its row, and when it enters.
+// seat is one comment with its place in the layer: its row, and when it enters,
+// which is the moment it was written at.
 type seat struct {
 	text  string
 	kind  int
@@ -86,7 +87,7 @@ func seats(items []source.Danmaku, pl plan) []seat {
 		if !set.allows(kind) {
 			continue
 		}
-		entry := at(i) - window/2
+		entry := at(i)
 		row := -1
 		switch kind {
 		case kindScroll:

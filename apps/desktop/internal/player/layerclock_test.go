@@ -1,42 +1,75 @@
 package player
 
 import (
+	"math/rand"
 	"testing"
 	"time"
 )
 
-// A player that reports its playhead once a second still has to show comments
-// moving every frame: the clock carries the sample across the frames between.
+// An engine that tells its place in steps still has comments moving on every
+// frame between two of them.
 func TestLayerClockWalksBetweenSamples(t *testing.T) {
 	var c layerClock
 	start := time.Unix(0, 0)
 	if got := c.read(0, start, 1); got != 0 {
 		t.Fatalf("first sample = %v, want the playhead it was given", got)
 	}
-	// A quarter of a second later the player is still reporting zero, as one
-	// that samples on a slow clock does.
-	if got, want := c.read(0, start.Add(250*time.Millisecond), 1), 250*time.Millisecond; got != want {
-		t.Fatalf("a quarter in = %v, want %v", got, want)
-	}
-	if got, want := c.read(0, start.Add(500*time.Millisecond), 1), 500*time.Millisecond; got != want {
-		t.Fatalf("half in = %v, want %v", got, want)
+	for ms := 10; ms <= 100; ms += 10 {
+		d := time.Duration(ms) * time.Millisecond
+		if got := c.read(0, start.Add(d), 1); got != d {
+			t.Fatalf("%v in = %v", d, got)
+		}
 	}
 	// The next sample lands where the clock already walked to, so no frame jumps.
-	if got, want := c.read(970*time.Millisecond, start.Add(970*time.Millisecond), 1), 970*time.Millisecond; got != want {
+	if got, want := c.read(110*time.Millisecond, start.Add(110*time.Millisecond), 1), 110*time.Millisecond; got != want {
 		t.Fatalf("at the sample = %v, want %v", got, want)
 	}
 }
 
-// A player that reports its playhead a little behind where the clock walked is
-// not a jump: reports arrive late, which is not the same as the playhead going
-// back.
-func TestLayerClockTakesAShortLateReportForTheSameRun(t *testing.T) {
+// Reports that lie a little beside the run draw the clock to them: it never
+// steps, never goes back, and ends up where the picture is.
+func TestLayerClockIsDrawnToThePicture(t *testing.T) {
+	for _, off := range []time.Duration{100 * time.Millisecond, -100 * time.Millisecond} {
+		var c layerClock
+		now, frame := time.Unix(0, 0), time.Second/120
+		c.read(time.Second, now, 1)
+		at, picture := time.Second, time.Second+off
+		for range 120 {
+			now, picture = now.Add(frame), picture+frame
+			got := c.read(picture, now, 1)
+			if step := got - at; step <= 0 || step > 2*frame {
+				t.Fatalf("off by %v: a frame moved the comments by %v", off, step)
+			}
+			at = got
+		}
+		if left := (at - picture).Abs(); left > 3*time.Millisecond {
+			t.Fatalf("a second later the comments are still %v off", left)
+		}
+	}
+}
+
+// Over an hour of uneven reports the comments stay with the picture.
+func TestLayerClockNeverStrays(t *testing.T) {
+	var c layerClock
+	random, now, frame := rand.New(rand.NewSource(1)), time.Unix(0, 0), time.Second/60
+	picture := time.Duration(0)
+	c.read(0, now, 1)
+	for range 60 * 60 * 60 {
+		now, picture = now.Add(frame), picture+frame+17*time.Microsecond // the sound's clock runs a thousandth fast
+		uneven := time.Duration(random.Intn(12)) * time.Millisecond
+		if off := (c.read(picture-uneven, now, 1) - picture).Abs(); off > 20*time.Millisecond {
+			t.Fatalf("at %v the comments are %v off", picture, off)
+		}
+	}
+}
+
+// A report far behind the run is where the picture is, and the comments go there.
+func TestLayerClockFollowsAReportFarBehind(t *testing.T) {
 	var c layerClock
 	start := time.Unix(0, 0)
 	c.read(0, start, 1)
-	got := c.read(800*time.Millisecond, start.Add(time.Second), 1)
-	if want := time.Second; got != want {
-		t.Fatalf("a late sample = %v, want the run's own %v", got, want)
+	if got, want := c.read(800*time.Millisecond, start.Add(time.Second), 1), 800*time.Millisecond; got != want {
+		t.Fatalf("a second in = %v, want the picture's %v", got, want)
 	}
 }
 
@@ -99,29 +132,38 @@ func TestLayerPositionFreezesWhenPausedOrBuffering(t *testing.T) {
 	at, pos := time.Unix(100, 0), 5*time.Second
 	p := New(Deps{})
 	p.playhead = func() time.Duration { return pos }
-	step := func(d, want time.Duration, why string) {
+	step := func(d, moves, want time.Duration, why string) {
 		t.Helper()
-		at = at.Add(d)
+		at, pos = at.Add(d), pos+moves
 		if got := p.layerPosition(at); got != want {
 			t.Fatalf("%s: %v, want %v", why, got, want)
 		}
 	}
-	step(0, 5*time.Second, "at first")
-	step(300*time.Millisecond, 5300*time.Millisecond, "walking")
+	ms := time.Millisecond
+	step(0, 0, 5000*ms, "at first")
+	step(300*ms, 300*ms, 5300*ms, "walking")
 	p.playing.Set(false)
-	step(10*time.Second, 5300*time.Millisecond, "paused")
+	step(10*time.Second, 0, 5300*ms, "paused")
 	p.playing.Set(true)
-	step(200*time.Millisecond, 5500*time.Millisecond, "going on")
+	step(200*ms, 200*ms, 5500*ms, "going on")
+	step(5*time.Second, 0, 5500*ms, "the picture stopped by itself")
 	p.waiting.Set(waitBuffering)
-	step(5*time.Second, 5500*time.Millisecond, "buffering")
+	step(5*time.Second, 0, 5500*ms, "buffering")
+	step(100*ms, 100*ms, 5600*ms, "going on before the wait is called off")
 	p.waiting.Set(waitNone)
-	step(100*time.Millisecond, 5600*time.Millisecond, "after the wait")
+	step(100*ms, 100*ms, 5700*ms, "after the wait")
 	// A jump made while the picture stands is followed at once.
 	p.playing.Set(false)
-	pos = time.Minute
-	step(time.Second, time.Minute, "sought while paused")
-	// Without a picture nothing moves.
+	step(time.Second, time.Minute, 5700*ms+time.Minute, "sought while paused")
+	// One on its way is followed before the picture is there, and held until
+	// it is.
 	p.playing.Set(true)
+	p.take(2 * time.Minute)
+	step(100*ms, 0, 2*time.Minute, "sent on")
+	step(3*time.Second, 0, 2*time.Minute, "not there yet")
+	pos = 2 * time.Minute
+	step(40*ms, 40*ms, 2*time.Minute+40*ms, "there")
+	// Without a picture nothing moves.
 	p.playhead = nil
 	if p.advancing() {
 		t.Fatal("the comments move over no picture")

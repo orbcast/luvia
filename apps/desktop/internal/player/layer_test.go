@@ -62,8 +62,8 @@ func TestSeatsFollowTheirMoments(t *testing.T) {
 	if len(got) != 2 || got[0].text != "early" || got[1].text != "late" {
 		t.Fatalf("seated %+v", got)
 	}
-	// A comment is in the middle of its crossing at its moment.
-	if want := 5*time.Second - set.crossing()/2; got[0].entry != want {
+	// A comment comes in at its moment, where the track says the same.
+	if want := 5 * time.Second; got[0].entry != want {
 		t.Fatalf("enters at %v, want %v", got[0].entry, want)
 	}
 	if seats(items, plan{settings: set, width: 1280}) != nil || seats(nil, plan{settings: set, rows: 3}) != nil {

@@ -27,7 +27,7 @@ Luvia 的 Go / MyGo 桌面应用。包含发现、资源库、追剧、搜索、
 | `episodes`、`titles` | 选集名称解析；卡片信息的措辞 |
 | `source`、`danmaku`、`videocache` | 源规则、站外弹幕、视频缓存代理 |
 
-页面只依赖注入的数据源、本地库与图片加载器，不互相导入。图片在后台下载并解码，以 `sha256(url)` 命名做内存与磁盘缓存（单张上限 12 MB、并发 4、磁盘 128 MiB、解码位图 128 MiB）。播放地址经 `videocache` 的回环代理改写后交给系统视频组件，解析成功后在后台预热下一集。
+页面只依赖注入的数据源、本地库与图片加载器，不互相导入。图片在后台下载并解码，以 `sha256(url)` 命名做内存与磁盘缓存（单张上限 12 MB、并发 4、磁盘 128 MiB、解码位图 128 MiB）。播放地址经 `videocache` 的回环代理改写后交给系统视频组件，边下边播、前向预取，画面走稳后预热下一集；传输与跳转的做法见 [ADR 0026](../../docs/adr/0026-playback-transfer-and-seeking.md)。
 
 中英文文案位于 `locales/en.json`、`locales/zh-Hans.json`，执行 `go tool mygo generate` 更新 `locales/catalog_gen.go`。自定义菜单在语言变化后重建，标准 role 标签由框架翻译。
 

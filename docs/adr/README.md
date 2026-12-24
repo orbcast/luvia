@@ -37,5 +37,6 @@
 - [0023 直链之外的上游交给解析接口](0023-parse-interface-for-playback.md)
 - [0024 桌面界面按沉浸式设计整体重写](0024-immersive-interface.md)
 - [0025 播放页使用独立窗口](0025-player-in-its-own-window.md)
+- [0026 边下边播、提前取流与跳转](0026-playback-transfer-and-seeking.md)
 
 新增决策时在本列表补一行，写完跑 `make rules` 确认索引、文件名和链接都在。
