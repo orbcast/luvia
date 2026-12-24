@@ -132,3 +132,16 @@ func TestListSwapsTheIntentForAKeyword(t *testing.T) {
 		t.Fatalf("the browse call must drop the intent, got %v", missing)
 	}
 }
+
+// TestAScheduleIsKnownWithoutAsking covers the start of the app, which must not
+// wait for an upstream to open its window.
+func TestAScheduleIsKnownWithoutAsking(t *testing.T) {
+	client := &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+		t.Error("the upstream was asked")
+		return reply(http.StatusOK, weekBody), nil
+	})}
+	s, ok := buildSource(t, calendarRule, client).(source.Scheduler)
+	if !ok || !s.HasUpdates() {
+		t.Fatal("a rule with an updates block has no schedule")
+	}
+}

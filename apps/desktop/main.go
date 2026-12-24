@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"log"
 	"os"
 	"path/filepath"
@@ -78,9 +77,7 @@ func open() *application {
 	} else if mygo.App.Locale() == "en" {
 		mygo.App.SetLocale(appshell.DefaultLocale)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), sourceTimeout)
-	defer cancel()
-	a.profile = openProfile(ctx, userData, cache, preferences.LoadSource(a.path("source.json")))
+	a.profile = openProfile(userData, cache, preferences.LoadSource(a.path("source.json")))
 	a.shell = appshell.New(a.profile.images)
 	a.window = appwindow.New(a.newWindow)
 	a.player = newPlayerWindow(a.openPlayerWindow)

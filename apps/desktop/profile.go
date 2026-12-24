@@ -1,10 +1,8 @@
 package main
 
 import (
-	"context"
 	"log"
 	"path/filepath"
-	"time"
 
 	"github.com/egoist/mygo"
 
@@ -19,9 +17,6 @@ import (
 	"luvia/apps/desktop/internal/videocache"
 	"luvia/apps/desktop/internal/watchlog"
 )
-
-// sourceTimeout bounds asking a source whether it has a schedule.
-const sourceTimeout = 10 * time.Second
 
 // videoOptions are the video cache's. Test builds change them.
 var videoOptions videocache.Options
@@ -47,7 +42,7 @@ type profile struct {
 
 // openProfile opens the configured rule directory, the local library and the
 // artwork cache. A missing source is not fatal: the Discover page explains it.
-func openProfile(ctx context.Context, userData, cache, wanted string) profile {
+func openProfile(userData, cache, wanted string) profile {
 	libraryPath := filepath.Join(userData, "library.json")
 	store, err := library.Open(libraryPath)
 	if err != nil {
@@ -83,7 +78,7 @@ func openProfile(ctx context.Context, userData, cache, wanted string) profile {
 	opened.rules, opened.secretNames = set, set.SecretNames()
 	preferences.ApplyAllowedAccessKeys(userData, resourceDir(), opened.secretNames)
 	opened.source = preferredSource(set, wanted)
-	opened.updates = hasUpdates(ctx, opened.source)
+	opened.updates = hasUpdates(opened.source)
 	return opened
 }
 
@@ -105,20 +100,11 @@ func preferredSource(set *loader.Set, wanted string) source.Source {
 	return nil
 }
 
-// hasUpdates reports whether src answers Updates, which the engine decides by
-// whether its rule declares an updates block. Probing the first weekday costs
-// one request and tells a source without a schedule apart from one whose
-// schedule failed.
-func hasUpdates(ctx context.Context, src source.Source) bool {
-	if src == nil {
-		return false
-	}
-	_, err := src.Updates(ctx, source.Day{Weekday: 1})
-	if err == nil {
-		return true
-	}
-	kind, ok := source.KindOf(err)
-	return ok && kind != source.ErrUnsupported
+// hasUpdates reports whether src has a schedule to ask for a day. It asks no
+// upstream: the window would wait for the answer.
+func hasUpdates(src source.Source) bool {
+	s, ok := src.(source.Scheduler)
+	return ok && s.HasUpdates()
 }
 
 func resourceDir() string {
@@ -153,15 +139,11 @@ func sourceIDs(set *loader.Set) []string {
 
 // chooseSource re-points the profile at the wanted source and asks whether it
 // carries a schedule, which the Discover page needs to know before it draws.
-// The source already in force is returned untouched, so the first build costs
-// no second request.
 func chooseSource(p profile, wanted string) profile {
 	if p.rules == nil || (p.source != nil && p.source.ID() == wanted) {
 		return p
 	}
 	chosen := preferredSource(p.rules, wanted)
-	ctx, cancel := context.WithTimeout(context.Background(), sourceTimeout)
-	defer cancel()
-	p.source, p.updates = chosen, hasUpdates(ctx, chosen)
+	p.source, p.updates = chosen, hasUpdates(chosen)
 	return p
 }

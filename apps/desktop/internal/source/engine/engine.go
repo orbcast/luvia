@@ -229,6 +229,9 @@ func (s *sourceImpl) dayItems(selector rule.Selector, vars map[string]any, weekd
 	return s.resolveItems(selector, vars)
 }
 
+// HasUpdates implements source.Scheduler: the rule declares it.
+func (s *sourceImpl) HasUpdates() bool { return s.rule.Updates != nil }
+
 func (s *sourceImpl) Updates(ctx context.Context, day source.Day) ([]source.Update, error) {
 	block := s.rule.Updates
 	if block == nil {
