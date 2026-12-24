@@ -26,6 +26,11 @@ type stream struct {
 	openedAt, bufferedAt, stallAt time.Time
 	stallPos                      time.Duration
 	drew                          bool
+	// drewAt is when the first picture came, and warmedAt when the next
+	// episode was last asked for.
+	drewAt, warmedAt time.Time
+	// asked is the line the address was asked on, for the next episode.
+	asked string
 }
 
 // drop gives up what is being resolved or opened, and the picture.
@@ -43,6 +48,7 @@ func (p *Page) release() {
 		v.Close()
 	}
 	p.bufferedAt, p.stallAt, p.stallPos, p.drew = time.Time{}, time.Time{}, 0, false
+	p.aim.Set(noAim)
 }
 
 // fail says why the episode does not play.
@@ -51,6 +57,9 @@ func (p *Page) fail(why notice, err error) {
 	p.waiting.Set(waitNone)
 	p.failure.Set(err)
 	p.notice.Set(why)
+	if episode, ok := p.current(); ok {
+		p.answers.forget(episode)
+	}
 }
 
 // resolve finds an address for the current episode and opens it.
@@ -65,7 +74,7 @@ func (p *Page) resolve() {
 		p.fail(noticeUnavailable, nil)
 		return
 	}
-	gen, src, line, passed, known := p.gen, p.deps.Source, p.line.Peek(), p.passed, p.playback
+	gen, find, line, passed, known := p.gen, p.finder(p.deps.Source), p.line.Peek(), p.passed, p.playback
 	p.resolving = true
 	p.openedAt = p.now()
 	p.waiting.Set(waitOpening)
@@ -73,7 +82,7 @@ func (p *Page) resolve() {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), requestTimeout)
 		defer cancel()
-		playback, used, err := address(ctx, src, episode, line, passed, known)
+		playback, used, err := find.address(ctx, episode, line, passed, known)
 		p.deps.Run(func() {
 			if gen != p.gen {
 				return
@@ -95,38 +104,10 @@ func (p *Page) resolve() {
 			p.line.Set(playback.Line.ID)
 			p.keep()
 			p.loadComments(episode, gen)
-			p.warmNext(used, gen)
+			p.asked = used
 			p.openStream(episode)
 		})
 	}()
-}
-
-// address resolves an episode on a line, or on the first that answers with media
-// once some have been passed over. It returns the line it asked for.
-func address(ctx context.Context, src source.Source, episode source.Episode, line string, passed []string, known source.Playback) (source.Playback, string, error) {
-	playback := known
-	if line != "" || len(passed) == 0 {
-		var err error
-		playback, err = src.Resolve(ctx, episode, line)
-		if source.IsKind(err, source.ErrNotFound) && line != "" {
-			// A line's id belongs to one episode's list: the next episode
-			// starts on its own default line.
-			line = ""
-			playback, err = src.Resolve(ctx, episode, "")
-		}
-		if err != nil {
-			return playback, line, err
-		}
-	}
-	if len(passed) == 0 && mediaOffers(ctx, probeTarget{url: playback.URL, headers: playback.Headers}) {
-		return playback, line, nil
-	}
-	// Some lines answer with a poster or nothing while claiming a video.
-	if passesOver(passed, playback.Line.ID) {
-		playback = source.Playback{Lines: playback.Lines}
-	}
-	playback, err := firstPlayable(ctx, src, episode, playback, passed)
-	return playback, line, err
 }
 
 // openStream hands the address to the engine, which returns at once and loads in
@@ -135,6 +116,7 @@ func address(ctx context.Context, src source.Source, episode source.Episode, lin
 func (p *Page) openStream(episode source.Episode) {
 	url := p.playback.URL
 	if url != "" && p.deps.Cache != nil {
+		p.deps.Cache.Prepare(url, p.playback.Headers, p.resume)
 		url = p.deps.Cache.ProxyURLWithHeaders(url, p.playback.Headers)
 	}
 	began := time.Now()
@@ -151,6 +133,11 @@ func (p *Page) openStream(episode source.Episode) {
 	}
 	p.bufferedAt = p.now()
 	v.SetVolume(p.volume.Peek()).SetMuted(p.muted.Peek()).SetRate(p.rate.Peek())
+	if p.resume > 0 {
+		// Asked before anything loads, it is the only place that does.
+		v.Seek(p.resume)
+		p.take(p.resume)
+	}
 	if p.playing.Peek() {
 		v.Play()
 	} else {
@@ -228,13 +215,16 @@ func (p *Page) look() {
 		return
 	}
 	if !p.drew {
-		p.drew = true
+		p.drew, p.drewAt = true, p.now()
 		log.Printf("player_first_frame open_to_frame=%s total=%s", p.now().Sub(p.bufferedAt).Round(time.Millisecond), p.now().Sub(p.openedAt).Round(time.Millisecond))
 		if p.resume > 0 {
-			v.Seek(p.resume)
+			if at := p.shown(); at < p.resume-time.Second {
+				v.Seek(p.resume) // an engine that begins at the start all the same
+			}
 			p.resume = 0
 		}
 	}
+	p.land(v)
 	switch still := p.stoodStill(v); {
 	case still >= stallTimeout:
 		p.lastFailure = nil
@@ -246,6 +236,7 @@ func (p *Page) look() {
 		p.waiting.Set(waitNone)
 	}
 	p.noteWatched()
+	p.warmNext()
 	if p.playing.Peek() && p.now().Sub(p.kept) >= keepEvery {
 		p.keep()
 	}
@@ -266,27 +257,58 @@ func (p *Page) stoodStill(v *ui.VideoPlayer) time.Duration {
 	return p.now().Sub(p.stallAt)
 }
 
+const (
+	// warmAfter is how long the picture runs before the next episode shares the
+	// network with it, and nearEnd how close to its end the next is surely
+	// wanted.
+	warmAfter = 5 * time.Second
+	nearEnd   = 90 * time.Second
+)
+
 // warmNext stores the start of the episode likely to come next, on the line just
-// used.
-func (p *Page) warmNext(line string, gen uint64) {
+// used: once the picture runs, and again near its end, when the address given
+// then has run out.
+func (p *Page) warmNext() {
 	i := p.index.Peek() + 1
-	if p.deps.Cache == nil || i >= len(p.episodes) {
+	if p.deps.Cache == nil || i >= len(p.episodes) || p.now().Sub(p.drewAt) < warmAfter {
 		return
 	}
-	src, cache, next := p.deps.Source, p.deps.Cache, p.episodes[i]
+	total := ui.Untrack(p.duration)
+	ending := total > 0 && total-ui.Untrack(p.position) < nearEnd
+	if !p.warmedAt.IsZero() && (!ending || p.now().Sub(p.warmedAt) < answerLife) {
+		return
+	}
+	p.warmedAt = p.now()
+	find, cache, next, line, gen := p.finder(p.deps.Source), p.deps.Cache, p.episodes[i], p.asked, p.gen
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), requestTimeout)
 		defer cancel()
-		playback, err := src.Resolve(ctx, next, line)
+		playback, err := find.resolve(ctx, next, line)
 		if err != nil {
 			return
 		}
 		p.deps.Run(func() {
-			if gen == p.gen {
+			switch {
+			case gen != p.gen:
+			case ending:
+				cache.Prepare(playback.URL, playback.Headers, 0)
+			default:
 				cache.PrefetchWithHeaders(playback.URL, playback.Headers)
 			}
 		})
 	}()
+}
+
+// Ahead asks where an episode plays that the viewer has before them, and has
+// the beginning of it fetched, so that opening it finds both done. It is safe
+// from any goroutine.
+func (p *Page) Ahead(ctx context.Context, src source.Source, episode source.Episode, line string) (source.Playback, error) {
+	find := p.finder(src)
+	playback, err := find.resolve(ctx, episode, line)
+	if err == nil && p.deps.Cache != nil {
+		go find.offers(context.WithoutCancel(ctx), probeTarget{url: playback.URL, headers: playback.Headers})
+	}
+	return playback, err
 }
 
 // since is how long the viewer has waited.

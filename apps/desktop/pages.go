@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"time"
 
 	"luvia/apps/desktop/internal/appshell"
@@ -60,6 +61,9 @@ func newPageSet(a *application) *pageSet {
 	set.detail = detail.New(detail.Deps{
 		Source: p.source, Sources: sources, Shelf: p.shelf, Watch: p.watch, Images: p.images, Room: room,
 		Play: set.play, Back: func() { a.shell.Show(appshell.ScreenPages) },
+		Resolve: func(ctx context.Context, src source.Source, e source.Episode, line string) (source.Playback, error) {
+			return set.player.Ahead(ctx, src, e, line)
+		},
 	})
 	set.player = player.New(player.Deps{
 		Source: p.source, Shelf: p.shelf, Watch: p.watch, Prefs: p.prefs, Cache: p.video,

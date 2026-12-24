@@ -262,7 +262,8 @@ func TestPlayerWaitsOnAPictureThatStopped(t *testing.T) {
 }
 
 func TestPlayerPassesOverALineThatStopped(t *testing.T) {
-	st := play(t, newFilm(t, season(1)), nil)
+	var reels []*reel
+	st := play(t, newFilm(t, season(1)), func(d *Deps) { d.OpenVideo = shoot(d.OpenVideo, &reels) })
 	st.pass(time.Second, true)
 	st.pass(stallTimeout+time.Second, false)
 	st.settle()
@@ -270,8 +271,8 @@ func TestPlayerPassesOverALineThatStopped(t *testing.T) {
 		t.Fatalf("opened %v, want the next line", st.opened)
 	}
 	// It starts where the picture stopped.
-	if st.page.resume < 900*time.Millisecond {
-		t.Fatalf("the next line starts at %v", st.page.resume)
+	if sent := reels[1].sent(); len(sent) != 1 || sent[0] < 900*time.Millisecond {
+		t.Fatalf("the next line was sent to %v", sent)
 	}
 }
 
@@ -356,6 +357,10 @@ func TestPlayerWarmsTheNextEpisode(t *testing.T) {
 		defer mu.Unlock()
 		return hits[path]
 	}
+	if n := count("/ep-2/index.m3u8"); n != 0 {
+		t.Fatal("the next episode was warmed before this one ran")
+	}
+	st.pass(warmAfter+time.Second, true)
 	for end := time.Now().Add(5 * time.Second); count("/ep-2/seg0.ts") == 0; st.settle() {
 		if time.Now().After(end) {
 			t.Fatalf("the next episode was never warmed: %v", hits)

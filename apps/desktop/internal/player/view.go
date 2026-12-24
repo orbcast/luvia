@@ -95,6 +95,12 @@ func (p *Page) View() {
 	c := ui.Current()
 	v := &view{p, page.Messages(), c.Size(), c.TitleBar()}
 	v.keys()
+	// The first picture is answered at once, not at the next look.
+	ui.Watch(func() bool { e := p.player.Get(); return e != nil && e.Ready() }, func(on, _ bool) {
+		if on {
+			p.look()
+		}
+	})
 	p.bars.attach(p, c, func(on bool) string {
 		if on {
 			return v.m().DanmakuTurnedOn()
@@ -164,16 +170,29 @@ func (v *view) keys() {
 	key(ui.KeySpace, v.TogglePlay)
 	key(ui.KeyLeft, func() { v.SeekBy(-seekStep) })
 	key(ui.KeyRight, func() { v.SeekBy(seekStep) })
-	key(ui.KeyUp, func() { v.SetVolume(v.volume.Peek() + soundStep) })
-	key(ui.KeyDown, func() { v.SetVolume(v.volume.Peek() - soundStep) })
+	for _, k := range []ui.Key{ui.KeyUp, ui.KeyDown, ui.KeyPageUp, ui.KeyPageDown} {
+		key(k, func() { v.press(k) })
+	}
 	key(ui.KeyM, v.ToggleMute)
 	key(ui.KeyF, v.ToggleFullScreen)
 	key(ui.KeyD, v.ToggleDanmaku)
 	key(ui.KeyBracketLeft, func() { v.StepRate(-1) })
 	key(ui.KeyBracketRight, func() { v.StepRate(1) })
-	key(ui.KeyPageUp, v.Previous)
-	key(ui.KeyPageDown, v.Next)
 	key(ui.KeyEscape, v.escape)
+}
+
+// press does what a key does wherever the focus is.
+func (v *view) press(k ui.Key) {
+	switch k {
+	case ui.KeyUp:
+		v.SetVolume(v.volume.Peek() + soundStep)
+	case ui.KeyDown:
+		v.SetVolume(v.volume.Peek() - soundStep)
+	case ui.KeyPageUp:
+		v.Previous()
+	case ui.KeyPageDown:
+		v.Next()
+	}
 }
 
 // picture is the video, whole: a portrait drama keeps its edges, and what it
@@ -532,12 +551,13 @@ func (v *view) track() {
 	over := ui.NewSignal(false)
 	at := ui.NewSignal(ui.Untrack(v.share))
 	ui.Watch(v.share, func(f, _ float64) { at.Set(f) })
-	held := false
+	held, sent := false, -1.0
 	sl := ui.SliderBase(at, 0, 1).FocusRing(false).Label(func() string { return v.m().ProgressLabel() }).
 		OnHover(over.Set).Style(s.Grow(1), s.MinWidth(0), s.Height(40), s.Cursor(s.CursorPointer))
 	sl.OnPress(func(down bool) {
 		held = down
 		if down {
+			sent = -1
 			v.scrub.Set(at.Peek())
 			v.scrubbing.Set(true)
 			return
@@ -545,8 +565,20 @@ func (v *view) track() {
 		v.SeekFraction(at.Peek())
 		v.scrubbing.Set(false)
 	})
-	// The picture follows the hand, a few times a second at most.
+	// The picture follows the hand, one place after the other.
 	c, pending := ui.Current(), false
+	var follow func()
+	follow = func() {
+		pending = held && at.Peek() != sent
+		if !pending {
+			return
+		}
+		if v.free() {
+			sent = at.Peek()
+			v.SeekFraction(sent)
+		}
+		c.After(scrubEvery, follow)
+	}
 	ui.Watch(at.Get, func(f, _ float64) {
 		if !held {
 			return
@@ -554,12 +586,7 @@ func (v *view) track() {
 		v.scrub.Set(f)
 		if !pending {
 			pending = true
-			c.After(scrubEvery, func() {
-				pending = false
-				if held {
-					v.SeekFraction(at.Peek())
-				}
-			})
+			c.After(scrubEvery, follow)
 		}
 	})
 	sl.OnKey(func(k ui.KeyEvent) bool {
@@ -568,6 +595,12 @@ func (v *view) track() {
 			v.SeekBy(-seekStep)
 		case ui.KeyRight:
 			v.SeekBy(seekStep)
+		case ui.KeyHome:
+			v.SeekFraction(0)
+		case ui.KeyUp, ui.KeyDown, ui.KeyPageUp, ui.KeyPageDown:
+			// The player's own, which a slider would take for steps along it.
+			v.press(k.Key)
+		case ui.KeyEnd:
 		default:
 			return false
 		}
@@ -599,8 +632,8 @@ func (v *view) track() {
 	ui.Watch(func() [3]float32 { return [3]float32{float32(at.Get()), deep.Get(), swell.Get()} }, func(_, _ [3]float32) { sl.Repaint() })
 }
 
-// scrubEvery is how often the picture follows a hand on the track.
-const scrubEvery = 80 * time.Millisecond
+// scrubEvery is how often the picture is asked to follow a hand on the track.
+const scrubEvery = 40 * time.Millisecond
 
 func vesselFill(p *ui.Painter, r ui.Rect, deep, share float32, c s.Color) {
 	line := ui.Rect{X: r.X, Y: r.Y + (r.H-deep)/2, W: r.W, H: deep}

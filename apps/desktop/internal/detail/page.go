@@ -40,6 +40,8 @@ type Deps struct {
 	// Play opens the player on an episode, on the line chosen here if any.
 	Play func(src source.Source, d source.Detail, list []source.Episode, index int, line string)
 	Back func()
+	// Resolve asks a source where an episode plays, src itself when nil.
+	Resolve func(ctx context.Context, src source.Source, e source.Episode, line string) (source.Playback, error)
 }
 
 // tab is a part of the page's foot.
@@ -87,6 +89,11 @@ type Page struct {
 func New(deps Deps) *Page {
 	if deps.Run == nil {
 		deps.Run = mygo.RunOnMain
+	}
+	if deps.Resolve == nil {
+		deps.Resolve = func(ctx context.Context, src source.Source, e source.Episode, line string) (source.Playback, error) {
+			return src.Resolve(ctx, e, line)
+		}
 	}
 	return &Page{
 		deps: deps, scroll: ui.NewScrollState(), cancel: func() {},
@@ -219,7 +226,7 @@ func (p *Page) probe(within context.Context) {
 	go func() {
 		ctx, cancel := context.WithTimeout(within, requestTimeout)
 		defer cancel()
-		found, err := src.Resolve(ctx, episode, "")
+		found, err := p.deps.Resolve(ctx, src, episode, "")
 		p.deps.Run(func() {
 			if within.Err() != nil {
 				return

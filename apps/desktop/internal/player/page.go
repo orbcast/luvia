@@ -148,9 +148,14 @@ type Page struct {
 	restore float64
 	rate    *ui.Signal[float64]
 	cinema  *ui.Signal[bool]
-	// resume is where the first picture jumps to.
+	// resume is where the stream begins.
 	resume time.Duration
-	kept   time.Time
+	// aim is where the picture was last sent and has not arrived, asked at
+	// aimedAt: noAim for none.
+	aim     *ui.Signal[time.Duration]
+	aimedAt time.Time
+	answers *answers
+	kept    time.Time
 
 	danmaku  *ui.Signal[bool]
 	settings *ui.Signal[Settings]
@@ -200,6 +205,7 @@ func New(deps Deps) *Page {
 		restore = defaultVolume
 	}
 	return &Page{
+		aim: ui.NewSignal(noAim), answers: newAnswers(time.Now),
 		deps: deps, prefs: pr, now: time.Now, restore: restore, bars: newBars(),
 		title: ui.NewSignalFunc(source.Detail{}, nil), items: ui.NewSignalFunc[[]episodes.Item](nil, nil),
 		index: ui.NewSignal(-1), line: ui.NewSignal(""), lines: ui.NewSignalFunc[[]source.Line](nil, nil),
@@ -440,7 +446,7 @@ func (p *Page) SeekFraction(f float64) {
 
 // SeekBy moves by delta, staying inside the video.
 func (p *Page) SeekBy(delta time.Duration) {
-	at := max(p.position()+delta, 0)
+	at := max(ui.Untrack(p.position)+delta, 0)
 	if d := p.duration(); d > 0 {
 		at = min(at, d)
 	}
@@ -449,7 +455,13 @@ func (p *Page) SeekBy(delta time.Duration) {
 
 func (p *Page) seek(at time.Duration) {
 	if v := p.player.Peek(); v != nil {
-		v.Seek(at)
+		if off := at - p.aim.Peek(); p.aim.Peek() != noAim && off.Abs() < aimSlack {
+			return // on its way there
+		}
+		if !seekNear(v, at) {
+			v.Seek(at)
+		}
+		p.take(at)
 		p.stallAt = time.Time{}
 	}
 }
@@ -511,6 +523,15 @@ func (p *Page) escape() {
 // position is where the picture stands. It follows by quarter seconds in a
 // binding, as duration and share do.
 func (p *Page) position() time.Duration {
+	at := p.shown()
+	if aim := p.aim.Get(); aim != noAim && !arrived(at, aim) {
+		return aim
+	}
+	return at
+}
+
+// shown is where the engine says the picture stands.
+func (p *Page) shown() time.Duration {
 	if p.playhead != nil {
 		return p.playhead()
 	}
