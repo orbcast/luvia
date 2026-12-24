@@ -355,3 +355,35 @@ func TestTitleWithoutEpisodes(t *testing.T) {
 		t.Fatalf("a title without episodes played %+v", p.plays)
 	}
 }
+
+func TestTitleOpensALongSeasonWhereTheViewerIs(t *testing.T) {
+	src, ref := sampleTitle()
+	src.episodes = series(1180)
+	for i := range src.episodes {
+		src.episodes[i].Media = ref
+	}
+	st := newStand(t)
+	st.shelf.Record(library.Progress{Media: ref, Title: "x", Episode: src.episodes[1042], Position: time.Minute, Duration: time.Hour})
+	p := openTitle(st, src, ref, 1280, tall, nil)
+	want(t, p.tt, "1001-1050", english.EpisodeNumber("1043"))
+	// Two dozen segments are a menu, not rows of words.
+	wantNot(t, p.tt, "1-50", english.EpisodeNumber("7"))
+	click(t, p.tt, english.EpisodesTitle())
+	p.tt.Advance(time.Second)
+	click(t, p.tt, "1-50")
+	p.tt.Advance(time.Second)
+	want(t, p.tt, english.EpisodeNumber("7"))
+}
+
+func TestTitleListsWhatHasNoNumber(t *testing.T) {
+	p := openKind(t, source.Movie, variety("国语", "粤语"), 1280)
+	want(t, p.tt, "国语", "粤语")
+	wantNot(t, p.tt, english.PanelSpecials())
+	p = openKind(t, source.Variety, variety("20261228", "20261227"), 1280)
+	want(t, p.tt, "2026-12-28", "2026-12-27")
+}
+
+func TestTitleTellsThePartsApart(t *testing.T) {
+	p := openKind(t, source.Variety, variety("第8期 上 泼水猎词", "第8期 下 泼水猎词"), 1280)
+	want(t, p.tt, english.PanelPartTop(), english.PanelPartBottom())
+}

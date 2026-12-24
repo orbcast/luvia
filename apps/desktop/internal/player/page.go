@@ -277,10 +277,10 @@ func (p *Page) reset(d source.Detail, list []source.Episode, index int, line str
 // segmentOf is the block of a long run episode i is in.
 func (p *Page) segmentOf(i int) int {
 	item, ok := p.itemAt(i)
-	if !ok || item.EP <= 0 {
+	if !ok {
 		return 0
 	}
-	return (item.EP - 1) / episodes.SegmentSize
+	return episodes.SegmentOf(item.EP)
 }
 
 func (p *Page) current() (source.Episode, bool) {

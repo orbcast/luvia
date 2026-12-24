@@ -194,6 +194,9 @@ func (p *Page) setEpisodes(list []source.Episode) {
 	p.items.Set(episodes.Parse(list))
 	p.selected.Set(p.resume())
 	p.segment.Set(0)
+	if i := p.selected.Peek(); i >= 0 {
+		p.segment.Set(episodes.SegmentOf(p.items.Peek()[i].EP))
+	}
 	p.kind.Set(anyKind)
 	p.issue.Set(anyIssue)
 	p.lines.Set(nil)

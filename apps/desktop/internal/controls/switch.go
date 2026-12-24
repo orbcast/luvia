@@ -31,6 +31,9 @@ var (
 	Large  = Size{56, 24, design.Body(26, 39, design.Medium)}
 )
 
+// wordGap is what stands between two words.
+const wordGap = 2
+
 // dropID tells the drop of one switch from every other's.
 type dropID struct{ of any }
 
@@ -49,7 +52,7 @@ type WordSwitch[T comparable] struct {
 // View makes the switch over words, which may change.
 func (w WordSwitch[T]) View(words func() []Word[T]) ui.Element {
 	id := new(int)
-	row := ui.Row().Role(ui.RoleTabList).Label(w.Label).Style(s.Gap(2), s.Align(s.Center), s.Wrap(true))
+	row := ui.Row().Role(ui.RoleTabList).Label(w.Label).Style(s.Gap(wordGap), s.Align(s.Center), s.Wrap(true))
 	return row.Children(func() {
 		ui.For(words, func(x Word[T]) T { return x.Value }, func(x Word[T]) { w.word(id, x) })
 	})

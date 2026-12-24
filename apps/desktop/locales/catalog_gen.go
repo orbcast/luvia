@@ -2784,6 +2784,18 @@ func (msgs Messages) PanelVideoCount(count string) string {
 	return Catalog.Format(msgs.locale, "panelVideoCount", map[string]any{"count": count})
 }
 
+// AllIssues says "All issues"
+// in the language the app shows.
+func AllIssues() string {
+	return Catalog.Say("allIssues", nil)
+}
+
+// AllIssues says "All issues"
+// in the language of msgs.
+func (msgs Messages) AllIssues() string {
+	return Catalog.Format(msgs.locale, "allIssues", nil)
+}
+
 // PanelIssueLabel says "Issue {number}"
 // in the language the app shows.
 //

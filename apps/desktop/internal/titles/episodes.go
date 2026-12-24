@@ -24,6 +24,20 @@ func CutName(m locales.Messages, kind episodes.Kind) string {
 	}
 }
 
+// PartName is the word for the part of an issue a video covers, empty for all
+// of it.
+func PartName(m locales.Messages, part episodes.Part) string {
+	switch part {
+	case episodes.PartTop:
+		return m.PanelPartTop()
+	case episodes.PartMiddle:
+		return m.PanelPartMiddle()
+	case episodes.PartBottom:
+		return m.PanelPartBottom()
+	}
+	return ""
+}
+
 // Clock writes a running time as mm:ss, or h:mm:ss past an hour.
 func Clock(d time.Duration) string {
 	total := int(max(d, 0) / time.Second)

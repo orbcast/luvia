@@ -67,6 +67,13 @@ func (n Numbers) cell(id *int, over *ui.Signal[int], x Number) {
 		height, blob, tick = 80, 80, 16
 		text = design.Title(34, 51, design.Semibold)
 	}
+	if x.EP >= 1000 {
+		// Four digits stay inside the drop.
+		text = design.Title(17, 25.5, design.Semibold)
+		if n.Large {
+			text = design.Title(27, 40.5, design.Semibold)
+		}
+	}
 	state := ui.NewMemo(func() State { return n.State(x) })
 	is := func(want State) func() bool { return func() bool { return state.Get() == want } }
 	hovered := ui.NewMemo(func() bool { return over.Get() == x.EP })

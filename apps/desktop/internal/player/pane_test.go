@@ -320,3 +320,53 @@ func TestPaneRisesInAPortraitWindow(t *testing.T) {
 func TestPaneWithoutEpisodes(t *testing.T) {
 	unfold(t, nil, nil).want(english.EmptyTab())
 }
+
+func TestPaneListsWhatHasNoNumber(t *testing.T) {
+	st := unfold(t, called("国语", "粤语"), nil)
+	st.want("国语", "粤语")
+	st.read(english.PanelViewGrid())
+	st.want("国语", "粤语")
+	st.click("粤语")
+	st.settle()
+	if got := st.page.index.Peek(); got != 1 {
+		t.Fatalf("playing %d", got)
+	}
+}
+
+func TestPaneListsSpecialsUnderTheNumbers(t *testing.T) {
+	list := season(12)
+	st := unfold(t, append(list, source.Episode{Media: filmRef, ID: "sp", Title: "夏日祭"}), nil)
+	if last, special := st.find("Episode 12"), st.find("夏日祭"); special.Y <= last.Y {
+		t.Fatalf("the special at %v is not under the numbers at %v", special, last)
+	}
+	st.click("夏日祭")
+	st.settle()
+	if got := st.page.index.Peek(); got != 12 {
+		t.Fatalf("playing %d", got)
+	}
+}
+
+func TestPaneOpensOnWhatPlays(t *testing.T) {
+	st := play(t, newFilm(t, season(400)), nil)
+	st.page.SelectEpisode(299)
+	st.settle()
+	c := st.page.choice.Peek()
+	for _, view := range []PanelView{PanelList, PanelGrouped} {
+		c.View = view
+		st.page.choose(c)
+		st.page.TogglePanel()
+		st.tt.Advance(time.Second)
+		seen := false
+		for _, n := range st.tt.AccessAll() {
+			seen = seen || strings.HasPrefix(n.Description, "Episode 300 ") && n.Bounds.Y > 0 && n.Bounds.Y+n.Bounds.H < 900
+		}
+		if !seen {
+			t.Fatalf("view %v opens away from the episode playing: %v", view, st.told())
+		}
+		if n := len(st.told()); n > 60 {
+			t.Fatalf("view %v makes %d rows", view, n)
+		}
+		st.page.TogglePanel()
+		st.tt.Advance(time.Second)
+	}
+}

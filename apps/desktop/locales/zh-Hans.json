@@ -246,6 +246,7 @@
   "panelFound": "{kind}中找到 {count} 个",
   "panelIssueCount": "{count} 期",
   "panelVideoCount": "{count} 个视频",
+  "allIssues": "全部期数",
   "panelIssueLabel": "第 {number} 期",
   "panelIssueVideos": "{count} 个视频",
   "panelUnnumberedVideos": "{count} 个无期号",

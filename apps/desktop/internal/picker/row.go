@@ -9,6 +9,9 @@ import (
 	"luvia/apps/desktop/internal/shape"
 )
 
+// RowHeight is that of one row.
+const RowHeight = 44
+
 // Row is one video as its name, what cut of the episode it is and how long it
 // runs.
 type Row struct {
@@ -26,7 +29,7 @@ type Row struct {
 func (w Row) View() ui.Element {
 	is := func(want State) func() bool { return func() bool { return w.State() == want } }
 	b := ui.ButtonBase().Label(w.Name).Tooltip(w.Tip).OnClick(w.Pick).Disabled(is(Missing)).Style(
-		s.Height(44), s.PaddingX(12), s.Gap(12), s.Align(s.Center), s.NoShrink(true), s.Dynamic(func() s.Attr {
+		s.Height(RowHeight), s.PaddingX(12), s.Gap(12), s.Align(s.Center), s.NoShrink(true), s.Dynamic(func() s.Attr {
 			switch w.State() {
 			case Here:
 				return s.Of(design.Body(15, 22.5, design.Semibold), s.TextColor(design.Accent))

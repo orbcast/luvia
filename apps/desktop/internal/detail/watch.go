@@ -1,9 +1,9 @@
 package detail
 
 import (
+	"slices"
 	"strconv"
 	"strings"
-	"time"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -20,9 +20,11 @@ import (
 const (
 	// numberColumns are the numbers across at the design's width, none
 	// narrower than numberLeast.
-	numberColumns, numberLeast = 9, 84
-	rowHeight, dateHeight      = 44, 24
-	issueGap                   = 32
+	// From a hundred on they are wider, by wideLeast.
+	numberColumns, numberLeast, wideLeast = 9, 84, 108
+	numberReach                           = 32 // past the page's gutters
+	rowHeight, dateHeight                 = 44, 24
+	issueGap, issueWidth                  = 32, 128
 )
 
 // watch is where playback starts: which source and line it comes from, and the
@@ -97,7 +99,8 @@ func (v *view) playLines() {
 		quiet(func() string { return v.m().DetailLineLabel() })
 	})
 	ui.Show(v.probing.Get, func() { quiet(func() string { return v.m().DetailLinesLoading() }).Style(s.PaddingX(12)) }, func() {
-		controls.WordSwitch[string]{Value: v.line.Get, Choose: v.line.Set, Size: controls.Middle}.View(func() []controls.Word[string] {
+		controls.WordChoice[string]{WordSwitch: controls.WordSwitch[string]{Label: v.m().DetailLineLabel(), Value: v.line.Get, Choose: v.line.Set, Size: controls.Middle},
+			Room: v.lineRoom}.View(func() []controls.Word[string] {
 			var words []controls.Word[string]
 			for _, l := range v.lines.Get() {
 				name := l.Label
@@ -107,8 +110,19 @@ func (v *view) playLines() {
 				words = append(words, controls.Word[string]{Value: l.ID, Name: name})
 			}
 			return words
-		}).Style(s.Shrink(1))
+		})
 	})
+}
+
+// lineRoom is what the lines have between the heading and the order, or on a
+// row of their own.
+func (v *view) lineRoom() float32 {
+	const label, order, heading = 48, 128, 360
+	if room := v.width() - label - order; v.narrow() {
+		return room
+	} else {
+		return room - heading
+	}
 }
 
 // order turns the episodes around.
@@ -152,18 +166,22 @@ func (v *view) numbers() {
 	if len(segments) > 1 {
 		var words []controls.Word[int]
 		for i, seg := range segments {
-			words = append(words, controls.Word[int]{Value: i, Name: strconv.Itoa(seg.From) + "-" + strconv.Itoa(seg.To)})
+			words = append(words, controls.Word[int]{Value: i, Name: seg.String()})
 		}
-		controls.WordSwitch[int]{Value: v.segment.Get, Choose: v.segment.Set, Size: controls.Middle}.
-			View(func() []controls.Word[int] { return words }).Style(s.MarginTop(12), s.MarginLeft(-4))
+		v.choice(v.segment, v.m().EpisodesTitle(), func() []controls.Word[int] { return words }).Style(s.MarginTop(12))
 	}
 	byIndex := map[int]episodes.Item{}
 	for _, item := range ui.Untrack(v.items.Get) {
 		byIndex[item.Index] = item
 	}
-	ui.Box().Style(s.MarginTop(16), s.MarginX(-32)).Children(func() {
+	least, edge := float32(numberLeast), float32(0)
+	if episodes.MaxEP(ui.Untrack(v.items.Get)) >= 100 {
+		least, edge = wideLeast, 8 // the tick beside three digits comes near the window's
+	}
+	reach := func() float32 { return min(numberReach, design.PageGutter(v.size.Get().Width)-edge) }
+	ui.Box().Style(s.MarginTop(16), s.MarginX(func() float32 { return -reach() })).Children(func() {
 		picker.Numbers{Large: true,
-			Columns: func() int { return min(max(int((v.width()+64)/numberLeast), 3), numberColumns) },
+			Columns: func() int { return min(max(int((v.width()+2*reach())/least), 3), numberColumns) },
 			Items: func() []picker.Number {
 				var out []picker.Number
 				for _, item := range v.run() {
@@ -204,6 +222,12 @@ func (v *view) numbers() {
 	})
 }
 
+// choice offers what a list is narrowed to, on one line however many there are.
+func (v *view) choice(of *ui.Signal[int], label string, words func() []controls.Word[int]) ui.Element {
+	return controls.WordChoice[int]{WordSwitch: controls.WordSwitch[int]{Label: label, Value: of.Get, Choose: of.Set, Size: controls.Middle},
+		FromLeft: true, Room: v.width}.View(words).Style(s.MarginLeft(-4))
+}
+
 // byIssue is a show whose issues carry several videos each: an issue, its days,
 // and the cuts of each day.
 func (v *view) byIssue() {
@@ -221,14 +245,14 @@ func (v *view) byIssue() {
 		}).Style(s.MarginTop(12), s.MarginLeft(-4))
 	}
 	ui.Show(func() bool { return len(v.issues()) > 1 }, func() {
-		controls.WordSwitch[int]{Value: v.issue.Get, Choose: v.issue.Set, Size: controls.Middle}.View(func() []controls.Word[int] {
+		v.choice(v.issue, v.m().EpisodesTitle(), func() []controls.Word[int] {
 			m := v.m()
-			words := []controls.Word[int]{{Value: anyIssue, Name: m.CategoryAll()}}
+			words := []controls.Word[int]{{Value: anyIssue, Name: m.AllIssues()}}
 			for _, i := range v.issues() {
 				words = append(words, controls.Word[int]{Value: i.EP, Name: v.issueName(i.EP)})
 			}
 			return words
-		}).Style(s.MarginTop(4), s.MarginLeft(-4))
+		}).Style(s.MarginTop(4))
 	})
 	ui.Column().Style(s.MarginTop(24), s.Gap(issueGap)).Children(func() {
 		type key struct {
@@ -246,28 +270,45 @@ func (v *view) issueName(ep int) string {
 	return v.m().PanelSpecials()
 }
 
+// dayed reports whether a day stands over its videos, which it need not where
+// they are named by it.
+func dayed(d episodes.Day) bool {
+	return !d.Date.IsZero() && !slices.ContainsFunc(d.Items, episodes.Item.Dated)
+}
+
+// alone reports whether videos nobody numbered are the whole list, which then
+// needs no name for them.
+func (v *view) alone(issue episodes.Issue) bool { return issue.EP <= 0 && len(v.issues()) == 1 }
+
 func (v *view) issueOf(issue episodes.Issue) {
 	height := 0
 	for _, d := range issue.Days {
 		height += len(d.Items) * rowHeight
-		if !d.Date.IsZero() {
+		if dayed(d) {
 			height += dateHeight
 		}
 	}
-	slot := ui.Row().Role(ui.RoleGroup).Label(func() string { return v.issueName(issue.EP) }).
+	slot := ui.Row().Role(ui.RoleGroup).Label(func() string {
+		if v.alone(issue) {
+			return v.m().EpisodesTitle()
+		}
+		return v.issueName(issue.EP)
+	}).
 		Style(s.Gap(32), s.Align(s.Start), s.NoShrink(true), s.MinHeight(s.Length(max(height, 72))))
 	near := slot.InView(ui.InViewOptions{Margin: s.Pad(700, 0)})
 	slot.Children(func() {
 		ui.Show(near.Get, func() {
-			ui.Column().Style(s.Width(112), s.NoShrink(true)).Children(func() {
-				ui.Text(func() string { return v.issueName(issue.EP) }).Style(design.Title(28, 36, design.Semibold), design.Digits, s.TextColor(design.Ink))
-				ui.Text(func() string { return v.m().PanelIssueVideos(strconv.Itoa(issue.Count())) }).
-					Style(design.Body(13, 19.5, design.Regular), s.TextColor(design.Ink.Alpha(0.65)), s.MarginTop(4))
+			ui.Show(func() bool { return !v.alone(issue) }, func() {
+				ui.Column().Style(s.Width(issueWidth), s.NoShrink(true), s.NoWrap(true)).Children(func() {
+					ui.Text(func() string { return v.issueName(issue.EP) }).Style(design.Title(28, 36, design.Semibold), design.Digits, s.TextColor(design.Ink))
+					ui.Text(func() string { return v.m().PanelIssueVideos(strconv.Itoa(issue.Count())) }).
+						Style(design.Body(13, 19.5, design.Regular), s.TextColor(design.Ink.Alpha(0.65)), s.MarginTop(4))
+				})
 			})
 			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.MarginX(-12)).Children(func() {
 				for _, d := range issue.Days {
-					if !d.Date.IsZero() {
-						ui.Text(d.Date.Format(time.DateOnly)).Style(s.Height(dateHeight), s.PaddingLeft(12),
+					if dayed(d) {
+						ui.Text(episodes.DayName(d.Date)).Style(s.Height(dateHeight), s.PaddingLeft(12),
 							design.Body(13, dateHeight, design.Regular), design.Digits, s.TextColor(design.Ink.Alpha(0.65)))
 					}
 					for _, item := range d.Items {
@@ -287,17 +328,21 @@ func (v *view) row(item episodes.Item) {
 		return titles.CutName(v.m(), item.Kind)
 	}
 	title := func() string {
+		if item.Dated() {
+			return episodes.DayName(item.AirDate)
+		}
 		if subject := item.Subject(cut()); subject != "" {
 			return subject
 		}
 		return titles.CutName(v.m(), item.Kind)
 	}
 	kind := func() string {
+		part := titles.PartName(v.m(), item.Part)
 		// The version is not said twice where it is all the row has to say.
-		if item.Subject(cut()) == "" {
-			return ""
+		if cut() == "" || item.Subject(cut()) == "" {
+			return part
 		}
-		return cut()
+		return strings.TrimSpace(part + " " + cut())
 	}
 	clock := func() string {
 		if d := v.length(item); d > 0 {

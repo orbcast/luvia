@@ -537,6 +537,7 @@
   "@panelVideoCount": {
     "description": "How many videos the title offers on this line."
   },
+  "allIssues": "All issues",
   "panelIssueLabel": "Issue {number}",
   "@panelIssueLabel": {
     "description": "Head over a grouped list, naming the issue being watched."
