@@ -47,6 +47,8 @@ type application struct {
 	intro    *playintro.Controller
 	settings *settings.Page
 	pages    *pageSet
+	// buttons are the window buttons the app draws itself in the player.
+	buttons mygo.WindowButtons
 }
 
 // path is a file of the user's data.
@@ -65,7 +67,7 @@ func open() *application {
 	if err := design.RegisterFonts(); err != nil {
 		log.Printf("fonts: %v", err)
 	}
-	a := &application{userData: userData, intro: playintro.New()}
+	a := &application{userData: userData, intro: playintro.New(), buttons: drawnButtons()}
 	preferences.RestoreTheme(a.path("theme.json"), mygo.Theme.SetSource)
 	// The app is made for Simplified Chinese readers, but MyGo falls back on
 	// the language the catalogs are written in, English, whenever the system

@@ -87,8 +87,13 @@ func TestPaneNumbersASeason(t *testing.T) {
 
 func TestPaneSplitsALongRun(t *testing.T) {
 	st := unfold(t, season(170), nil)
-	st.want("1-50", "51-100", "101-150", "151-170")
 	st.wantNot("Episode 60")
+	// The blocks stand in a row, or in a menu where the font is too wide.
+	if !st.tt.HasText("51-100") {
+		st.click("1-50")
+		st.tt.Advance(time.Second)
+	}
+	st.want("1-50", "51-100", "101-150", "151-170")
 	st.click("51-100")
 	st.tt.Advance(time.Second)
 	st.want("Episode 51", "Episode 100")

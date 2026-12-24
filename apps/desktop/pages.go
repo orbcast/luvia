@@ -72,7 +72,7 @@ func newPageSet(a *application) *pageSet {
 		// layer something to draw.
 		Danmaku:       danmaku.NewBilibili(nil),
 		Back:          a.player.close,
-		Buttons:       drawnButtons(),
+		Buttons:       a.buttons,
 		Window:        func() titlebar.Window { return a.player.native },
 		Shape:         a.player.follow,
 		SetFullScreen: a.player.setFullScreen,

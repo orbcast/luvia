@@ -206,6 +206,10 @@ func (sh *Shell) shortcuts() {
 // navDrop is the one drop of the navigation.
 type navDrop struct{ of *Shell }
 
+// tightNav is below which the words stand closer, for the widest of the
+// desktops' fonts to fit.
+const tightNav = 440
+
 var navChosen = shape.Round(22, 18, 21, 19)
 
 // navigation is five words over the picture. The corners stay empty for the
@@ -214,7 +218,16 @@ func (sh *Shell) navigation() {
 	c := ui.Current()
 	size, bar := c.Size(), c.TitleBar()
 	m := func() locales.Messages { return locales.In(c.Locale()) }
-	compact := ui.NewMemo(func() bool { return size.Get().Width < design.Narrow })
+	pad := ui.NewMemo(func() float32 {
+		switch width := size.Get().Width; {
+		case width < tightNav:
+			return 7
+		case width < design.Narrow:
+			return 11
+		default:
+			return 20
+		}
+	})
 	top := func() float32 {
 		// Where the words would meet the window's buttons they go under them.
 		if size.Get().Width < design.NavUnderButtons {
@@ -233,19 +246,19 @@ func (sh *Shell) navigation() {
 			}, design.Fade(design.NavGlass))})
 		pane.Children(func() {
 			for _, p := range pages {
-				sh.destination(p, m, compact)
+				sh.destination(p, m, pad)
 			}
 		})
 	})
 }
 
-func (sh *Shell) destination(p Page, m func() locales.Messages, compact *ui.Memo[bool]) {
+func (sh *Shell) destination(p Page, m func() locales.Messages, pad *ui.Memo[float32]) {
 	on := ui.NewMemo(func() bool { return sh.page.Get() == p })
 	label := func() string { return p.Label(m()) }
 	b := ui.ButtonBase().Group().Role(ui.RoleLink).Label(label).OnClick(func() { sh.Navigate(p) }).Style(
 		s.Height(40), s.Align(s.Center), s.NoShrink(true), s.NoWrap(true), s.Dynamic(func() s.Attr {
-			if compact.Get() {
-				return s.Of(s.PaddingX(11), design.Body(14, 21, design.Semibold))
+			if pad.Get() < 20 {
+				return s.Of(s.PaddingX(pad.Get()), design.Body(14, 21, design.Semibold))
 			}
 			return s.Of(s.PaddingX(20), design.Body(15, 22.5, design.Semibold))
 		}))
