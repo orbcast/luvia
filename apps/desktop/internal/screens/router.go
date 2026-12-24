@@ -9,7 +9,6 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"luvia/apps/desktop/internal/danmaku"
-	"luvia/apps/desktop/internal/design"
 	"luvia/apps/desktop/internal/detail"
 	"luvia/apps/desktop/internal/library"
 	"luvia/apps/desktop/internal/media"
@@ -61,21 +60,16 @@ type Deps struct {
 	Run       func(func())
 	Immersive func(bool)
 	// WindowButtons hides the window's own buttons on screens that bring
-	// none, such as an in-window player.
+	// none, such as the player.
 	WindowButtons func(bool)
-	// SetFullScreen takes the player window (or main window in fallback mode)
-	// in and out of full screen, and WindowFullScreen reports its state.
+	// SetFullScreen takes the window in and out of full screen, and
+	// WindowFullScreen reports where the desktop last put it.
 	SetFullScreen    func(bool)
 	WindowFullScreen func() bool
-	// OpenPlayerWindow, when set, hosts the player in an independent native
-	// window instead of replacing the main window content.
-	OpenPlayerWindow  func(title string, view func(*ui.Context))
-	ClosePlayerWindow func()
-	PlayerWindowTitle func(title string)
-	Intro             func()
-	IntroView         func(*ui.Context)
-	StopIntro         func()
-	OpenVideo         func(string) (*ui.VideoPlayer, error)
+	Intro            func()
+	IntroView        func(*ui.Context)
+	StopIntro        func()
+	OpenVideo        func(string) (*ui.VideoPlayer, error)
 	// PlayerSettingsPath is the file the player keeps its own preferences
 	// (the comment layer's setup, and how each title's episodes are read) in,
 	// so they outlive a session.
@@ -94,7 +88,6 @@ type Router struct {
 	player    *player.Page
 	mode      int
 	goingBack bool
-	lastTitle string
 }
 
 // New wires the screens. Callbacks reference the router itself, which is safe
@@ -162,39 +155,6 @@ func (r *Router) View(c *ui.Context) ui.Element {
 	return container
 }
 
-// playerView renders the independent native player window content with the
-// shared Luvia theme and accessibility preferences.
-func (r *Router) playerView(c *ui.Context) {
-	theme := design.Theme(c.Theme())
-	theme = *theme.WithPreferences(c.Preferences())
-	c.SetTheme(&theme)
-	if r.deps.WindowFullScreen != nil {
-		r.player.SyncFullScreen(r.deps.WindowFullScreen())
-	}
-	title := formatPlayerTitle(r.player.Title().Title, r.player.CurrentEpisodeTitle())
-	if title != r.lastTitle && r.deps.PlayerWindowTitle != nil {
-		r.lastTitle = title
-		r.deps.PlayerWindowTitle(title)
-	}
-	r.player.View(c)
-	if r.deps.IntroView != nil {
-		r.deps.IntroView(c)
-	}
-}
-
-func formatPlayerTitle(show, episode string) string {
-	switch {
-	case show != "" && episode != "":
-		return show + " — " + episode
-	case show != "":
-		return show
-	case episode != "":
-		return episode
-	default:
-		return "Luvia"
-	}
-}
-
 // OpenDetail opens the title page for ref.
 func (r *Router) OpenDetail(ref source.Ref) {
 	r.goingBack = false
@@ -214,19 +174,6 @@ func (r *Router) openPlayerWithLine(src source.Source, d source.Detail, episodes
 		r.player.SetSource(src)
 	}
 	r.player.OpenWithLine(d, episodes, index, lineID)
-	epTitle := ""
-	if index >= 0 && index < len(episodes) {
-		epTitle = episodes[index].Title
-	}
-	title := formatPlayerTitle(d.Title, epTitle)
-	r.lastTitle = title
-	if r.deps.OpenPlayerWindow != nil {
-		r.deps.OpenPlayerWindow(title, r.playerView)
-		if r.deps.Intro != nil {
-			r.deps.Intro()
-		}
-		return
-	}
 	r.mode = modePlayer
 	r.setWindowButtons(true)
 	if r.deps.Intro != nil {
@@ -256,27 +203,9 @@ func (r *Router) Back() {
 	}
 }
 
-// PlayerWindowClosed cleans up playback when the independent player window is
-// closed by the user or window manager.
-func (r *Router) PlayerWindowClosed() {
-	if r.deps.StopIntro != nil {
-		r.deps.StopIntro()
-	}
-	r.player.Close()
-	r.detail.RefreshWatch()
-	r.refresh()
-}
-
 func (r *Router) backFromPlayer() {
 	if r.deps.StopIntro != nil {
 		r.deps.StopIntro()
-	}
-	if r.deps.ClosePlayerWindow != nil {
-		r.player.Close()
-		r.deps.ClosePlayerWindow()
-		r.detail.RefreshWatch()
-		r.refresh()
-		return
 	}
 	r.mode = modeDetail
 	r.setWindowButtons(false)
@@ -301,9 +230,6 @@ func (r *Router) Close() {
 		r.deps.StopIntro()
 	}
 	r.player.Close()
-	if r.deps.ClosePlayerWindow != nil {
-		r.deps.ClosePlayerWindow()
-	}
 }
 
 func (r *Router) setImmersive(on bool) {
