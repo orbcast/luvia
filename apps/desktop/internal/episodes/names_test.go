@@ -46,16 +46,22 @@ func TestParseReadsBareNumbers(t *testing.T) {
 }
 
 func TestReadListsWhatHasNoNumber(t *testing.T) {
-	for _, names := range [][]string{{"正片"}, {"国语", "粤语"}, {"20261228", "20261227"}} {
+	for _, names := range [][]string{{"正片"}, {"国语", "粤语"}, {"20261228", "花絮"}} {
 		if got := Read(parsed(names...)).Layout; got != LayoutList {
 			t.Errorf("%v takes layout %v", names, got)
 		}
 	}
 }
 
+func TestReadFilesDaysAsEditions(t *testing.T) {
+	if got := Read(parsed("20261228", "第20261227期")).Layout; got != LayoutGrouped {
+		t.Errorf("a show by its days takes layout %v", got)
+	}
+}
+
 func TestDaysNameWhatHasNoOtherName(t *testing.T) {
-	items := parsed("20261228", "11-28", "2026-12-28 杀青特辑", "2026-12-28 第3期")
-	for i, want := range []bool{true, true, false, false} {
+	items := parsed("第20261228期", "11-28", "2026-12-28 杀青特辑", "2026-12-28 第3期", "20261228期 加更")
+	for i, want := range []bool{true, true, false, false, false} {
 		if items[i].Dated() != want {
 			t.Errorf("%q is named by its day: %v", items[i].Raw, !want)
 		}

@@ -310,22 +310,49 @@ func TestTitleGroupsTheDaysOfAnIssue(t *testing.T) {
 	want(t, p.tt, "2026-11-28", "2026-12-01")
 }
 
-func TestTitleNarrowsTheIssues(t *testing.T) {
-	p := openKind(t, source.Variety, variety("2026-10-12 第1期 上 泼水猎词正片", "2026-10-18 第2期 下 越野挑战纯享",
-		"2026-11-02 第4期 加更 幕后彩蛋"), 1280)
-	day, row := find(t, p.tt, "2026-10-12"), find(t, p.tt, "泼水猎词")
-	if !near(day.X, row.X) && (row.X < day.X || row.X-day.X > 40) {
-		t.Fatalf("the row at %v is not set under its day at %v", row, day)
-	}
+func TestTitleOpensOneIssueAtATime(t *testing.T) {
+	p := openKind(t, source.Variety, variety("2026-10-12 第1期 上 泼水猎词正片", "2026-10-12 第1期 下 接力英语正片",
+		"2026-10-18 第2期 上 越野挑战正片", "2026-10-18 第2期 加更 幕后彩蛋", "2026-09-05 杀青特辑"), 1280)
+	want(t, p.tt, "泼水猎词", "接力英语", "杀青特辑", "10-12", "10-18")
+	wantNot(t, p.tt, "越野挑战")
 	click(t, p.tt, english.PanelIssueLabel("2"))
 	p.tt.Advance(time.Second)
-	want(t, p.tt, "越野挑战")
+	want(t, p.tt, "越野挑战", "幕后")
 	wantNot(t, p.tt, "泼水猎词")
-	// Another kind of video starts over from every issue.
+	if len(p.plays) != 0 {
+		t.Fatalf("opening an issue played %+v", p.plays)
+	}
+	// Another kind of video keeps the issue, and drops those without one.
 	click(t, p.tt, english.PanelKindExtra())
 	p.tt.Advance(time.Second)
 	want(t, p.tt, "幕后")
-	wantNot(t, p.tt, "越野挑战")
+	wantNot(t, p.tt, "越野挑战", english.PanelIssueLabel("1"))
+}
+
+func TestTitleShowsAShowByDays(t *testing.T) {
+	names := make([]string, 50)
+	for i := range names {
+		names[i] = time.Date(2020, 2, 23, 0, 0, 0, 0, time.UTC).AddDate(0, 0, -7*i).Format("第20060102期")
+	}
+	p := openKind(t, source.Variety, variety(names...), 1280)
+	want(t, p.tt, "02-23", "2020", "12-29", "2019")
+	// What a cell already says is not listed again below.
+	wantNot(t, p.tt, "20200223", english.PanelKindMain())
+	click(t, p.tt, "2020-02-16")
+	if len(p.plays) != 1 || p.plays[0].index != 1 {
+		t.Fatalf("the second day played %+v", p.plays)
+	}
+	// A long run comes a page at a time.
+	wantNot(t, p.tt, "2019-03-17")
+	click(t, p.tt, "2019-06 – 2019-03")
+	p.tt.Advance(time.Second)
+	want(t, p.tt, "2019-03-17")
+	wantNot(t, p.tt, "2020-02-16")
+	click(t, p.tt, english.FilterDefaultSort())
+	p.tt.Advance(time.Second)
+	if first, last := find(t, p.tt, "2019-03-17"), find(t, p.tt, "2019-03-24"); first.X >= last.X {
+		t.Fatalf("turned around, the first day at %v is not before the next at %v", first, last)
+	}
 }
 
 func TestTitleSaysHowLongAVideoRuns(t *testing.T) {

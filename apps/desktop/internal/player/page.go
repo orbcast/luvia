@@ -177,7 +177,8 @@ type Page struct {
 	// kind is the filter's place among panelKinds, 0 for every kind.
 	kind    *ui.Signal[int]
 	segment *ui.Signal[int]
-	open    *ui.Signal[map[int]bool]
+	// edition is the ID of the one opened, 0 for that of the video playing.
+	edition *ui.Signal[int]
 	watched *ui.Signal[map[string]watchlog.Entry]
 
 	// scrub is the share under the pointer while it holds the track.
@@ -219,7 +220,7 @@ func New(deps Deps) *Page {
 		danmaku: ui.NewSignal(pr.danmaku), settings: ui.NewSignal(pr.settings), comments: ui.NewSignalFunc(comments{}, nil),
 		settingsOpen: ui.NewSignal(false), panelOpen: ui.NewSignal(false), toast: ui.NewSignal(""), expanded: ui.NewSignal(false),
 		choice: ui.NewSignal(PanelChoice{}), search: ui.NewSignal(""), kind: ui.NewSignal(0), segment: ui.NewSignal(0),
-		open: ui.NewSignalFunc(map[int]bool{}, nil), watched: ui.NewSignalFunc[map[string]watchlog.Entry](nil, nil),
+		edition: ui.NewSignal(0), watched: ui.NewSignalFunc[map[string]watchlog.Entry](nil, nil),
 		scrubbing: ui.NewSignal(false), scrub: ui.NewSignal(0.0),
 	}
 }
@@ -268,7 +269,7 @@ func (p *Page) reset(d source.Detail, list []source.Episode, index int, line str
 	p.search.Set("")
 	p.kind.Set(0)
 	p.segment.Set(p.segmentOf(index))
-	p.open.Set(map[int]bool{})
+	p.edition.Set(0)
 	p.watched.Set(p.deps.Watch.Seen(d.Ref))
 	p.scrubbing.Set(false)
 	p.bars.reset(p)
@@ -324,6 +325,7 @@ func (p *Page) SelectEpisode(i int) {
 	p.drop()
 	p.index.Set(i)
 	p.segment.Set(p.segmentOf(i))
+	p.edition.Set(0)
 	p.stream = stream{gen: p.gen}
 	p.lines.Set(nil)
 	p.resume = 0

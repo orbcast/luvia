@@ -14,7 +14,6 @@ package episodes
 import (
 	"regexp"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -77,9 +76,12 @@ const (
 	hanZhengP2 = "\u6b63\u5f0f\u7247"
 )
 
+// compactDay is a day as eight digits.
+const compactDay = `(?:19|20)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])`
+
 var (
 	// A date in front of the name: 2026-11-28, 2026.11.28, 11-28.
-	datePrefix = regexp.MustCompile(`^\s*(?:\d{4}[-./]\d{1,2}[-./]\d{1,2}|(?:19|20)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])\b|\d{1,2}[-/.]\d{1,2})\s*`)
+	datePrefix = regexp.MustCompile(`^\s*(?:\d{4}[-./]\d{1,2}[-./]\d{1,2}|` + compactDay + `\b|\d{1,2}[-/.]\d{1,2})\s*`)
 	// A span of issues named as one: 151-170, with or without the marker.
 	spanPrefix = regexp.MustCompile(hanDi + `?\s*(\d+)\s*[-~\x{2013}\x{2014}]\s*(\d+)\s*[` + hanQi + hanJi + hanHua + `]?`)
 	// An issue number written in the source's own words.
@@ -93,6 +95,7 @@ var (
 	// The marks of a release's file name: its resolution, where it was taken
 	// from, how it is encoded.
 	releaseName = regexp.MustCompile(`(?i)[. _-](?:\d{3,4}p|web-?dl|web-?rip|blu-?ray|hdtv|[xh]\.?26[45]|hevc)(?:[. _-]|$)`)
+	dayIssue    = regexp.MustCompile(`^\s*(?:` + hanDi + `\s*)?(` + compactDay + `)\s*[` + hanQi + hanJi + hanHua + `]`)
 	// Issues named as a span and nothing else.
 	onlySpan = regexp.MustCompile(`^\s*\d+\s*[-~\x{2013}\x{2014}]\s*\d+\s*$`)
 	// The part a video covers, right after its number.
@@ -185,7 +188,7 @@ type Parsed struct {
 
 // ParseTitle reads one name.
 func ParseTitle(name string) Parsed {
-	raw := strings.TrimSpace(name)
+	raw := unissued(strings.TrimSpace(name))
 	out := Parsed{Kind: KindMain}
 	rest := raw
 
@@ -218,6 +221,12 @@ func ParseTitle(name string) Parsed {
 		out.Part = PartNone
 	}
 	return out
+}
+
+// unissued writes a day some sources give as an issue's number, "the 20200223rd
+// issue", as the day it is.
+func unissued(name string) string {
+	return strings.TrimSpace(dayIssue.ReplaceAllString(name, "$1 "))
 }
 
 // takeDate pulls a leading date off the name.
@@ -421,7 +430,7 @@ func Parse(list []source.Episode) []Item {
 		if n, ok := bareNumber(title, len(list)); ok && parsed.EP == 0 && (episode.Number == 0 || episode.Number == n) {
 			parsed.EP, parsed.Topic = n, ""
 		}
-		if parsed.EP == 0 && episode.Number > 0 {
+		if parsed.EP == 0 && episode.Number > 0 && !onlyDate.MatchString(strconv.Itoa(episode.Number)) {
 			// The name said nothing, but the rule did: a rule that maps a real
 			// number field is stating the issue, not the row it came from.
 			parsed.EP = episode.Number
@@ -458,7 +467,7 @@ func bareNumber(name string, listed int) (int, bool) {
 
 // Dated reports whether the day it was published is all a video's name says.
 func (i Item) Dated() bool {
-	_, rest, ok := takeDate(i.Raw)
+	_, rest, ok := takeDate(unissued(i.Raw))
 	return ok && i.EP <= 0 && strings.TrimSpace(rest) == ""
 }
 
@@ -584,6 +593,9 @@ func Read(items []Item) Reading {
 	reading.Topics = float64(withTopic) >= 0.6*float64(len(items))
 
 	switch {
+	case numbered == 0 && !slices.ContainsFunc(items, func(i Item) bool { return !i.Dated() }):
+		// A show that goes by its days.
+		reading.Layout = LayoutGrouped
 	case numbered == 0:
 		// A matrix of numbers has nothing to show.
 		reading.Layout = LayoutList
@@ -609,175 +621,6 @@ func isTopic(topic string) bool {
 		return false
 	}
 	return utf8.RuneCountInString(trimmed) >= 4
-}
-
-// Group is one issue and every video filed under it.
-type Group struct {
-	// EP is the issue number, 0 for the specials the source numbered none of.
-	EP int
-	// Items are the group's videos in the order the panel lists them.
-	Items []Item
-	// Special is true for the group of videos that carry no issue number.
-	Special bool
-}
-
-// Section is one band inside a group: the trailers, the upper half, the lower
-// half, the extras.
-type Section struct {
-	// Label says which band this is, so the view can name it in the viewer's
-	// language.
-	Label SectionLabel
-	// Items are the band's videos, oldest first.
-	Items []Item
-}
-
-// SectionLabel names a band of a group.
-type SectionLabel uint8
-
-const (
-	SectionTrailer SectionLabel = iota
-	SectionTop
-	SectionBottom
-	SectionMiddle
-	SectionExtra
-	SectionMain
-	SectionPure
-	SectionBehind
-)
-
-// The order bands appear in inside one group: what came before the issue, then
-// the issue itself from the top down, then what came after it.
-var sectionOrder = []SectionLabel{
-	SectionTrailer,
-	SectionTop,
-	SectionBottom,
-	SectionMiddle,
-	SectionExtra,
-	SectionMain,
-	SectionPure,
-	SectionBehind,
-}
-
-// labelOf files one video in a band.
-func labelOf(item Item) SectionLabel {
-	switch item.Kind {
-	case KindTrailer:
-		return SectionTrailer
-	case KindExtra:
-		return SectionExtra
-	case KindBehind:
-		if item.Part == PartNone {
-			return SectionBehind
-		}
-	case KindPure:
-		if item.Part == PartNone {
-			return SectionPure
-		}
-	}
-	switch item.Part {
-	case PartTop:
-		return SectionTop
-	case PartBottom:
-		return SectionBottom
-	case PartMiddle:
-		return SectionMiddle
-	}
-	if item.Kind == KindPure {
-		return SectionPure
-	}
-	if item.Kind == KindBehind {
-		return SectionBehind
-	}
-	return SectionMain
-}
-
-// Sections splits one group into its bands, in the panel's fixed order, leaving
-// out the bands that hold nothing.
-func Sections(group Group) []Section {
-	buckets := map[SectionLabel][]Item{}
-	for _, item := range group.Items {
-		label := labelOf(item)
-		buckets[label] = append(buckets[label], item)
-	}
-	out := make([]Section, 0, len(sectionOrder))
-	for _, label := range sectionOrder {
-		items := buckets[label]
-		if len(items) == 0 {
-			continue
-		}
-		sortItems(items)
-		out = append(out, Section{Label: label, Items: items})
-	}
-	return out
-}
-
-// sortItems orders one band: oldest first, and on one date the main cut before
-// the performance cut, the extra and the trailer.
-func sortItems(items []Item) {
-	order := func(kind Kind) int {
-		switch kind {
-		case KindMain:
-			return 0
-		case KindPure:
-			return 1
-		case KindExtra:
-			return 2
-		case KindTrailer:
-			return 3
-		default:
-			return 4
-		}
-	}
-	sortSliceStable(items, func(a, b Item) bool {
-		if !a.AirDate.Equal(b.AirDate) {
-			return a.AirDate.Before(b.AirDate)
-		}
-		if order(a.Kind) != order(b.Kind) {
-			return order(a.Kind) < order(b.Kind)
-		}
-		return a.Index < b.Index
-	})
-}
-
-// Groups files the items under their issues, newest issue first, with the
-// specials in front of every issue as the panel's own group.
-func Groups(items []Item) []Group {
-	byIssue := map[int][]Item{}
-	order := []int{}
-	for _, item := range items {
-		if _, ok := byIssue[item.EP]; !ok {
-			order = append(order, item.EP)
-		}
-		byIssue[item.EP] = append(byIssue[item.EP], item)
-	}
-	specials := byIssue[0]
-	issues := make([]int, 0, len(order))
-	for _, ep := range order {
-		if ep > 0 {
-			issues = append(issues, ep)
-		}
-	}
-	sortIntsDesc(issues)
-	out := make([]Group, 0, len(issues)+1)
-	if len(specials) > 0 {
-		sortByDateDesc(specials)
-		out = append(out, Group{EP: 0, Items: specials, Special: true})
-	}
-	for _, ep := range issues {
-		out = append(out, Group{EP: ep, Items: byIssue[ep]})
-	}
-	return out
-}
-
-// sortByDateDesc puts the newest date first, keeping the source's order between
-// videos of the same day.
-func sortByDateDesc(items []Item) {
-	sortSliceStable(items, func(a, b Item) bool {
-		if a.AirDate.Equal(b.AirDate) {
-			return a.Index < b.Index
-		}
-		return a.AirDate.After(b.AirDate)
-	})
 }
 
 // Numbered is the items whose name or record carried a number, with the ones
@@ -862,17 +705,6 @@ func Match(item Item, term string) bool {
 	}
 	return strings.Contains(Normalize(item.Topic), needle) ||
 		strings.Contains(Normalize(item.Raw), needle)
-}
-
-// sortSliceStable orders items in place, keeping the original order of the ones
-// the comparison calls equal.
-func sortSliceStable(items []Item, less func(a, b Item) bool) {
-	sort.SliceStable(items, func(i, j int) bool { return less(items[i], items[j]) })
-}
-
-// sortIntsDesc orders issue numbers newest first.
-func sortIntsDesc(numbers []int) {
-	sort.Sort(sort.Reverse(sort.IntSlice(numbers)))
 }
 
 // Normalize folds a string down to what a search compares: no spaces, no case,

@@ -13,6 +13,7 @@ import (
 
 	"luvia/apps/desktop/internal/episodes"
 	"luvia/apps/desktop/internal/media"
+	"luvia/apps/desktop/internal/picker"
 	"luvia/apps/desktop/internal/room"
 	"luvia/apps/desktop/internal/shelf"
 	"luvia/apps/desktop/internal/source"
@@ -24,8 +25,8 @@ const requestTimeout = 30 * time.Second
 
 var errNoSource = errors.New("no source rule is configured")
 
-// anyKind and anyIssue keep every video.
-const anyKind, anyIssue = -1, -1
+// anyKind keeps every video.
+const anyKind = -1
 
 // Deps are what the page reads and calls.
 type Deps struct {
@@ -80,7 +81,8 @@ type Page struct {
 	flipped  *ui.Signal[bool]
 	segment  *ui.Signal[int]
 	kind     *ui.Signal[int]
-	issue    *ui.Signal[int]
+	// edition is the ID of the one opened, 0 for the selected video's.
+	edition *ui.Signal[int]
 
 	// ctx ends when another title or source takes over, dropping late answers.
 	ctx    context.Context
@@ -104,7 +106,7 @@ func New(deps Deps) *Page {
 		watched: ui.NewSignalFunc[map[string]watchlog.Entry](nil, nil), selected: ui.NewSignal(-1),
 		probing: ui.NewSignal(false), lines: ui.NewSignalFunc[[]source.Line](nil, nil), line: ui.NewSignal(""),
 		tab: ui.NewSignal(overview), expanded: ui.NewSignal(false), flipped: ui.NewSignal(false),
-		segment: ui.NewSignal(0), kind: ui.NewSignal(anyKind), issue: ui.NewSignal(anyIssue),
+		segment: ui.NewSignal(0), kind: ui.NewSignal(anyKind), edition: ui.NewSignal(0),
 	}
 }
 
@@ -208,7 +210,7 @@ func (p *Page) setEpisodes(list []source.Episode) {
 		p.segment.Set(episodes.SegmentOf(p.items.Peek()[i].EP))
 	}
 	p.kind.Set(anyKind)
-	p.issue.Set(anyIssue)
+	p.edition.Set(0)
 	p.lines.Set(nil)
 	p.line.Set("")
 	p.probing.Set(false)
@@ -264,6 +266,7 @@ func (p *Page) play(i int) {
 		return
 	}
 	p.selected.Set(i)
+	p.edition.Set(0) // the one it is of
 	p.deps.Play(p.source.Peek(), p.detail.Peek(), p.episodes, i, p.line.Peek())
 }
 
@@ -325,32 +328,13 @@ func (p *Page) kinds() []episodes.Kind {
 	return out
 }
 
-// issues are the videos of the kind chosen by issue, in the order chosen.
-func (p *Page) issues() []episodes.Issue {
+// shelf is the videos of the kind chosen by edition, in the order chosen.
+func (p *Page) shelf() picker.Shelf {
 	var kept []episodes.Item
 	for _, item := range p.items.Get() {
 		if k := p.kind.Get(); k == anyKind || int(item.Kind) == k {
 			kept = append(kept, item)
 		}
 	}
-	out := episodes.Issues(kept)
-	if p.flipped.Get() {
-		slices.Reverse(out)
-		for i := range out {
-			slices.Reverse(out[i].Days)
-		}
-	}
-	return out
-}
-
-// shownIssues narrows issues to the one chosen, or to all when it has nothing
-// of the kind kept.
-func (p *Page) shownIssues() []episodes.Issue {
-	all := p.issues()
-	for _, i := range all {
-		if i.EP == p.issue.Get() {
-			return []episodes.Issue{i}
-		}
-	}
-	return all
+	return picker.Shelve(kept, editionPage, p.edition.Get(), p.selected.Get(), p.flipped.Get())
 }

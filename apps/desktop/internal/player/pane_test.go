@@ -113,10 +113,11 @@ func TestPaneHoldsThePlaceOfAMissingNumber(t *testing.T) {
 	}
 }
 
-func TestPaneGroupsAShowByIssue(t *testing.T) {
-	st := unfold(t, append(called("花絮 杀青特辑", "预告 定档"), called(issues...)...), nil)
-	st.want(english.PanelJumpTo(), english.PanelPartTop(), english.PanelPartBottom(), english.PanelKindTrailer(), english.PanelKindExtra(),
-		"泼水猎词", "接力英语", english.PanelIssueVideos("6"), english.PanelSpecials(), "杀青特辑", english.PanelUnnumberedVideos("2"))
+func TestPaneOpensAShowIssueByIssue(t *testing.T) {
+	st := unfold(t, append(called(issues...), called("花絮 杀青特辑", "预告 定档")...), nil)
+	st.want(english.PanelIssueLabel("8"), english.PanelIssueLabel("7"), "泼水猎词", english.PanelIssueVideos("6"),
+		english.PanelSpecials(), "杀青特辑", english.PanelIssueVideos("2"))
+	st.wantNot("接力英语")
 	// A row tells all there is of its video.
 	for _, kind := range []string{english.PanelKindMain(), english.PanelKindPure()} {
 		if !slices.ContainsFunc(st.told(), func(s string) bool {
@@ -125,24 +126,37 @@ func TestPaneGroupsAShowByIssue(t *testing.T) {
 			t.Fatalf("no row tells of the %s cut: %v", kind, st.told())
 		}
 	}
-	// The heading and the ways to read share a line.
-	menu := st.find(english.PanelView())
-	if head := st.find(english.PanelSpecials()); middle(menu).Y-middle(head).Y > 2 || middle(head).Y-middle(menu).Y > 2 {
-		t.Fatalf("the heading at %v and the menu at %v are not one line", head, menu)
+	// Another issue takes the place of the one open, and nothing plays.
+	st.click(english.PanelIssueLabel("7"))
+	st.tt.Advance(time.Second)
+	st.want("接力英语")
+	st.wantNot("泼水猎词")
+	if got := st.page.index.Peek(); got != 0 {
+		t.Fatalf("opening an issue played video %d", got)
 	}
+	// Playing on opens the issue of what plays.
+	st.page.SelectEpisode(1)
+	st.settle()
+	st.tt.Advance(time.Second)
+	st.want("泼水猎词")
+	st.wantNot("接力英语")
 }
 
-func TestPaneFoldsABusyIssue(t *testing.T) {
+func TestPaneShowsEveryVideoOfABusyIssue(t *testing.T) {
 	st := unfold(t, called("2026-11-30 第3期 上 正片", "2026-11-30 第3期 上 纯享", "2026-11-30 第3期 下 正片", "2026-11-30 第3期 下 纯享",
 		"2026-11-30 第3期 预告", "2026-11-30 第3期 加更", "2026-11-30 第3期 番外 独白回放", "2026-11-30 第3期 番外 未剪片段"), nil)
 	st.read(english.PanelViewGrouped())
-	st.wantNot("独白回放")
-	st.click(english.PanelShowMore("2"))
-	st.tt.Advance(time.Second)
-	st.want("独白回放")
-	st.click(english.PanelShowLess())
-	st.tt.Advance(time.Second)
-	st.wantNot("独白回放")
+	st.want("独白回放", "未剪片段", english.PanelIssueVideos("8"))
+}
+
+func TestPaneShowsAShowByDays(t *testing.T) {
+	st := unfold(t, called("第20200223期", "20200216", "第20200209期"), nil)
+	st.want("02-23", "02-16", "2020")
+	st.click("2020-02-16")
+	st.settle()
+	if got := st.page.index.Peek(); got != 1 {
+		t.Fatalf("playing %d", got)
+	}
 }
 
 func TestPaneSortsByKind(t *testing.T) {
@@ -211,7 +225,7 @@ func TestPaneKeepsTheWayToRead(t *testing.T) {
 	st.read(english.PanelViewList())
 	prefs.Flush()
 	again := unfold(t, called(issues...), func(d *Deps) { d.Prefs = OpenPrefs(path) })
-	again.wantNot(english.PanelJumpTo())
+	again.want("泼水猎词", "接力英语") // every issue at once
 	if got := again.page.choice.Peek().View; got != PanelList {
 		t.Fatalf("the title opens as view %v", got)
 	}

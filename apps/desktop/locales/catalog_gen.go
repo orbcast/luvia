@@ -2624,22 +2624,6 @@ func (msgs Messages) PanelSortByKind() string {
 	return Catalog.Format(msgs.locale, "panelSortByKind", nil)
 }
 
-// PanelJumpTo says "Jump to"
-// in the language the app shows.
-//
-// Head over the row of episode numbers that scrolls to a group.
-func PanelJumpTo() string {
-	return Catalog.Say("panelJumpTo", nil)
-}
-
-// PanelJumpTo says "Jump to"
-// in the language of msgs.
-//
-// Head over the row of episode numbers that scrolls to a group.
-func (msgs Messages) PanelJumpTo() string {
-	return Catalog.Format(msgs.locale, "panelJumpTo", nil)
-}
-
 // PanelSpecials says "Specials"
 // in the language the app shows.
 //
@@ -2670,22 +2654,6 @@ func PanelWatched(watched string, total string) string {
 // How much of a numbered run the viewer has seen.
 func (msgs Messages) PanelWatched(watched string, total string) string {
 	return Catalog.Format(msgs.locale, "panelWatched", map[string]any{"watched": watched, "total": total})
-}
-
-// PanelShowMore says "Show {count} more"
-// in the language the app shows.
-//
-// Reveals the versions of an episode the panel keeps folded.
-func PanelShowMore(count string) string {
-	return Catalog.Say("panelShowMore", map[string]any{"count": count})
-}
-
-// PanelShowMore says "Show {count} more"
-// in the language of msgs.
-//
-// Reveals the versions of an episode the panel keeps folded.
-func (msgs Messages) PanelShowMore(count string) string {
-	return Catalog.Format(msgs.locale, "panelShowMore", map[string]any{"count": count})
 }
 
 // PanelNoMatch says "No episode matches"
@@ -2784,18 +2752,6 @@ func (msgs Messages) PanelVideoCount(count string) string {
 	return Catalog.Format(msgs.locale, "panelVideoCount", map[string]any{"count": count})
 }
 
-// AllIssues says "All issues"
-// in the language the app shows.
-func AllIssues() string {
-	return Catalog.Say("allIssues", nil)
-}
-
-// AllIssues says "All issues"
-// in the language of msgs.
-func (msgs Messages) AllIssues() string {
-	return Catalog.Format(msgs.locale, "allIssues", nil)
-}
-
 // PanelIssueLabel says "Issue {number}"
 // in the language the app shows.
 //
@@ -2828,40 +2784,6 @@ func PanelIssueVideos(count string) string {
 // one issue holds.
 func (msgs Messages) PanelIssueVideos(count string) string {
 	return Catalog.Format(msgs.locale, "panelIssueVideos", map[string]any{"count": count})
-}
-
-// PanelUnnumberedVideos says "{count} unnumbered"
-// in the language the app shows.
-//
-// Sits under the unnumbered group of a grouped list, saying how many videos
-// carry no issue number.
-func PanelUnnumberedVideos(count string) string {
-	return Catalog.Say("panelUnnumberedVideos", map[string]any{"count": count})
-}
-
-// PanelUnnumberedVideos says "{count} unnumbered"
-// in the language of msgs.
-//
-// Sits under the unnumbered group of a grouped list, saying how many videos
-// carry no issue number.
-func (msgs Messages) PanelUnnumberedVideos(count string) string {
-	return Catalog.Format(msgs.locale, "panelUnnumberedVideos", map[string]any{"count": count})
-}
-
-// PanelShowLess says "Show less"
-// in the language the app shows.
-//
-// Folds an episode the viewer opened back to its first few versions.
-func PanelShowLess() string {
-	return Catalog.Say("panelShowLess", nil)
-}
-
-// PanelShowLess says "Show less"
-// in the language of msgs.
-//
-// Folds an episode the viewer opened back to its first few versions.
-func (msgs Messages) PanelShowLess() string {
-	return Catalog.Format(msgs.locale, "panelShowLess", nil)
 }
 
 // PanelStatePlaying says "Playing"

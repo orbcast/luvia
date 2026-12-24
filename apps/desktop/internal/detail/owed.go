@@ -6,6 +6,7 @@ import (
 
 	"luvia/apps/desktop/internal/design"
 	"luvia/apps/desktop/internal/ghost"
+	"luvia/apps/desktop/internal/picker"
 	"luvia/apps/desktop/internal/shape"
 	"luvia/apps/desktop/internal/source"
 )
@@ -27,9 +28,7 @@ func (v *view) owed(d source.Detail) {
 		})
 		switch d.Kind {
 		case source.Movie:
-			v.owedRows(t, 1)
-		case source.Variety:
-			v.owedRows(t, 4)
+			v.owedRow(t)
 		default:
 			v.owedNumbers(t)
 		}
@@ -77,13 +76,10 @@ func (v *view) owedNumbers(t *ghost.Tide) {
 	})
 }
 
-func (v *view) owedRows(t *ghost.Tide, n int) {
-	ui.Column().Style(s.MarginTop(24)).Children(func() {
-		for i := range n {
-			ui.Row().Style(s.Height(rowHeight), s.Gap(12), s.Align(s.Center)).Children(func() {
-				t.Shape(shape.Drop()).Style(s.Size(12))
-				t.Words([]float32{260, 380, 200, 320}[i%4], 22.5)
-			})
-		}
+// owedRow is the one video of a film.
+func (v *view) owedRow(t *ghost.Tide) {
+	ui.Row().Style(s.MarginTop(16), s.Height(picker.RowHeight), s.Gap(12), s.Align(s.Center)).Children(func() {
+		t.Shape(shape.Drop()).Style(s.Size(12))
+		t.Words(260, 22.5)
 	})
 }

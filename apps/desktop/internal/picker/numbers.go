@@ -36,6 +36,9 @@ type Numbers struct {
 	Columns func() int
 	Items   func() []Number
 	State   func(Number) State
+	// Words, which may be nil, are what a cell says instead of its number, and
+	// the small print under that.
+	Words func(Number) (main, under string)
 	// Name is what assistive technology reads, Tip the name the source gave.
 	Name func(Number, State) string
 	Tip  func(Number) string
@@ -70,11 +73,34 @@ func (n Numbers) cell(id *int, over *ui.Signal[int], x Number) {
 		height, blob, tick = 80, 80, 16
 		text = design.Title(34, 51, design.Semibold)
 	}
-	if x.EP >= 1000 {
+	main, under := strconv.Itoa(x.EP), ""
+	if n.Words != nil {
+		main, under = n.Words(x)
+	}
+	if len(main) > 3 {
 		// Four digits stay inside the drop.
 		text = design.Title(17, 25.5, design.Semibold)
 		if n.Large {
 			text = design.Title(27, 40.5, design.Semibold)
+		}
+	}
+	if len(main) > 4 {
+		text = design.Title(14, 21, design.Semibold)
+		if n.Large {
+			text = design.Title(21, 31.5, design.Semibold)
+		}
+	}
+	if under != "" {
+		// Two lines share the drop.
+		switch {
+		case n.Large && len(main) > 3:
+			text = design.Title(21, 26, design.Semibold)
+		case n.Large:
+			text = design.Title(26, 30, design.Semibold)
+		case len(main) > 3:
+			text = design.Title(15, 19, design.Semibold)
+		default:
+			text = design.Title(18, 21, design.Semibold)
 		}
 	}
 	state := ui.NewMemo(func() State { return n.State(x) })
@@ -117,7 +143,7 @@ func (n Numbers) cell(id *int, over *ui.Signal[int], x Number) {
 		ui.Show(is(Here), func() {
 			drop(hereDrop{id}, func(el ui.Element) { shape.Alive(el, design.Accent) })
 		})
-		ui.Row().Style(s.Align(s.Center), s.Dynamic(func() s.Attr {
+		ui.Column().Style(s.Align(s.Center), s.Dynamic(func() s.Attr {
 			switch at := state.Get(); {
 			case at == Here:
 				return s.TextColor(design.AccentOn)
@@ -129,13 +155,22 @@ func (n Numbers) cell(id *int, over *ui.Signal[int], x Number) {
 				return s.TextColor(design.Ink)
 			}
 		}), ui.Animate(&ui.Transition{Animation: design.Fade(design.Tone), Colors: true})).Children(func() {
-			ui.Text(strconv.Itoa(x.EP))
-			ui.Show(is(Seen), func() {
-				// Outside the number's own width, so a tick moves no number.
-				ui.Box().Style(s.Width(0), s.Height(s.Length(tick))).Children(func() {
-					controls.Icon("check", tick).Style(s.Position(s.Absolute), s.Left(4), s.Top(0))
+			ui.Row().Style(s.Align(s.Center)).Children(func() {
+				ui.Text(main).Style(s.NoWrap(true))
+				ui.Show(is(Seen), func() {
+					// Outside the number's own width, so a tick moves no number.
+					ui.Box().Style(s.Width(0), s.Height(s.Length(tick))).Children(func() {
+						controls.Icon("check", tick).Style(s.Position(s.Absolute), s.Left(4), s.Top(0))
+					})
 				})
 			})
+			if under != "" {
+				small := design.Body(11, 14, design.Medium)
+				if n.Large {
+					small = design.Body(12, 16, design.Medium)
+				}
+				ui.Text(under).Style(small, design.Digits, s.Opacity(0.7), s.NoWrap(true))
+			}
 		})
 	})
 }

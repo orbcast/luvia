@@ -83,6 +83,11 @@ func TestParseTitleReadsEveryShape(t *testing.T) {
 			want: Parsed{EP: 3},
 		},
 		{
+			name: "第20200223期",
+			want: Parsed{Topic: "20200223"},
+			date: "2020-02-23",
+		},
+		{
 			name: "20261228",
 			want: Parsed{Topic: "20261228"},
 			date: "2026-12-28",
@@ -249,84 +254,6 @@ func TestReadRejectsVersionWordsAsTopics(t *testing.T) {
 	}
 	if got.Layout == LayoutList {
 		t.Fatal("Layout = list, want the grouped or matrix fallback")
-	}
-}
-
-// Groups files each video under its issue, newest issue first, with the
-// unnumbered videos in their own group ahead of every issue.
-func TestGroupsOrderIssuesAndSpecials(t *testing.T) {
-	items := Parse(named(
-		"第8期 上 正片", "第8期 下 正片", "第7期 上 正片",
-		"特别企划 主创见面会", "第9期 正片",
-	))
-	groups := Groups(items)
-	if len(groups) != 4 {
-		t.Fatalf("groups = %d, want 4", len(groups))
-	}
-	if !groups[0].Special || groups[0].EP != 0 {
-		t.Fatalf("first group = %+v, want the specials", groups[0])
-	}
-	wantEPs := []int{9, 8, 7}
-	for i, want := range wantEPs {
-		if groups[i+1].EP != want {
-			t.Fatalf("group %d EP = %d, want %d", i+1, groups[i+1].EP, want)
-		}
-	}
-	if len(groups[2].Items) != 2 {
-		t.Fatalf("issue 8 holds %d videos, want 2", len(groups[2].Items))
-	}
-}
-
-// Sections keep the panel's fixed order and leave out the bands a group has
-// nothing in, so no empty heading is ever drawn.
-func TestSectionsOrderAndSkipEmptyBands(t *testing.T) {
-	items := Parse(named(
-		"2026-11-28 第8期 下 正片",
-		"2026-11-27 第8期 上 正片",
-		"2026-11-26 第8期 预告",
-		"2026-11-25 第8期 番外 大吵架家",
-	))
-	groups := Groups(items)
-	sections := Sections(groups[0])
-	if len(sections) != 4 {
-		t.Fatalf("sections = %d, want 4", len(sections))
-	}
-	want := []SectionLabel{SectionTrailer, SectionTop, SectionBottom, SectionExtra}
-	for i, label := range want {
-		if sections[i].Label != label {
-			t.Fatalf("section %d = %d, want %d", i, sections[i].Label, label)
-		}
-	}
-	if got := sections[1].Items[0].Topic; got != "" {
-		t.Fatalf("top band topic = %q, want empty", got)
-	}
-}
-
-// Two videos on one date are ordered the main cut first, then the performance
-// cut, then the extra, then the trailer.
-func TestSectionsOrderSameDayByKind(t *testing.T) {
-	items := Parse(named(
-		"2026-11-28 第8期 预告",
-		"2026-11-28 第8期 番外 加更",
-		"2026-11-28 第8期 上 纯享",
-		"2026-11-28 第8期 上 正片",
-	))
-	group := Groups(items)[0]
-	sections := Sections(group)
-	var order []Kind
-	for _, section := range sections {
-		for _, item := range section.Items {
-			order = append(order, item.Kind)
-		}
-	}
-	want := []Kind{KindTrailer, KindMain, KindPure, KindExtra}
-	if len(order) != len(want) {
-		t.Fatalf("order = %v, want %v", order, want)
-	}
-	for i := range want {
-		if order[i] != want[i] {
-			t.Fatalf("order = %v, want %v", order, want)
-		}
 	}
 }
 

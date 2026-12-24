@@ -497,10 +497,6 @@
   "@panelSortByKind": {
     "description": "Order episodes by what kind of video they are."
   },
-  "panelJumpTo": "Jump to",
-  "@panelJumpTo": {
-    "description": "Head over the row of episode numbers that scrolls to a group."
-  },
   "panelSpecials": "Specials",
   "@panelSpecials": {
     "description": "Group of videos whose titles carry no episode number."
@@ -508,10 +504,6 @@
   "panelWatched": "{watched} of {total} watched",
   "@panelWatched": {
     "description": "How much of a numbered run the viewer has seen."
-  },
-  "panelShowMore": "Show {count} more",
-  "@panelShowMore": {
-    "description": "Reveals the versions of an episode the panel keeps folded."
   },
   "panelNoMatch": "No episode matches",
   "@panelNoMatch": {
@@ -537,7 +529,6 @@
   "@panelVideoCount": {
     "description": "How many videos the title offers on this line."
   },
-  "allIssues": "All issues",
   "panelIssueLabel": "Issue {number}",
   "@panelIssueLabel": {
     "description": "Head over a grouped list, naming the issue being watched."
@@ -545,14 +536,6 @@
   "panelIssueVideos": "{count} videos",
   "@panelIssueVideos": {
     "description": "Sits under an issue number in a grouped list, saying how many videos that one issue holds."
-  },
-  "panelUnnumberedVideos": "{count} unnumbered",
-  "@panelUnnumberedVideos": {
-    "description": "Sits under the unnumbered group of a grouped list, saying how many videos carry no issue number."
-  },
-  "panelShowLess": "Show less",
-  "@panelShowLess": {
-    "description": "Folds an episode the viewer opened back to its first few versions."
   },
   "panelStatePlaying": "Playing",
   "@panelStatePlaying": {

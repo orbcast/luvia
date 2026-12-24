@@ -24,12 +24,8 @@ const (
 	gridCell    = 60
 	rowsAhead   = 400 // how far out of sight rows are made ready
 	headRoom    = 64  // what a word in front of a row of choices takes
-	jumpsUpTo   = 20  // issues to jump to as numbers, more of them as a menu
-	// groupFold is how many videos of one issue the grouped list shows before
-	// folding the rest behind a count, and gapsUpTo the longest run whose
-	// missing numbers keep their places.
-	groupFold = 6
-	gapsUpTo  = 60
+	editionPage = 24  // editions in sight at a time, four rows of them
+	gapsUpTo    = 60  // the longest run whose missing numbers keep their places
 )
 
 // panelKinds are the kinds the filter offers after "all", in the order a show is
@@ -43,7 +39,11 @@ var panelKinds = []episodes.Kind{
 func (p *Page) layout() PanelView {
 	view := p.choice.Get().View
 	if p.items.Get(); view == PanelGrid && p.reading.MaxEP == 0 {
-		return PanelList // no video has a number to show
+		// No video has a number to show.
+		if p.reading.Layout == episodes.LayoutGrouped {
+			return PanelGrouped
+		}
+		return PanelList
 	}
 	if view != PanelAuto {
 		return view
@@ -196,15 +196,7 @@ func (v *view) kindName(i int) string {
 
 // listName names what the list holds.
 func (v *view) listName() string {
-	switch v.layout() {
-	case PanelGrouped:
-		if i, all := v.index.Get(), v.items.Get(); i >= 0 && i < len(all) {
-			if all[i].EP <= 0 {
-				return v.m().PanelSpecials()
-			}
-			return v.m().PanelIssueLabel(strconv.Itoa(all[i].EP))
-		}
-	case PanelFilter:
+	if v.layout() == PanelFilter {
 		return v.kindName(v.kind.Get())
 	}
 	return v.m().EpisodesTitle()
@@ -329,7 +321,18 @@ func (v *view) paneOverview() {
 func (v *view) paneTools() {
 	ui.Text(func() string { return strings.TrimSpace(v.listName() + " " + v.place()) }).Role(ui.RoleHeading).Level(3).
 		Style(design.Body(16, 24, design.Semibold), design.Digits, s.NoWrap(true))
-	ui.Show(func() bool { return v.layout() != PanelGrid && len(v.items.Get()) > 0 }, func() {
+	ordered := func() bool {
+		switch v.layout() {
+		case PanelGrid:
+			return false
+		case PanelGrouped:
+			all, _ := episodes.Editions(v.items.Get())
+			return !episodes.Singles(all) // one video has no order
+		default:
+			return len(v.items.Get()) > 0
+		}
+	}
+	ui.Show(ordered, func() {
 		name := func() string {
 			if v.choice.Get().Sort == PanelByKind {
 				return v.m().PanelSortByKind()
@@ -377,6 +380,9 @@ func (p *Page) run() []episodes.Item {
 	return out
 }
 
+// gridAcross is how many cells go in a row.
+func (v *view) gridAcross() int { return max(gridColumns, int((v.paneRoom()-2*panePad)/gridCell)) }
+
 // gridBody is a season as its numbers, with what stands around them.
 func (v *view) gridBody() {
 	segments := episodes.Segments(v.reading.MaxEP)
@@ -399,7 +405,7 @@ func (v *view) gridBody() {
 	}
 	ui.Box().Style(s.MarginX(-8)).Children(func() {
 		picker.Numbers{
-			Columns: func() int { return max(gridColumns, int((v.paneRoom()-2*panePad)/gridCell)) },
+			Columns: v.gridAcross,
 			Items: func() []picker.Number {
 				seg := segments[min(max(v.segment.Get(), 0), len(segments)-1)]
 				var out []picker.Number
@@ -556,7 +562,7 @@ func (v *view) reveal(el ui.Element) {
 func (v *view) row(item episodes.Item, term func() string) {
 	name := func() string {
 		if item.EP > 0 && item.Topic == "" && v.layout() == PanelGrouped {
-			// Its number stands beside the group.
+			// Its number stands above the list.
 			if subject := item.Subject(""); subject != "" {
 				return subject
 			}
@@ -565,11 +571,7 @@ func (v *view) row(item episodes.Item, term func() string) {
 		return v.itemName(item)
 	}
 	kind := func() string {
-		part, cut := "", ""
-		// A group files its videos under their parts already.
-		if v.layout() != PanelGrouped || v.choice.Get().Sort == PanelByKind {
-			part = titles.PartName(v.m(), item.Part)
-		}
+		part, cut := titles.PartName(v.m(), item.Part), ""
 		if item.Kind != episodes.KindMain || item.Part != episodes.PartNone {
 			cut = titles.CutName(v.m(), item.Kind)
 		}
@@ -603,159 +605,44 @@ func (v *view) row(item episodes.Item, term func() string) {
 		}}.View()
 }
 
-// groupedBody is the show issue by issue, with the numbers to jump by.
+// groupedBody is the show by its editions: a cell for each, and the videos of
+// the one opened.
 func (v *view) groupedBody() {
-	groups := ui.NewMemoFunc(func() []episodes.Group { return episodes.Groups(v.items.Get()) }, nil)
-	places := map[int]ui.Element{}
-	holds := func(g episodes.Group) bool {
-		return slices.ContainsFunc(g.Items, func(i episodes.Item) bool { return i.Index == v.index.Get() })
+	now := ui.NewMemoFunc(func() picker.Shelf {
+		return picker.Shelve(v.items.Get(), editionPage, v.edition.Get(), v.index.Get(), false)
+	}, nil)
+	cells := picker.Editions{Messages: v.m, Shelf: now, State: v.state, Tip: v.describe, Open: v.edition.Set, Play: v.SelectEpisode,
+		Columns: v.gridAcross}
+	if ui.Untrack(now.Get).Singles {
+		cells.Made = v.reveal
 	}
-	numbered := func() []episodes.Group {
-		return slices.DeleteFunc(slices.Clone(groups.Get()), func(g episodes.Group) bool { return g.Special })
+	ui.Show(func() bool { return len(now.Get().All) > editionPage }, func() {
+		cells.Pages(controls.Small, func() float32 { return v.paneRoom() - 2*panePad }).Style(s.MarginLeft(-4), s.MarginTop(4))
+	})
+	head := func(name, aside func() string) {
+		ui.Row().Style(s.MarginTop(20), s.MarginBottom(4), s.Gap(10), s.Align(s.Baseline)).Children(func() {
+			ui.Text(name).Role(ui.RoleHeading).Level(3).Style(design.Body(16, 24, design.Semibold), design.Digits, s.NoWrap(true))
+			small(aside).Style(s.SingleLine(true))
+		})
 	}
-	ui.Show(func() bool { return len(numbered()) > 1 }, func() {
-		ui.Row().Style(s.MarginTop(8), s.Gap(8), s.Align(s.Start)).Children(func() {
-			small(func() string { return v.m().PanelJumpTo() }).Style(s.MarginTop(6), s.NoShrink(true))
-			jump := func(ep int) {
-				if el, ok := places[ep]; ok {
-					el.ScrollIntoView(ui.ScrollIntoViewOptions{Align: s.Center, Animation: &ui.Animation{Duration: design.Word, Ease: design.Standard}})
-				}
-			}
-			if all := ui.Untrack(numbered); len(all) > jumpsUpTo {
-				first := all[0].EP
-				if i := slices.IndexFunc(all, func(g episodes.Group) bool { return ui.Untrack(func() bool { return holds(g) }) }); i >= 0 {
-					first = all[i].EP
-				}
-				to := ui.NewSignal(first)
-				controls.WordMenu[int]{Small: true, FromLeft: true, Label: func() string { return v.m().PanelJumpTo() }, Value: to.Get,
-					Choose: func(ep int) { to.Set(ep); jump(ep) }, Options: func() []controls.Option[int] {
-						var out []controls.Option[int]
-						for _, g := range numbered() {
-							out = append(out, controls.Option[int]{Value: g.EP, Label: v.m().PanelIssueLabel(strconv.Itoa(g.EP))})
-						}
-						return out
-					}}.View()
-				return
-			}
-			ui.Row().Style(s.Wrap(true), s.Shrink(1), s.MinWidth(0)).Children(func() {
-				ui.For(numbered, func(g episodes.Group) int { return g.EP }, func(g episodes.Group) {
-					on := func() bool { return holds(g) }
-					b := ui.ButtonBase().Label(func() string { return v.m().PanelIssueLabel(strconv.Itoa(g.EP)) }).
-						OnClick(func() { jump(g.EP) }).Style(s.Size(32), s.Align(s.Center), s.Justify(s.Center), design.Body(13, 19.5, design.Regular), design.Digits,
-						s.Dynamic(func() s.Attr {
-							if on() {
-								return s.TextColor(design.Ink)
-							}
-							return dim(0.75)
-						}))
-					controls.Surface(b, shape.Drop(), func() s.Color {
-						if on() {
-							return design.VeilStrong
-						}
-						return design.Clear
-					}, controls.Always(design.VeilStrong), design.Fade(design.Quick)).
-						Children(func() { ui.Text(strconv.Itoa(g.EP)) })
-				})
-			})
-		})
+	ui.Show(func() bool { return len(now.Get().All) > 0 }, func() {
+		ui.Box().Style(s.MarginX(-8), s.MarginTop(8)).Children(func() { cells.View() })
 	})
-	ui.Column().Style(s.MarginTop(16), s.Gap(16)).Children(func() {
-		ui.For(groups.Get, func(g episodes.Group) int { return g.EP }, func(g episodes.Group) { places[g.EP] = v.group(g) })
+	ui.Show(func() bool { return !now.Get().Singles }, func() {
+		head(func() string { return picker.EditionName(v.m(), now.Get().Open()) }, func() string { return picker.EditionFacts(v.m(), now.Get().Open()) })
+		v.rows(func() []episodes.Item {
+			items := now.Get().Open().Items // the full cuts first
+			if v.choice.Get().Sort == PanelByDate {
+				items = slices.Clone(items)
+				slices.SortStableFunc(items, func(a, b episodes.Item) int { return a.AirDate.Compare(b.AirDate) })
+			}
+			return items
+		}, nil)
 	})
-}
-
-func (v *view) group(g episodes.Group) ui.Element {
-	total := len(g.Items)
-	return ui.Row().Style(s.Gap(24), s.Align(s.Start), s.NoShrink(true)).Children(func() {
-		ui.Column().Style(s.Width(52), s.NoShrink(true), s.NoWrap(true)).Children(func() {
-			name, look := func() string { return strconv.Itoa(g.EP) }, design.Title(28, 28, design.Semibold)
-			if g.EP >= 1000 {
-				look = design.Title(21, 28, design.Semibold)
-			}
-			count := func() string { return v.m().PanelIssueVideos(strconv.Itoa(total)) }
-			if g.Special {
-				name, look = func() string { return v.m().PanelSpecials() }, design.Title(16, 28, design.Semibold)
-				count = func() string { return v.m().PanelUnnumberedVideos(strconv.Itoa(total)) }
-			}
-			ui.Text(name).Style(look, design.Digits)
-			ui.Text(count).Style(design.Body(11, 16.5, design.Regular), dim(0.65), s.MarginTop(4))
-		})
-		ui.Column().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
-			whole := func() bool { return v.open.Get()[g.EP] }
-			ui.DynamicOn(func() [2]bool { return [2]bool{whole(), v.choice.Get().Sort == PanelByKind} }, func(how [2]bool) {
-				// The budget runs down the sections as they are read: the point
-				// of the fold is the length of the issue.
-				budget := total
-				if !how[0] {
-					budget = min(total, groupFold)
-				}
-				if how[1] {
-					v.rows(func() []episodes.Item { return byKind(g.Items)[:budget] }, nil)
-					return
-				}
-				for _, part := range episodes.Sections(g) {
-					items := part.Items[:min(len(part.Items), budget)]
-					if len(items) == 0 {
-						break
-					}
-					budget -= len(items)
-					day := ""
-					if i := slices.IndexFunc(items, func(i episodes.Item) bool { return !i.AirDate.IsZero() }); i >= 0 {
-						day = items[i].AirDate.Format("01-02")
-					}
-					rows := func() ui.Element { return v.rows(func() []episodes.Item { return items }, nil) }
-					if total == 1 && day == "" {
-						rows().Style(s.MarginTop(-6)) // its name beside the number
-						return
-					}
-					ui.Text(func() string { return strings.TrimSpace(v.sectionName(part.Label) + " " + day) }).
-						Style(design.Body(12, 18, design.Regular), design.Digits, dim(0.65))
-					rows().Style(s.MarginTop(-2))
-				}
-			})
-			if total <= groupFold {
-				return
-			}
-			label := func() string {
-				if whole() {
-					return v.m().PanelShowLess()
-				}
-				return v.m().PanelShowMore(strconv.Itoa(total - groupFold))
-			}
-			controls.Quiet(label, func() {
-				next := map[int]bool{g.EP: !v.open.Peek()[g.EP]}
-				for ep, on := range v.open.Peek() {
-					if ep != g.EP {
-						next[ep] = on
-					}
-				}
-				v.open.Set(next)
-			}).Style(s.Height(32), s.PaddingX(12), s.MarginLeft(-12), s.AlignSelf(s.Start), design.Body(13, 19.5, design.Medium)).Children(func() {
-				ui.Text(label).Style(controls.Words(design.Ink.Alpha(0.7), design.Ink, design.Fade(design.Quick)))
-			})
-		})
+	ui.Show(func() bool { return len(now.Get().Rest) > 0 }, func() {
+		head(func() string { return v.m().PanelSpecials() }, func() string { return v.m().PanelIssueVideos(strconv.Itoa(len(now.Get().Rest))) })
+		v.rows(func() []episodes.Item { return now.Get().Rest }, nil)
 	})
-}
-
-func (v *view) sectionName(label episodes.SectionLabel) string {
-	m := v.m()
-	switch label {
-	case episodes.SectionTrailer:
-		return titles.CutName(m, episodes.KindTrailer)
-	case episodes.SectionTop:
-		return m.PanelPartTop()
-	case episodes.SectionBottom:
-		return m.PanelPartBottom()
-	case episodes.SectionMiddle:
-		return m.PanelPartMiddle()
-	case episodes.SectionExtra:
-		return titles.CutName(m, episodes.KindExtra)
-	case episodes.SectionPure:
-		return titles.CutName(m, episodes.KindPure)
-	case episodes.SectionBehind:
-		return titles.CutName(m, episodes.KindBehind)
-	}
-	return titles.CutName(m, episodes.KindMain)
 }
 
 // filterBody finds one video among many: by words, and by kind.
