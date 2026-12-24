@@ -47,8 +47,6 @@
   "emptyWeek": "追剧后，这里会显示本周更新。",
   "follow": "追剧",
   "followingShow": "已追",
-  "playerSoon": "播放器尚未接入。",
-  "detailSoon": "详情页尚未接入。",
   "followedFlash": "已加入追剧",
   "unfollowedFlash": "已取消追剧",
   "hoursShort": "小时",
@@ -57,7 +55,6 @@
   "sourcesLabel": "数据源",
   "playAction": "继续播放",
   "details": "影片详情",
-  "pageComing": "此分区尚未接入",
   "weekRange": "{start}—{end}",
   "quality4k": "4K 超高清",
   "qualityHd": "1080P 高清",
@@ -71,7 +68,6 @@
   "libraryCount": "{count, plural, other {# 部资源}}",
   "loadMore": "加载更多",
   "loadingMore": "正在加载更多...",
-  "searchLibrary": "搜索资源库",
   "categoryAll": "全部",
   "categoryMovie": "电影",
   "categorySeries": "剧集",
@@ -82,6 +78,7 @@
   "filterFavorites": "已收藏",
   "filterAllTypes": "全部类型",
   "filterAllStatus": "全部状态",
+  "sortLabel": "排序",
   "filterDefaultSort": "默认排序",
   "sortLatest": "最新",
   "sortRating": "评分",
@@ -97,41 +94,27 @@
   "detailError": "详情加载失败",
   "detailLineLabel": "线路",
   "detailLinesLoading": "正在解析线路…",
-  "detailNoLines": "暂无线路",
   "playNow": "播放",
   "tabOverview": "概览",
   "tabCast": "角色",
   "tabCrew": "制作人员",
-  "watchEyebrow": "WATCH",
   "episodesTitle": "选集播放",
   "episodeCount": "{count, plural, other {# 集}}",
-  "selectedSource": "已选源",
-  "lineLabel": "线路",
   "aboutEyebrow": "ABOUT",
   "aboutTitle": "简介",
   "expandAll": "展开全部",
   "collapseAll": "收起",
-  "collectionLeft": "剩余",
-  "collectionNothing": "还没有观看记录",
-  "collection": "收藏",
-  "profileInfo": "资料",
-  "tagsLabel": "标签",
   "fieldType": "类型",
-  "fieldArea": "地区",
-  "fieldYear": "年份",
-  "fieldEpisodes": "话数",
   "fieldDirectors": "导演",
   "fieldActors": "演员",
+  "fieldTags": "标签",
   "fieldStatus": "状态",
-  "fieldLanguage": "语言",
   "emptyTab": "暂无内容",
-  "nowPlaying": "正在播放",
   "closePlayer": "关闭",
-  "share": "分享",
-  "castToDevice": "投屏",
   "closeWindow": "关闭窗口",
   "minimizeWindow": "最小化窗口",
   "maximizeWindow": "最大化窗口",
+  "progressLabel": "播放进度",
   "volumeLabel": "音量",
   "muteLabel": "静音",
   "unmuteLabel": "取消静音",
@@ -141,7 +124,6 @@
   "nextEpisode": "下一集",
   "previousEpisode": "上一集",
   "playbackSpeed": "播放速度",
-  "subtitlesLabel": "字幕",
   "danmakuLabel": "弹幕",
   "danmakuBadge": "弹",
   "danmakuTurnedOn": "弹幕已开启",
@@ -163,28 +145,17 @@
   "danmakuAreaTop": "上方",
   "danmakuAreaMiddle": "居中",
   "danmakuAreaBottom": "下方",
-  "danmakuAreaHint": "弹幕飘过的范围",
   "danmakuBold": "加粗",
-  "danmakuFont": "字体",
   "danmakuSpeed": "速度",
-  "danmakuSpeedSlow": "慢",
-  "danmakuSpeedFast": "快",
   "danmakuBlockScroll": "防挡字幕：滚动弹幕",
   "danmakuBlockTop": "防挡字幕：顶部",
   "danmakuBlockBottom": "防挡字幕：底部",
-  "danmakuDensity": "同屏数量",
-  "danmakuPinnedTop": "顶部",
-  "danmakuPinnedBottom": "底部",
-  "pictureInPicture": "画中画",
   "playLabel": "播放",
-  "muteTrackLabel": "音量",
   "danmakuPanelUnfold": "展开弹幕设置",
   "danmakuPanelFold": "收起弹幕设置",
   "rewind10": "后退 10 秒",
   "forward10": "快进 10 秒",
   "playbackSource": "播放源",
-  "currentPlaying": "当前：{title}",
-  "durationLabel": "时长",
   "episodeUnavailable": "本集暂无可用播放地址。",
   "videoUnsupported": "当前系统缺少视频播放组件。",
   "sourceUnreachable": "数据源暂时无法连接，请检查网络后重试。",
@@ -200,7 +171,6 @@
   "expandPanel": "展开侧栏",
   "listSeparator": "、",
   "searchPlaceholder": "搜剧集、电影",
-  "searchIdle": "搜索资源库",
   "searchRecent": "最近",
   "@searchRecent": {
     "description": "Label of the keywords searched this session, beside the search box"
@@ -217,18 +187,6 @@
   "@searchYearArea": {
     "description": "Year and area footnote shown under a movie or undated search card"
   },
-  "searchIdleHint": "按片名、演员和标签搜索数据源。",
-  "@searchIdleHint": {
-    "description": "Line under the idle search page's heading"
-  },
-  "searchIdleExample": "试试“沙丘”这样的片名，或某个演员的名字。",
-  "@searchIdleExample": {
-    "description": "Example keywords of the idle search page"
-  },
-  "searchRecentSession": "本次会话",
-  "@searchRecentSession": {
-    "description": "Note that the recent keywords last only for this session"
-  },
   "searchNoResults": "没有找到「{keyword}」",
   "@searchNoResults": {
     "description": "Heading of a search that answered no titles"
@@ -237,17 +195,9 @@
   "@searchNoResultsHint": {
     "description": "Explanation of a search that answered no titles; {source} is the source's name"
   },
-  "searchStatus": "{status} · {episodes}",
-  "@searchStatus": {
-    "description": "搜索结果里剧集卡片第二行：先说明是否更新中或已完结，数据源给出集数时再接集数，例如“更新中 · 第 8 集”。"
-  },
   "searchTitles": "{count} 部",
   "@searchTitles": {
     "description": "How many titles a shelf holds, beside its name"
-  },
-  "searchLastQuery": "上次搜索",
-  "@searchLastQuery": {
-    "description": "输入框为空时，上一批结果上方的分隔标签。"
   },
   "searchSearchAgain": "重新搜索",
   "@searchSearchAgain": {
@@ -264,10 +214,6 @@
   "searchBrowseLibraryAction": "去资源库",
   "@searchBrowseLibraryAction": {
     "description": "Primary button on empty search state that navigates to the library page"
-  },
-  "searchClearQuery": "清空关键词",
-  "@searchClearQuery": {
-    "description": "Lightweight button on empty search state that clears the search input"
   },
   "searchClearInput": "清除",
   "@searchClearInput": {
@@ -321,7 +267,6 @@
   "automaticChecks": "自动检查更新",
   "updateVersion": "当前版本 {version}",
   "updateAvailable": "可更新到 {version}",
-  "updateUpToDate": "已是最新版本",
   "updateSettings": "应用版本",
   "automaticChecksSwitch": "自动检查更新开关"
 }

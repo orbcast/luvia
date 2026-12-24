@@ -38,7 +38,9 @@ func In(locale string) Messages { return Messages{locale} }
 // in the language the app shows.
 //
 // Discovery navigation destination
-func Discover() string { return In(i18n.Locale()).Discover() }
+func Discover() string {
+	return Catalog.Say("discover", nil)
+}
 
 // Discover says "Discover"
 // in the language of msgs.
@@ -52,7 +54,9 @@ func (msgs Messages) Discover() string {
 // in the language the app shows.
 //
 // Media library navigation destination
-func Library() string { return In(i18n.Locale()).Library() }
+func Library() string {
+	return Catalog.Say("library", nil)
+}
 
 // Library says "Library"
 // in the language of msgs.
@@ -66,7 +70,9 @@ func (msgs Messages) Library() string {
 // in the language the app shows.
 //
 // Followed shows navigation destination
-func Following() string { return In(i18n.Locale()).Following() }
+func Following() string {
+	return Catalog.Say("following", nil)
+}
 
 // Following says "Following"
 // in the language of msgs.
@@ -80,7 +86,9 @@ func (msgs Messages) Following() string {
 // in the language the app shows.
 //
 // Search navigation destination
-func Search() string { return In(i18n.Locale()).Search() }
+func Search() string {
+	return Catalog.Say("search", nil)
+}
 
 // Search says "Search"
 // in the language of msgs.
@@ -94,7 +102,9 @@ func (msgs Messages) Search() string {
 // in the language the app shows.
 //
 // Settings navigation destination
-func Settings() string { return In(i18n.Locale()).Settings() }
+func Settings() string {
+	return Catalog.Say("settings", nil)
+}
 
 // Settings says "Settings"
 // in the language of msgs.
@@ -108,7 +118,9 @@ func (msgs Messages) Settings() string {
 // in the language the app shows.
 //
 // Accessible name for the app navigation region
-func Navigation() string { return In(i18n.Locale()).Navigation() }
+func Navigation() string {
+	return Catalog.Say("navigation", nil)
+}
 
 // Navigation says "Main navigation"
 // in the language of msgs.
@@ -122,7 +134,9 @@ func (msgs Messages) Navigation() string {
 // in the language the app shows.
 //
 // System menu containing navigation and display preferences
-func ViewMenu() string { return In(i18n.Locale()).ViewMenu() }
+func ViewMenu() string {
+	return Catalog.Say("viewMenu", nil)
+}
 
 // ViewMenu says "View"
 // in the language of msgs.
@@ -136,7 +150,9 @@ func (msgs Messages) ViewMenu() string {
 // in the language the app shows.
 //
 // Group title for the theme and language settings
-func AppearanceAndLanguage() string { return In(i18n.Locale()).AppearanceAndLanguage() }
+func AppearanceAndLanguage() string {
+	return Catalog.Say("appearanceAndLanguage", nil)
+}
 
 // AppearanceAndLanguage says "Appearance and language"
 // in the language of msgs.
@@ -150,7 +166,9 @@ func (msgs Messages) AppearanceAndLanguage() string {
 // in the language the app shows.
 //
 // Group title for the source choice and its access keys
-func DataSourceAndKeys() string { return In(i18n.Locale()).DataSourceAndKeys() }
+func DataSourceAndKeys() string {
+	return Catalog.Say("dataSourceAndKeys", nil)
+}
 
 // DataSourceAndKeys says "Source and access keys"
 // in the language of msgs.
@@ -164,7 +182,9 @@ func (msgs Messages) DataSourceAndKeys() string {
 // in the language the app shows.
 //
 // Theme preference submenu
-func Appearance() string { return In(i18n.Locale()).Appearance() }
+func Appearance() string {
+	return Catalog.Say("appearance", nil)
+}
 
 // Appearance says "Appearance"
 // in the language of msgs.
@@ -178,7 +198,9 @@ func (msgs Messages) Appearance() string {
 // in the language the app shows.
 //
 // Application language submenu
-func Language() string { return In(i18n.Locale()).Language() }
+func Language() string {
+	return Catalog.Say("language", nil)
+}
 
 // Language says "Language"
 // in the language of msgs.
@@ -192,7 +214,9 @@ func (msgs Messages) Language() string {
 // in the language the app shows.
 //
 // Source the app reads its titles from
-func DataSource() string { return In(i18n.Locale()).DataSource() }
+func DataSource() string {
+	return Catalog.Say("dataSource", nil)
+}
 
 // DataSource says "Data source"
 // in the language of msgs.
@@ -206,7 +230,9 @@ func (msgs Messages) DataSource() string {
 // in the language the app shows.
 //
 // Access key field in settings
-func AccessKeys() string { return In(i18n.Locale()).AccessKeys() }
+func AccessKeys() string {
+	return Catalog.Say("accessKeys", nil)
+}
 
 // AccessKeys says "Access keys"
 // in the language of msgs.
@@ -220,7 +246,9 @@ func (msgs Messages) AccessKeys() string {
 // in the language the app shows.
 //
 // Access key field in settings
-func AccessKeyHint() string { return In(i18n.Locale()).AccessKeyHint() }
+func AccessKeyHint() string {
+	return Catalog.Say("accessKeyHint", nil)
+}
 
 // AccessKeyHint says "Stored on this computer and used when a source asks for one."
 // in the language of msgs.
@@ -234,7 +262,9 @@ func (msgs Messages) AccessKeyHint() string {
 // in the language the app shows.
 //
 // Access key field in settings
-func AccessKeyMissing() string { return In(i18n.Locale()).AccessKeyMissing() }
+func AccessKeyMissing() string {
+	return Catalog.Say("accessKeyMissing", nil)
+}
 
 // AccessKeyMissing says "not set"
 // in the language of msgs.
@@ -248,7 +278,9 @@ func (msgs Messages) AccessKeyMissing() string {
 // in the language the app shows.
 //
 // Hint shown on the Discover error page when a source lacks its access key
-func AccessKeyNeeded() string { return In(i18n.Locale()).AccessKeyNeeded() }
+func AccessKeyNeeded() string {
+	return Catalog.Say("accessKeyNeeded", nil)
+}
 
 // AccessKeyNeeded says "Add an access key in Settings to use this source."
 // in the language of msgs.
@@ -262,7 +294,9 @@ func (msgs Messages) AccessKeyNeeded() string {
 // in the language the app shows.
 //
 // Use the operating system theme or language preference
-func FollowSystem() string { return In(i18n.Locale()).FollowSystem() }
+func FollowSystem() string {
+	return Catalog.Say("followSystem", nil)
+}
 
 // FollowSystem says "Follow System"
 // in the language of msgs.
@@ -276,7 +310,9 @@ func (msgs Messages) FollowSystem() string {
 // in the language the app shows.
 //
 // Light theme preference
-func Light() string { return In(i18n.Locale()).Light() }
+func Light() string {
+	return Catalog.Say("light", nil)
+}
 
 // Light says "Light"
 // in the language of msgs.
@@ -290,7 +326,9 @@ func (msgs Messages) Light() string {
 // in the language the app shows.
 //
 // Dark theme preference
-func Dark() string { return In(i18n.Locale()).Dark() }
+func Dark() string {
+	return Catalog.Say("dark", nil)
+}
 
 // Dark says "Dark"
 // in the language of msgs.
@@ -304,7 +342,9 @@ func (msgs Messages) Dark() string {
 // in the language the app shows.
 //
 // English language preference
-func English() string { return In(i18n.Locale()).English() }
+func English() string {
+	return Catalog.Say("english", nil)
+}
 
 // English says "English"
 // in the language of msgs.
@@ -318,7 +358,9 @@ func (msgs Messages) English() string {
 // in the language the app shows.
 //
 // Simplified Chinese language preference
-func SimplifiedChinese() string { return In(i18n.Locale()).SimplifiedChinese() }
+func SimplifiedChinese() string {
+	return Catalog.Say("simplifiedChinese", nil)
+}
 
 // SimplifiedChinese says "Simplified Chinese"
 // in the language of msgs.
@@ -332,7 +374,9 @@ func (msgs Messages) SimplifiedChinese() string {
 // in the language the app shows.
 //
 // Application menu command opening the settings destination
-func SettingsMenu() string { return In(i18n.Locale()).SettingsMenu() }
+func SettingsMenu() string {
+	return Catalog.Say("settingsMenu", nil)
+}
 
 // SettingsMenu says "Settings…"
 // in the language of msgs.
@@ -346,7 +390,9 @@ func (msgs Messages) SettingsMenu() string {
 // in the language the app shows.
 //
 // Discover page while the source answers
-func HomeLoading() string { return In(i18n.Locale()).HomeLoading() }
+func HomeLoading() string {
+	return Catalog.Say("homeLoading", nil)
+}
 
 // HomeLoading says "Loading this source…"
 // in the language of msgs.
@@ -360,7 +406,9 @@ func (msgs Messages) HomeLoading() string {
 // in the language the app shows.
 //
 // Discover page when the source failed
-func HomeError() string { return In(i18n.Locale()).HomeError() }
+func HomeError() string {
+	return Catalog.Say("homeError", nil)
+}
 
 // HomeError says "This source could not load"
 // in the language of msgs.
@@ -374,7 +422,9 @@ func (msgs Messages) HomeError() string {
 // in the language the app shows.
 //
 // Button that loads the source again
-func Retry() string { return In(i18n.Locale()).Retry() }
+func Retry() string {
+	return Catalog.Say("retry", nil)
+}
 
 // Retry says "Retry"
 // in the language of msgs.
@@ -388,7 +438,9 @@ func (msgs Messages) Retry() string {
 // in the language the app shows.
 //
 // Discover section listing unfinished playback
-func ContinueWatching() string { return In(i18n.Locale()).ContinueWatching() }
+func ContinueWatching() string {
+	return Catalog.Say("continueWatching", nil)
+}
 
 // ContinueWatching says "Continue Watching"
 // in the language of msgs.
@@ -402,7 +454,9 @@ func (msgs Messages) ContinueWatching() string {
 // in the language the app shows.
 //
 // Link to the full list of a Discover section
-func ViewAll() string { return In(i18n.Locale()).ViewAll() }
+func ViewAll() string {
+	return Catalog.Say("viewAll", nil)
+}
 
 // ViewAll says "View all"
 // in the language of msgs.
@@ -416,7 +470,9 @@ func (msgs Messages) ViewAll() string {
 // in the language the app shows.
 //
 // Discover section listing this week's followed updates
-func ThisWeek() string { return In(i18n.Locale()).ThisWeek() }
+func ThisWeek() string {
+	return Catalog.Say("thisWeek", nil)
+}
 
 // ThisWeek says "This Week"
 // in the language of msgs.
@@ -430,7 +486,9 @@ func (msgs Messages) ThisWeek() string {
 // in the language the app shows.
 //
 // Label of the current day in the week strip
-func Today() string { return In(i18n.Locale()).Today() }
+func Today() string {
+	return Catalog.Say("today", nil)
+}
 
 // Today says "Today"
 // in the language of msgs.
@@ -444,7 +502,9 @@ func (msgs Messages) Today() string {
 // in the language the app shows.
 //
 // Number of episodes a day brings
-func Updates(count int) string { return In(i18n.Locale()).Updates(count) }
+func Updates(count int) string {
+	return Catalog.Say("updates", map[string]any{"count": count})
+}
 
 // Updates says "{count, plural, one {# update} other {# updates}}"
 // in the language of msgs.
@@ -458,7 +518,9 @@ func (msgs Messages) Updates(count int) string {
 // in the language the app shows.
 //
 // Shown when no playback progress is stored
-func EmptyContinue() string { return In(i18n.Locale()).EmptyContinue() }
+func EmptyContinue() string {
+	return Catalog.Say("emptyContinue", nil)
+}
 
 // EmptyContinue says "Nothing watched yet"
 // in the language of msgs.
@@ -472,7 +534,9 @@ func (msgs Messages) EmptyContinue() string {
 // in the language the app shows.
 //
 // Explains the empty continue watching section
-func EmptyContinueHint() string { return In(i18n.Locale()).EmptyContinueHint() }
+func EmptyContinueHint() string {
+	return Catalog.Say("emptyContinueHint", nil)
+}
 
 // EmptyContinueHint says "Your progress waits here once playback starts."
 // in the language of msgs.
@@ -486,7 +550,9 @@ func (msgs Messages) EmptyContinueHint() string {
 // in the language the app shows.
 //
 // Explains the empty weekly section
-func EmptyWeek() string { return In(i18n.Locale()).EmptyWeek() }
+func EmptyWeek() string {
+	return Catalog.Say("emptyWeek", nil)
+}
 
 // EmptyWeek says "Follow a series to see its weekly updates here."
 // in the language of msgs.
@@ -500,7 +566,9 @@ func (msgs Messages) EmptyWeek() string {
 // in the language the app shows.
 //
 // Button that adds a media to the followed list
-func Follow() string { return In(i18n.Locale()).Follow() }
+func Follow() string {
+	return Catalog.Say("follow", nil)
+}
 
 // Follow says "Follow"
 // in the language of msgs.
@@ -514,7 +582,9 @@ func (msgs Messages) Follow() string {
 // in the language the app shows.
 //
 // Button state once a media is followed
-func FollowingShow() string { return In(i18n.Locale()).FollowingShow() }
+func FollowingShow() string {
+	return Catalog.Say("followingShow", nil)
+}
 
 // FollowingShow says "Following"
 // in the language of msgs.
@@ -524,39 +594,13 @@ func (msgs Messages) FollowingShow() string {
 	return Catalog.Format(msgs.locale, "followingShow", nil)
 }
 
-// PlayerSoon says "The player is not connected yet."
-// in the language the app shows.
-//
-// Notice after asking to play what has no player
-func PlayerSoon() string { return In(i18n.Locale()).PlayerSoon() }
-
-// PlayerSoon says "The player is not connected yet."
-// in the language of msgs.
-//
-// Notice after asking to play what has no player
-func (msgs Messages) PlayerSoon() string {
-	return Catalog.Format(msgs.locale, "playerSoon", nil)
-}
-
-// DetailSoon says "The detail page is not connected yet."
-// in the language the app shows.
-//
-// Notice after asking for details that no page shows
-func DetailSoon() string { return In(i18n.Locale()).DetailSoon() }
-
-// DetailSoon says "The detail page is not connected yet."
-// in the language of msgs.
-//
-// Notice after asking for details that no page shows
-func (msgs Messages) DetailSoon() string {
-	return Catalog.Format(msgs.locale, "detailSoon", nil)
-}
-
 // FollowedFlash says "Added to your following"
 // in the language the app shows.
 //
 // Notice after following the featured media
-func FollowedFlash() string { return In(i18n.Locale()).FollowedFlash() }
+func FollowedFlash() string {
+	return Catalog.Say("followedFlash", nil)
+}
 
 // FollowedFlash says "Added to your following"
 // in the language of msgs.
@@ -570,7 +614,9 @@ func (msgs Messages) FollowedFlash() string {
 // in the language the app shows.
 //
 // Notice after unfollowing the featured media
-func UnfollowedFlash() string { return In(i18n.Locale()).UnfollowedFlash() }
+func UnfollowedFlash() string {
+	return Catalog.Say("unfollowedFlash", nil)
+}
 
 // UnfollowedFlash says "Removed from your following"
 // in the language of msgs.
@@ -584,7 +630,9 @@ func (msgs Messages) UnfollowedFlash() string {
 // in the language the app shows.
 //
 // Hours unit in a remaining time
-func HoursShort() string { return In(i18n.Locale()).HoursShort() }
+func HoursShort() string {
+	return Catalog.Say("hoursShort", nil)
+}
 
 // HoursShort says "h"
 // in the language of msgs.
@@ -598,7 +646,9 @@ func (msgs Messages) HoursShort() string {
 // in the language the app shows.
 //
 // Minutes unit in a remaining time
-func MinutesShort() string { return In(i18n.Locale()).MinutesShort() }
+func MinutesShort() string {
+	return Catalog.Say("minutesShort", nil)
+}
 
 // MinutesShort says "min"
 // in the language of msgs.
@@ -612,7 +662,9 @@ func (msgs Messages) MinutesShort() string {
 // in the language the app shows.
 //
 // Remaining playback time
-func TimeLeft(left string) string { return In(i18n.Locale()).TimeLeft(left) }
+func TimeLeft(left string) string {
+	return Catalog.Say("timeLeft", map[string]any{"left": left})
+}
 
 // TimeLeft says "{left} left"
 // in the language of msgs.
@@ -626,7 +678,9 @@ func (msgs Messages) TimeLeft(left string) string {
 // in the language the app shows.
 //
 // Name of the source that answered
-func SourcesLabel() string { return In(i18n.Locale()).SourcesLabel() }
+func SourcesLabel() string {
+	return Catalog.Say("sourcesLabel", nil)
+}
 
 // SourcesLabel says "Source"
 // in the language of msgs.
@@ -640,7 +694,9 @@ func (msgs Messages) SourcesLabel() string {
 // in the language the app shows.
 //
 // Primary button that would start playback
-func PlayAction() string { return In(i18n.Locale()).PlayAction() }
+func PlayAction() string {
+	return Catalog.Say("playAction", nil)
+}
 
 // PlayAction says "Continue Playing"
 // in the language of msgs.
@@ -654,7 +710,9 @@ func (msgs Messages) PlayAction() string {
 // in the language the app shows.
 //
 // Button opening the media detail page
-func Details() string { return In(i18n.Locale()).Details() }
+func Details() string {
+	return Catalog.Say("details", nil)
+}
 
 // Details says "Details"
 // in the language of msgs.
@@ -664,25 +722,13 @@ func (msgs Messages) Details() string {
 	return Catalog.Format(msgs.locale, "details", nil)
 }
 
-// PageComing says "This section is not wired yet"
-// in the language the app shows.
-//
-// Placeholder shown on navigation pages that have no content yet
-func PageComing() string { return In(i18n.Locale()).PageComing() }
-
-// PageComing says "This section is not wired yet"
-// in the language of msgs.
-//
-// Placeholder shown on navigation pages that have no content yet
-func (msgs Messages) PageComing() string {
-	return Catalog.Format(msgs.locale, "pageComing", nil)
-}
-
 // WeekRange says "{start} – {end}"
 // in the language the app shows.
 //
 // Week heading range; start is a month and day, end is a day
-func WeekRange(start string, end string) string { return In(i18n.Locale()).WeekRange(start, end) }
+func WeekRange(start string, end string) string {
+	return Catalog.Say("weekRange", map[string]any{"start": start, "end": end})
+}
 
 // WeekRange says "{start} – {end}"
 // in the language of msgs.
@@ -696,7 +742,9 @@ func (msgs Messages) WeekRange(start string, end string) string {
 // in the language the app shows.
 //
 // Hero quality badge for a 4K title
-func Quality4k() string { return In(i18n.Locale()).Quality4k() }
+func Quality4k() string {
+	return Catalog.Say("quality4k", nil)
+}
 
 // Quality4k says "4K Ultra HD"
 // in the language of msgs.
@@ -710,7 +758,9 @@ func (msgs Messages) Quality4k() string {
 // in the language the app shows.
 //
 // Hero quality badge for a non-4K title
-func QualityHd() string { return In(i18n.Locale()).QualityHd() }
+func QualityHd() string {
+	return Catalog.Say("qualityHd", nil)
+}
 
 // QualityHd says "1080P HD"
 // in the language of msgs.
@@ -724,7 +774,9 @@ func (msgs Messages) QualityHd() string {
 // in the language the app shows.
 //
 // Short quality chip on a poster for a 4K print
-func Quality4kShort() string { return In(i18n.Locale()).Quality4kShort() }
+func Quality4kShort() string {
+	return Catalog.Say("quality4kShort", nil)
+}
 
 // Quality4kShort says "4K"
 // in the language of msgs.
@@ -738,7 +790,9 @@ func (msgs Messages) Quality4kShort() string {
 // in the language the app shows.
 //
 // Short quality chip on a poster for a non-4K print
-func QualityHdShort() string { return In(i18n.Locale()).QualityHdShort() }
+func QualityHdShort() string {
+	return Catalog.Say("qualityHdShort", nil)
+}
 
 // QualityHdShort says "1080P"
 // in the language of msgs.
@@ -753,7 +807,9 @@ func (msgs Messages) QualityHdShort() string {
 //
 // Follow switch on a card that is already followed; pressing it stops
 // following the title
-func Unfollow() string { return In(i18n.Locale()).Unfollow() }
+func Unfollow() string {
+	return Catalog.Say("unfollow", nil)
+}
 
 // Unfollow says "Unfollow"
 // in the language of msgs.
@@ -768,7 +824,9 @@ func (msgs Messages) Unfollow() string {
 // in the language the app shows.
 //
 // Heading of the followed shows on the Following page
-func FollowingShows() string { return In(i18n.Locale()).FollowingShows() }
+func FollowingShows() string {
+	return Catalog.Say("followingShows", nil)
+}
 
 // FollowingShows says "Followed shows"
 // in the language of msgs.
@@ -782,7 +840,9 @@ func (msgs Messages) FollowingShows() string {
 // in the language the app shows.
 //
 // Empty state title on the Following page
-func FollowingEmpty() string { return In(i18n.Locale()).FollowingEmpty() }
+func FollowingEmpty() string {
+	return Catalog.Say("followingEmpty", nil)
+}
 
 // FollowingEmpty says "No followed shows yet"
 // in the language of msgs.
@@ -796,7 +856,9 @@ func (msgs Messages) FollowingEmpty() string {
 // in the language the app shows.
 //
 // Empty state hint on the Following page
-func FollowingEmptyHint() string { return In(i18n.Locale()).FollowingEmptyHint() }
+func FollowingEmptyHint() string {
+	return Catalog.Say("followingEmptyHint", nil)
+}
 
 // FollowingEmptyHint says "Follow a title from its page and it shows up here with its updates."
 // in the language of msgs.
@@ -810,7 +872,9 @@ func (msgs Messages) FollowingEmptyHint() string {
 // in the language the app shows.
 //
 // Hero brand badge for Dolby Vision titles
-func DolbyVision() string { return In(i18n.Locale()).DolbyVision() }
+func DolbyVision() string {
+	return Catalog.Say("dolbyVision", nil)
+}
 
 // DolbyVision says "Dolby Vision"
 // in the language of msgs.
@@ -824,7 +888,9 @@ func (msgs Messages) DolbyVision() string {
 // in the language the app shows.
 //
 // Number of titles the resource library holds
-func LibraryCount(count int) string { return In(i18n.Locale()).LibraryCount(count) }
+func LibraryCount(count int) string {
+	return Catalog.Say("libraryCount", map[string]any{"count": count})
+}
 
 // LibraryCount says "{count, plural, one {# title} other {# titles}}"
 // in the language of msgs.
@@ -838,7 +904,9 @@ func (msgs Messages) LibraryCount(count int) string {
 // in the language the app shows.
 //
 // Button label to fetch the next page of catalog results
-func LoadMore() string { return In(i18n.Locale()).LoadMore() }
+func LoadMore() string {
+	return Catalog.Say("loadMore", nil)
+}
 
 // LoadMore says "Load more"
 // in the language of msgs.
@@ -852,7 +920,9 @@ func (msgs Messages) LoadMore() string {
 // in the language the app shows.
 //
 // Status text shown while the next catalog page is loading
-func LoadingMore() string { return In(i18n.Locale()).LoadingMore() }
+func LoadingMore() string {
+	return Catalog.Say("loadingMore", nil)
+}
 
 // LoadingMore says "Loading more..."
 // in the language of msgs.
@@ -862,25 +932,13 @@ func (msgs Messages) LoadingMore() string {
 	return Catalog.Format(msgs.locale, "loadingMore", nil)
 }
 
-// SearchLibrary says "Search the library"
-// in the language the app shows.
-//
-// Placeholder of the resource library search box
-func SearchLibrary() string { return In(i18n.Locale()).SearchLibrary() }
-
-// SearchLibrary says "Search the library"
-// in the language of msgs.
-//
-// Placeholder of the resource library search box
-func (msgs Messages) SearchLibrary() string {
-	return Catalog.Format(msgs.locale, "searchLibrary", nil)
-}
-
 // CategoryAll says "All"
 // in the language the app shows.
 //
 // Resource library category tab for every title
-func CategoryAll() string { return In(i18n.Locale()).CategoryAll() }
+func CategoryAll() string {
+	return Catalog.Say("categoryAll", nil)
+}
 
 // CategoryAll says "All"
 // in the language of msgs.
@@ -894,7 +952,9 @@ func (msgs Messages) CategoryAll() string {
 // in the language the app shows.
 //
 // Resource library category tab for films
-func CategoryMovie() string { return In(i18n.Locale()).CategoryMovie() }
+func CategoryMovie() string {
+	return Catalog.Say("categoryMovie", nil)
+}
 
 // CategoryMovie says "Movies"
 // in the language of msgs.
@@ -908,7 +968,9 @@ func (msgs Messages) CategoryMovie() string {
 // in the language the app shows.
 //
 // Resource library category tab for series
-func CategorySeries() string { return In(i18n.Locale()).CategorySeries() }
+func CategorySeries() string {
+	return Catalog.Say("categorySeries", nil)
+}
 
 // CategorySeries says "Series"
 // in the language of msgs.
@@ -922,7 +984,9 @@ func (msgs Messages) CategorySeries() string {
 // in the language the app shows.
 //
 // Resource library category tab for anime
-func CategoryAnime() string { return In(i18n.Locale()).CategoryAnime() }
+func CategoryAnime() string {
+	return Catalog.Say("categoryAnime", nil)
+}
 
 // CategoryAnime says "Anime"
 // in the language of msgs.
@@ -936,7 +1000,9 @@ func (msgs Messages) CategoryAnime() string {
 // in the language the app shows.
 //
 // Resource library category tab for variety shows
-func CategoryVariety() string { return In(i18n.Locale()).CategoryVariety() }
+func CategoryVariety() string {
+	return Catalog.Say("categoryVariety", nil)
+}
 
 // CategoryVariety says "Variety"
 // in the language of msgs.
@@ -950,7 +1016,9 @@ func (msgs Messages) CategoryVariety() string {
 // in the language the app shows.
 //
 // Resource library category tab for short dramas
-func CategoryShort() string { return In(i18n.Locale()).CategoryShort() }
+func CategoryShort() string {
+	return Catalog.Say("categoryShort", nil)
+}
 
 // CategoryShort says "Shorts"
 // in the language of msgs.
@@ -964,7 +1032,9 @@ func (msgs Messages) CategoryShort() string {
 // in the language the app shows.
 //
 // Resource library filter showing every title
-func FilterAllTitles() string { return In(i18n.Locale()).FilterAllTitles() }
+func FilterAllTitles() string {
+	return Catalog.Say("filterAllTitles", nil)
+}
 
 // FilterAllTitles says "All titles"
 // in the language of msgs.
@@ -978,7 +1048,9 @@ func (msgs Messages) FilterAllTitles() string {
 // in the language the app shows.
 //
 // Resource library filter showing followed titles
-func FilterFavorites() string { return In(i18n.Locale()).FilterFavorites() }
+func FilterFavorites() string {
+	return Catalog.Say("filterFavorites", nil)
+}
 
 // FilterFavorites says "Favorites"
 // in the language of msgs.
@@ -992,7 +1064,9 @@ func (msgs Messages) FilterFavorites() string {
 // in the language the app shows.
 //
 // Resource library type filter default
-func FilterAllTypes() string { return In(i18n.Locale()).FilterAllTypes() }
+func FilterAllTypes() string {
+	return Catalog.Say("filterAllTypes", nil)
+}
 
 // FilterAllTypes says "All types"
 // in the language of msgs.
@@ -1006,7 +1080,9 @@ func (msgs Messages) FilterAllTypes() string {
 // in the language the app shows.
 //
 // Resource library status filter default
-func FilterAllStatus() string { return In(i18n.Locale()).FilterAllStatus() }
+func FilterAllStatus() string {
+	return Catalog.Say("filterAllStatus", nil)
+}
 
 // FilterAllStatus says "All status"
 // in the language of msgs.
@@ -1016,11 +1092,29 @@ func (msgs Messages) FilterAllStatus() string {
 	return Catalog.Format(msgs.locale, "filterAllStatus", nil)
 }
 
+// SortLabel says "Sort"
+// in the language the app shows.
+//
+// Name of the menu that orders the resource library
+func SortLabel() string {
+	return Catalog.Say("sortLabel", nil)
+}
+
+// SortLabel says "Sort"
+// in the language of msgs.
+//
+// Name of the menu that orders the resource library
+func (msgs Messages) SortLabel() string {
+	return Catalog.Format(msgs.locale, "sortLabel", nil)
+}
+
 // FilterDefaultSort says "Default order"
 // in the language the app shows.
 //
 // Resource library sort default
-func FilterDefaultSort() string { return In(i18n.Locale()).FilterDefaultSort() }
+func FilterDefaultSort() string {
+	return Catalog.Say("filterDefaultSort", nil)
+}
 
 // FilterDefaultSort says "Default order"
 // in the language of msgs.
@@ -1034,7 +1128,9 @@ func (msgs Messages) FilterDefaultSort() string {
 // in the language the app shows.
 //
 // Resource library sort by newest
-func SortLatest() string { return In(i18n.Locale()).SortLatest() }
+func SortLatest() string {
+	return Catalog.Say("sortLatest", nil)
+}
 
 // SortLatest says "Latest"
 // in the language of msgs.
@@ -1048,7 +1144,9 @@ func (msgs Messages) SortLatest() string {
 // in the language the app shows.
 //
 // Resource library sort by rating
-func SortRating() string { return In(i18n.Locale()).SortRating() }
+func SortRating() string {
+	return Catalog.Say("sortRating", nil)
+}
 
 // SortRating says "Rating"
 // in the language of msgs.
@@ -1062,7 +1160,9 @@ func (msgs Messages) SortRating() string {
 // in the language the app shows.
 //
 // Poster badge for a still-running title
-func StatusUpdating() string { return In(i18n.Locale()).StatusUpdating() }
+func StatusUpdating() string {
+	return Catalog.Say("statusUpdating", nil)
+}
 
 // StatusUpdating says "Updating"
 // in the language of msgs.
@@ -1076,7 +1176,9 @@ func (msgs Messages) StatusUpdating() string {
 // in the language the app shows.
 //
 // Poster badge for a finished title
-func StatusCompleted() string { return In(i18n.Locale()).StatusCompleted() }
+func StatusCompleted() string {
+	return Catalog.Say("statusCompleted", nil)
+}
 
 // StatusCompleted says "Completed"
 // in the language of msgs.
@@ -1090,7 +1192,9 @@ func (msgs Messages) StatusCompleted() string {
 // in the language the app shows.
 //
 // Resource library layout toggle: poster grid
-func GridView() string { return In(i18n.Locale()).GridView() }
+func GridView() string {
+	return Catalog.Say("gridView", nil)
+}
 
 // GridView says "Grid view"
 // in the language of msgs.
@@ -1104,7 +1208,9 @@ func (msgs Messages) GridView() string {
 // in the language the app shows.
 //
 // Resource library layout toggle: compact list
-func ListView() string { return In(i18n.Locale()).ListView() }
+func ListView() string {
+	return Catalog.Say("listView", nil)
+}
 
 // ListView says "List view"
 // in the language of msgs.
@@ -1118,7 +1224,9 @@ func (msgs Messages) ListView() string {
 // in the language the app shows.
 //
 // Resource library when the category has nothing
-func LibraryEmpty() string { return In(i18n.Locale()).LibraryEmpty() }
+func LibraryEmpty() string {
+	return Catalog.Say("libraryEmpty", nil)
+}
 
 // LibraryEmpty says "No titles here yet"
 // in the language of msgs.
@@ -1132,7 +1240,9 @@ func (msgs Messages) LibraryEmpty() string {
 // in the language the app shows.
 //
 // Resource library when the source failed
-func LibraryError() string { return In(i18n.Locale()).LibraryError() }
+func LibraryError() string {
+	return Catalog.Say("libraryError", nil)
+}
 
 // LibraryError says "This library could not load"
 // in the language of msgs.
@@ -1146,7 +1256,9 @@ func (msgs Messages) LibraryError() string {
 // in the language the app shows.
 //
 // Resource library while the source answers
-func LibraryLoading() string { return In(i18n.Locale()).LibraryLoading() }
+func LibraryLoading() string {
+	return Catalog.Say("libraryLoading", nil)
+}
 
 // LibraryLoading says "Loading the library…"
 // in the language of msgs.
@@ -1158,7 +1270,9 @@ func (msgs Messages) LibraryLoading() string {
 
 // Back says "Back"
 // in the language the app shows.
-func Back() string { return In(i18n.Locale()).Back() }
+func Back() string {
+	return Catalog.Say("back", nil)
+}
 
 // Back says "Back"
 // in the language of msgs.
@@ -1168,7 +1282,9 @@ func (msgs Messages) Back() string {
 
 // DetailLoading says "Loading details…"
 // in the language the app shows.
-func DetailLoading() string { return In(i18n.Locale()).DetailLoading() }
+func DetailLoading() string {
+	return Catalog.Say("detailLoading", nil)
+}
 
 // DetailLoading says "Loading details…"
 // in the language of msgs.
@@ -1178,7 +1294,9 @@ func (msgs Messages) DetailLoading() string {
 
 // DetailError says "This title could not load"
 // in the language the app shows.
-func DetailError() string { return In(i18n.Locale()).DetailError() }
+func DetailError() string {
+	return Catalog.Say("detailError", nil)
+}
 
 // DetailError says "This title could not load"
 // in the language of msgs.
@@ -1188,7 +1306,9 @@ func (msgs Messages) DetailError() string {
 
 // DetailLineLabel says "Line"
 // in the language the app shows.
-func DetailLineLabel() string { return In(i18n.Locale()).DetailLineLabel() }
+func DetailLineLabel() string {
+	return Catalog.Say("detailLineLabel", nil)
+}
 
 // DetailLineLabel says "Line"
 // in the language of msgs.
@@ -1198,7 +1318,9 @@ func (msgs Messages) DetailLineLabel() string {
 
 // DetailLinesLoading says "Loading lines…"
 // in the language the app shows.
-func DetailLinesLoading() string { return In(i18n.Locale()).DetailLinesLoading() }
+func DetailLinesLoading() string {
+	return Catalog.Say("detailLinesLoading", nil)
+}
 
 // DetailLinesLoading says "Loading lines…"
 // in the language of msgs.
@@ -1206,19 +1328,11 @@ func (msgs Messages) DetailLinesLoading() string {
 	return Catalog.Format(msgs.locale, "detailLinesLoading", nil)
 }
 
-// DetailNoLines says "No playback lines"
-// in the language the app shows.
-func DetailNoLines() string { return In(i18n.Locale()).DetailNoLines() }
-
-// DetailNoLines says "No playback lines"
-// in the language of msgs.
-func (msgs Messages) DetailNoLines() string {
-	return Catalog.Format(msgs.locale, "detailNoLines", nil)
-}
-
 // PlayNow says "Play"
 // in the language the app shows.
-func PlayNow() string { return In(i18n.Locale()).PlayNow() }
+func PlayNow() string {
+	return Catalog.Say("playNow", nil)
+}
 
 // PlayNow says "Play"
 // in the language of msgs.
@@ -1228,7 +1342,9 @@ func (msgs Messages) PlayNow() string {
 
 // TabOverview says "Overview"
 // in the language the app shows.
-func TabOverview() string { return In(i18n.Locale()).TabOverview() }
+func TabOverview() string {
+	return Catalog.Say("tabOverview", nil)
+}
 
 // TabOverview says "Overview"
 // in the language of msgs.
@@ -1238,7 +1354,9 @@ func (msgs Messages) TabOverview() string {
 
 // TabCast says "Cast"
 // in the language the app shows.
-func TabCast() string { return In(i18n.Locale()).TabCast() }
+func TabCast() string {
+	return Catalog.Say("tabCast", nil)
+}
 
 // TabCast says "Cast"
 // in the language of msgs.
@@ -1248,7 +1366,9 @@ func (msgs Messages) TabCast() string {
 
 // TabCrew says "Crew"
 // in the language the app shows.
-func TabCrew() string { return In(i18n.Locale()).TabCrew() }
+func TabCrew() string {
+	return Catalog.Say("tabCrew", nil)
+}
 
 // TabCrew says "Crew"
 // in the language of msgs.
@@ -1256,19 +1376,11 @@ func (msgs Messages) TabCrew() string {
 	return Catalog.Format(msgs.locale, "tabCrew", nil)
 }
 
-// WatchEyebrow says "WATCH"
-// in the language the app shows.
-func WatchEyebrow() string { return In(i18n.Locale()).WatchEyebrow() }
-
-// WatchEyebrow says "WATCH"
-// in the language of msgs.
-func (msgs Messages) WatchEyebrow() string {
-	return Catalog.Format(msgs.locale, "watchEyebrow", nil)
-}
-
 // EpisodesTitle says "Episodes"
 // in the language the app shows.
-func EpisodesTitle() string { return In(i18n.Locale()).EpisodesTitle() }
+func EpisodesTitle() string {
+	return Catalog.Say("episodesTitle", nil)
+}
 
 // EpisodesTitle says "Episodes"
 // in the language of msgs.
@@ -1278,7 +1390,9 @@ func (msgs Messages) EpisodesTitle() string {
 
 // EpisodeCount says "{count, plural, one {# episode} other {# episodes}}"
 // in the language the app shows.
-func EpisodeCount(count int) string { return In(i18n.Locale()).EpisodeCount(count) }
+func EpisodeCount(count int) string {
+	return Catalog.Say("episodeCount", map[string]any{"count": count})
+}
 
 // EpisodeCount says "{count, plural, one {# episode} other {# episodes}}"
 // in the language of msgs.
@@ -1286,29 +1400,11 @@ func (msgs Messages) EpisodeCount(count int) string {
 	return Catalog.Format(msgs.locale, "episodeCount", map[string]any{"count": count})
 }
 
-// SelectedSource says "Selected source"
-// in the language the app shows.
-func SelectedSource() string { return In(i18n.Locale()).SelectedSource() }
-
-// SelectedSource says "Selected source"
-// in the language of msgs.
-func (msgs Messages) SelectedSource() string {
-	return Catalog.Format(msgs.locale, "selectedSource", nil)
-}
-
-// LineLabel says "Line"
-// in the language the app shows.
-func LineLabel() string { return In(i18n.Locale()).LineLabel() }
-
-// LineLabel says "Line"
-// in the language of msgs.
-func (msgs Messages) LineLabel() string {
-	return Catalog.Format(msgs.locale, "lineLabel", nil)
-}
-
 // AboutEyebrow says "ABOUT"
 // in the language the app shows.
-func AboutEyebrow() string { return In(i18n.Locale()).AboutEyebrow() }
+func AboutEyebrow() string {
+	return Catalog.Say("aboutEyebrow", nil)
+}
 
 // AboutEyebrow says "ABOUT"
 // in the language of msgs.
@@ -1318,7 +1414,9 @@ func (msgs Messages) AboutEyebrow() string {
 
 // AboutTitle says "Synopsis"
 // in the language the app shows.
-func AboutTitle() string { return In(i18n.Locale()).AboutTitle() }
+func AboutTitle() string {
+	return Catalog.Say("aboutTitle", nil)
+}
 
 // AboutTitle says "Synopsis"
 // in the language of msgs.
@@ -1328,7 +1426,9 @@ func (msgs Messages) AboutTitle() string {
 
 // ExpandAll says "Show all"
 // in the language the app shows.
-func ExpandAll() string { return In(i18n.Locale()).ExpandAll() }
+func ExpandAll() string {
+	return Catalog.Say("expandAll", nil)
+}
 
 // ExpandAll says "Show all"
 // in the language of msgs.
@@ -1338,7 +1438,9 @@ func (msgs Messages) ExpandAll() string {
 
 // CollapseAll says "Show less"
 // in the language the app shows.
-func CollapseAll() string { return In(i18n.Locale()).CollapseAll() }
+func CollapseAll() string {
+	return Catalog.Say("collapseAll", nil)
+}
 
 // CollapseAll says "Show less"
 // in the language of msgs.
@@ -1346,67 +1448,11 @@ func (msgs Messages) CollapseAll() string {
 	return Catalog.Format(msgs.locale, "collapseAll", nil)
 }
 
-// Collection says "Collection"
-// in the language the app shows.
-func Collection() string { return In(i18n.Locale()).Collection() }
-
-// Collection says "Collection"
-// in the language of msgs.
-func (msgs Messages) Collection() string {
-	return Catalog.Format(msgs.locale, "collection", nil)
-}
-
-// CollectionLeft says "Left"
-// in the language the app shows.
-//
-// Row label for the unwatched time of the current episode
-func CollectionLeft() string { return In(i18n.Locale()).CollectionLeft() }
-
-// CollectionLeft says "Left"
-// in the language of msgs.
-//
-// Row label for the unwatched time of the current episode
-func (msgs Messages) CollectionLeft() string {
-	return Catalog.Format(msgs.locale, "collectionLeft", nil)
-}
-
-// CollectionNothing says "Nothing watched yet"
-// in the language the app shows.
-//
-// Shown in the collection card when there is no progress
-func CollectionNothing() string { return In(i18n.Locale()).CollectionNothing() }
-
-// CollectionNothing says "Nothing watched yet"
-// in the language of msgs.
-//
-// Shown in the collection card when there is no progress
-func (msgs Messages) CollectionNothing() string {
-	return Catalog.Format(msgs.locale, "collectionNothing", nil)
-}
-
-// ProfileInfo says "Details"
-// in the language the app shows.
-func ProfileInfo() string { return In(i18n.Locale()).ProfileInfo() }
-
-// ProfileInfo says "Details"
-// in the language of msgs.
-func (msgs Messages) ProfileInfo() string {
-	return Catalog.Format(msgs.locale, "profileInfo", nil)
-}
-
-// TagsLabel says "Tags"
-// in the language the app shows.
-func TagsLabel() string { return In(i18n.Locale()).TagsLabel() }
-
-// TagsLabel says "Tags"
-// in the language of msgs.
-func (msgs Messages) TagsLabel() string {
-	return Catalog.Format(msgs.locale, "tagsLabel", nil)
-}
-
 // FieldType says "Type"
 // in the language the app shows.
-func FieldType() string { return In(i18n.Locale()).FieldType() }
+func FieldType() string {
+	return Catalog.Say("fieldType", nil)
+}
 
 // FieldType says "Type"
 // in the language of msgs.
@@ -1414,39 +1460,11 @@ func (msgs Messages) FieldType() string {
 	return Catalog.Format(msgs.locale, "fieldType", nil)
 }
 
-// FieldArea says "Region"
-// in the language the app shows.
-func FieldArea() string { return In(i18n.Locale()).FieldArea() }
-
-// FieldArea says "Region"
-// in the language of msgs.
-func (msgs Messages) FieldArea() string {
-	return Catalog.Format(msgs.locale, "fieldArea", nil)
-}
-
-// FieldYear says "Year"
-// in the language the app shows.
-func FieldYear() string { return In(i18n.Locale()).FieldYear() }
-
-// FieldYear says "Year"
-// in the language of msgs.
-func (msgs Messages) FieldYear() string {
-	return Catalog.Format(msgs.locale, "fieldYear", nil)
-}
-
-// FieldEpisodes says "Episodes"
-// in the language the app shows.
-func FieldEpisodes() string { return In(i18n.Locale()).FieldEpisodes() }
-
-// FieldEpisodes says "Episodes"
-// in the language of msgs.
-func (msgs Messages) FieldEpisodes() string {
-	return Catalog.Format(msgs.locale, "fieldEpisodes", nil)
-}
-
 // FieldDirectors says "Director"
 // in the language the app shows.
-func FieldDirectors() string { return In(i18n.Locale()).FieldDirectors() }
+func FieldDirectors() string {
+	return Catalog.Say("fieldDirectors", nil)
+}
 
 // FieldDirectors says "Director"
 // in the language of msgs.
@@ -1456,7 +1474,9 @@ func (msgs Messages) FieldDirectors() string {
 
 // FieldActors says "Cast"
 // in the language the app shows.
-func FieldActors() string { return In(i18n.Locale()).FieldActors() }
+func FieldActors() string {
+	return Catalog.Say("fieldActors", nil)
+}
 
 // FieldActors says "Cast"
 // in the language of msgs.
@@ -1464,9 +1484,23 @@ func (msgs Messages) FieldActors() string {
 	return Catalog.Format(msgs.locale, "fieldActors", nil)
 }
 
+// FieldTags says "Tags"
+// in the language the app shows.
+func FieldTags() string {
+	return Catalog.Say("fieldTags", nil)
+}
+
+// FieldTags says "Tags"
+// in the language of msgs.
+func (msgs Messages) FieldTags() string {
+	return Catalog.Format(msgs.locale, "fieldTags", nil)
+}
+
 // FieldStatus says "Status"
 // in the language the app shows.
-func FieldStatus() string { return In(i18n.Locale()).FieldStatus() }
+func FieldStatus() string {
+	return Catalog.Say("fieldStatus", nil)
+}
 
 // FieldStatus says "Status"
 // in the language of msgs.
@@ -1474,19 +1508,11 @@ func (msgs Messages) FieldStatus() string {
 	return Catalog.Format(msgs.locale, "fieldStatus", nil)
 }
 
-// FieldLanguage says "Language"
-// in the language the app shows.
-func FieldLanguage() string { return In(i18n.Locale()).FieldLanguage() }
-
-// FieldLanguage says "Language"
-// in the language of msgs.
-func (msgs Messages) FieldLanguage() string {
-	return Catalog.Format(msgs.locale, "fieldLanguage", nil)
-}
-
 // EmptyTab says "Nothing here yet"
 // in the language the app shows.
-func EmptyTab() string { return In(i18n.Locale()).EmptyTab() }
+func EmptyTab() string {
+	return Catalog.Say("emptyTab", nil)
+}
 
 // EmptyTab says "Nothing here yet"
 // in the language of msgs.
@@ -1494,19 +1520,11 @@ func (msgs Messages) EmptyTab() string {
 	return Catalog.Format(msgs.locale, "emptyTab", nil)
 }
 
-// NowPlaying says "NOW PLAYING"
-// in the language the app shows.
-func NowPlaying() string { return In(i18n.Locale()).NowPlaying() }
-
-// NowPlaying says "NOW PLAYING"
-// in the language of msgs.
-func (msgs Messages) NowPlaying() string {
-	return Catalog.Format(msgs.locale, "nowPlaying", nil)
-}
-
 // ClosePlayer says "Close"
 // in the language the app shows.
-func ClosePlayer() string { return In(i18n.Locale()).ClosePlayer() }
+func ClosePlayer() string {
+	return Catalog.Say("closePlayer", nil)
+}
 
 // ClosePlayer says "Close"
 // in the language of msgs.
@@ -1514,29 +1532,11 @@ func (msgs Messages) ClosePlayer() string {
 	return Catalog.Format(msgs.locale, "closePlayer", nil)
 }
 
-// Share says "Share"
-// in the language the app shows.
-func Share() string { return In(i18n.Locale()).Share() }
-
-// Share says "Share"
-// in the language of msgs.
-func (msgs Messages) Share() string {
-	return Catalog.Format(msgs.locale, "share", nil)
-}
-
-// CastToDevice says "Cast to device"
-// in the language the app shows.
-func CastToDevice() string { return In(i18n.Locale()).CastToDevice() }
-
-// CastToDevice says "Cast to device"
-// in the language of msgs.
-func (msgs Messages) CastToDevice() string {
-	return Catalog.Format(msgs.locale, "castToDevice", nil)
-}
-
 // CloseWindow says "Close window"
 // in the language the app shows.
-func CloseWindow() string { return In(i18n.Locale()).CloseWindow() }
+func CloseWindow() string {
+	return Catalog.Say("closeWindow", nil)
+}
 
 // CloseWindow says "Close window"
 // in the language of msgs.
@@ -1546,7 +1546,9 @@ func (msgs Messages) CloseWindow() string {
 
 // MinimizeWindow says "Minimize window"
 // in the language the app shows.
-func MinimizeWindow() string { return In(i18n.Locale()).MinimizeWindow() }
+func MinimizeWindow() string {
+	return Catalog.Say("minimizeWindow", nil)
+}
 
 // MinimizeWindow says "Minimize window"
 // in the language of msgs.
@@ -1556,7 +1558,9 @@ func (msgs Messages) MinimizeWindow() string {
 
 // MaximizeWindow says "Maximize window"
 // in the language the app shows.
-func MaximizeWindow() string { return In(i18n.Locale()).MaximizeWindow() }
+func MaximizeWindow() string {
+	return Catalog.Say("maximizeWindow", nil)
+}
 
 // MaximizeWindow says "Maximize window"
 // in the language of msgs.
@@ -1564,9 +1568,23 @@ func (msgs Messages) MaximizeWindow() string {
 	return Catalog.Format(msgs.locale, "maximizeWindow", nil)
 }
 
+// ProgressLabel says "Progress"
+// in the language the app shows.
+func ProgressLabel() string {
+	return Catalog.Say("progressLabel", nil)
+}
+
+// ProgressLabel says "Progress"
+// in the language of msgs.
+func (msgs Messages) ProgressLabel() string {
+	return Catalog.Format(msgs.locale, "progressLabel", nil)
+}
+
 // VolumeLabel says "Volume"
 // in the language the app shows.
-func VolumeLabel() string { return In(i18n.Locale()).VolumeLabel() }
+func VolumeLabel() string {
+	return Catalog.Say("volumeLabel", nil)
+}
 
 // VolumeLabel says "Volume"
 // in the language of msgs.
@@ -1576,7 +1594,9 @@ func (msgs Messages) VolumeLabel() string {
 
 // MuteLabel says "Mute"
 // in the language the app shows.
-func MuteLabel() string { return In(i18n.Locale()).MuteLabel() }
+func MuteLabel() string {
+	return Catalog.Say("muteLabel", nil)
+}
 
 // MuteLabel says "Mute"
 // in the language of msgs.
@@ -1586,7 +1606,9 @@ func (msgs Messages) MuteLabel() string {
 
 // UnmuteLabel says "Unmute"
 // in the language the app shows.
-func UnmuteLabel() string { return In(i18n.Locale()).UnmuteLabel() }
+func UnmuteLabel() string {
+	return Catalog.Say("unmuteLabel", nil)
+}
 
 // UnmuteLabel says "Unmute"
 // in the language of msgs.
@@ -1596,7 +1618,9 @@ func (msgs Messages) UnmuteLabel() string {
 
 // FullscreenLabel says "Fullscreen"
 // in the language the app shows.
-func FullscreenLabel() string { return In(i18n.Locale()).FullscreenLabel() }
+func FullscreenLabel() string {
+	return Catalog.Say("fullscreenLabel", nil)
+}
 
 // FullscreenLabel says "Fullscreen"
 // in the language of msgs.
@@ -1606,7 +1630,9 @@ func (msgs Messages) FullscreenLabel() string {
 
 // ExitFullscreenLabel says "Exit fullscreen"
 // in the language the app shows.
-func ExitFullscreenLabel() string { return In(i18n.Locale()).ExitFullscreenLabel() }
+func ExitFullscreenLabel() string {
+	return Catalog.Say("exitFullscreenLabel", nil)
+}
 
 // ExitFullscreenLabel says "Exit fullscreen"
 // in the language of msgs.
@@ -1616,7 +1642,9 @@ func (msgs Messages) ExitFullscreenLabel() string {
 
 // PauseLabel says "Pause"
 // in the language the app shows.
-func PauseLabel() string { return In(i18n.Locale()).PauseLabel() }
+func PauseLabel() string {
+	return Catalog.Say("pauseLabel", nil)
+}
 
 // PauseLabel says "Pause"
 // in the language of msgs.
@@ -1626,7 +1654,9 @@ func (msgs Messages) PauseLabel() string {
 
 // NextEpisode says "Next episode"
 // in the language the app shows.
-func NextEpisode() string { return In(i18n.Locale()).NextEpisode() }
+func NextEpisode() string {
+	return Catalog.Say("nextEpisode", nil)
+}
 
 // NextEpisode says "Next episode"
 // in the language of msgs.
@@ -1636,7 +1666,9 @@ func (msgs Messages) NextEpisode() string {
 
 // PreviousEpisode says "Previous episode"
 // in the language the app shows.
-func PreviousEpisode() string { return In(i18n.Locale()).PreviousEpisode() }
+func PreviousEpisode() string {
+	return Catalog.Say("previousEpisode", nil)
+}
 
 // PreviousEpisode says "Previous episode"
 // in the language of msgs.
@@ -1646,7 +1678,9 @@ func (msgs Messages) PreviousEpisode() string {
 
 // PlaybackSpeed says "Playback speed"
 // in the language the app shows.
-func PlaybackSpeed() string { return In(i18n.Locale()).PlaybackSpeed() }
+func PlaybackSpeed() string {
+	return Catalog.Say("playbackSpeed", nil)
+}
 
 // PlaybackSpeed says "Playback speed"
 // in the language of msgs.
@@ -1654,19 +1688,11 @@ func (msgs Messages) PlaybackSpeed() string {
 	return Catalog.Format(msgs.locale, "playbackSpeed", nil)
 }
 
-// SubtitlesLabel says "Subtitles"
-// in the language the app shows.
-func SubtitlesLabel() string { return In(i18n.Locale()).SubtitlesLabel() }
-
-// SubtitlesLabel says "Subtitles"
-// in the language of msgs.
-func (msgs Messages) SubtitlesLabel() string {
-	return Catalog.Format(msgs.locale, "subtitlesLabel", nil)
-}
-
 // DanmakuLabel says "Danmaku"
 // in the language the app shows.
-func DanmakuLabel() string { return In(i18n.Locale()).DanmakuLabel() }
+func DanmakuLabel() string {
+	return Catalog.Say("danmakuLabel", nil)
+}
 
 // DanmakuLabel says "Danmaku"
 // in the language of msgs.
@@ -1676,7 +1702,9 @@ func (msgs Messages) DanmakuLabel() string {
 
 // DanmakuBadge says "Dan"
 // in the language the app shows.
-func DanmakuBadge() string { return In(i18n.Locale()).DanmakuBadge() }
+func DanmakuBadge() string {
+	return Catalog.Say("danmakuBadge", nil)
+}
 
 // DanmakuBadge says "Dan"
 // in the language of msgs.
@@ -1686,7 +1714,9 @@ func (msgs Messages) DanmakuBadge() string {
 
 // DanmakuTurnedOn says "Danmaku on"
 // in the language the app shows.
-func DanmakuTurnedOn() string { return In(i18n.Locale()).DanmakuTurnedOn() }
+func DanmakuTurnedOn() string {
+	return Catalog.Say("danmakuTurnedOn", nil)
+}
 
 // DanmakuTurnedOn says "Danmaku on"
 // in the language of msgs.
@@ -1696,7 +1726,9 @@ func (msgs Messages) DanmakuTurnedOn() string {
 
 // DanmakuTurnedOff says "Danmaku off"
 // in the language the app shows.
-func DanmakuTurnedOff() string { return In(i18n.Locale()).DanmakuTurnedOff() }
+func DanmakuTurnedOff() string {
+	return Catalog.Say("danmakuTurnedOff", nil)
+}
 
 // DanmakuTurnedOff says "Danmaku off"
 // in the language of msgs.
@@ -1706,7 +1738,9 @@ func (msgs Messages) DanmakuTurnedOff() string {
 
 // DanmakuGroupDisplay says "Display"
 // in the language the app shows.
-func DanmakuGroupDisplay() string { return In(i18n.Locale()).DanmakuGroupDisplay() }
+func DanmakuGroupDisplay() string {
+	return Catalog.Say("danmakuGroupDisplay", nil)
+}
 
 // DanmakuGroupDisplay says "Display"
 // in the language of msgs.
@@ -1716,7 +1750,9 @@ func (msgs Messages) DanmakuGroupDisplay() string {
 
 // DanmakuGroupFilter says "Filter"
 // in the language the app shows.
-func DanmakuGroupFilter() string { return In(i18n.Locale()).DanmakuGroupFilter() }
+func DanmakuGroupFilter() string {
+	return Catalog.Say("danmakuGroupFilter", nil)
+}
 
 // DanmakuGroupFilter says "Filter"
 // in the language of msgs.
@@ -1726,7 +1762,9 @@ func (msgs Messages) DanmakuGroupFilter() string {
 
 // DanmakuLoading says "Looking for danmaku…"
 // in the language the app shows.
-func DanmakuLoading() string { return In(i18n.Locale()).DanmakuLoading() }
+func DanmakuLoading() string {
+	return Catalog.Say("danmakuLoading", nil)
+}
 
 // DanmakuLoading says "Looking for danmaku…"
 // in the language of msgs.
@@ -1736,7 +1774,9 @@ func (msgs Messages) DanmakuLoading() string {
 
 // DanmakuNoMatch says "No danmaku source matched this show"
 // in the language the app shows.
-func DanmakuNoMatch() string { return In(i18n.Locale()).DanmakuNoMatch() }
+func DanmakuNoMatch() string {
+	return Catalog.Say("danmakuNoMatch", nil)
+}
 
 // DanmakuNoMatch says "No danmaku source matched this show"
 // in the language of msgs.
@@ -1746,7 +1786,9 @@ func (msgs Messages) DanmakuNoMatch() string {
 
 // DanmakuNoEpisode says "The show was found, but not this episode"
 // in the language the app shows.
-func DanmakuNoEpisode() string { return In(i18n.Locale()).DanmakuNoEpisode() }
+func DanmakuNoEpisode() string {
+	return Catalog.Say("danmakuNoEpisode", nil)
+}
 
 // DanmakuNoEpisode says "The show was found, but not this episode"
 // in the language of msgs.
@@ -1756,7 +1798,9 @@ func (msgs Messages) DanmakuNoEpisode() string {
 
 // DanmakuEmpty says "This episode has no danmaku yet"
 // in the language the app shows.
-func DanmakuEmpty() string { return In(i18n.Locale()).DanmakuEmpty() }
+func DanmakuEmpty() string {
+	return Catalog.Say("danmakuEmpty", nil)
+}
 
 // DanmakuEmpty says "This episode has no danmaku yet"
 // in the language of msgs.
@@ -1766,7 +1810,9 @@ func (msgs Messages) DanmakuEmpty() string {
 
 // DanmakuFailed says "The danmaku source did not answer"
 // in the language the app shows.
-func DanmakuFailed() string { return In(i18n.Locale()).DanmakuFailed() }
+func DanmakuFailed() string {
+	return Catalog.Say("danmakuFailed", nil)
+}
 
 // DanmakuFailed says "The danmaku source did not answer"
 // in the language of msgs.
@@ -1776,7 +1822,9 @@ func (msgs Messages) DanmakuFailed() string {
 
 // DanmakuUnsupported says "This source carries no danmaku"
 // in the language the app shows.
-func DanmakuUnsupported() string { return In(i18n.Locale()).DanmakuUnsupported() }
+func DanmakuUnsupported() string {
+	return Catalog.Say("danmakuUnsupported", nil)
+}
 
 // DanmakuUnsupported says "This source carries no danmaku"
 // in the language of msgs.
@@ -1786,7 +1834,9 @@ func (msgs Messages) DanmakuUnsupported() string {
 
 // DanmakuSettings says "Danmaku settings"
 // in the language the app shows.
-func DanmakuSettings() string { return In(i18n.Locale()).DanmakuSettings() }
+func DanmakuSettings() string {
+	return Catalog.Say("danmakuSettings", nil)
+}
 
 // DanmakuSettings says "Danmaku settings"
 // in the language of msgs.
@@ -1796,7 +1846,9 @@ func (msgs Messages) DanmakuSettings() string {
 
 // DanmakuOpacity says "Opacity"
 // in the language the app shows.
-func DanmakuOpacity() string { return In(i18n.Locale()).DanmakuOpacity() }
+func DanmakuOpacity() string {
+	return Catalog.Say("danmakuOpacity", nil)
+}
 
 // DanmakuOpacity says "Opacity"
 // in the language of msgs.
@@ -1806,7 +1858,9 @@ func (msgs Messages) DanmakuOpacity() string {
 
 // DanmakuSize says "Text size"
 // in the language the app shows.
-func DanmakuSize() string { return In(i18n.Locale()).DanmakuSize() }
+func DanmakuSize() string {
+	return Catalog.Say("danmakuSize", nil)
+}
 
 // DanmakuSize says "Text size"
 // in the language of msgs.
@@ -1816,7 +1870,9 @@ func (msgs Messages) DanmakuSize() string {
 
 // DanmakuLanes says "Rows"
 // in the language the app shows.
-func DanmakuLanes() string { return In(i18n.Locale()).DanmakuLanes() }
+func DanmakuLanes() string {
+	return Catalog.Say("danmakuLanes", nil)
+}
 
 // DanmakuLanes says "Rows"
 // in the language of msgs.
@@ -1826,7 +1882,9 @@ func (msgs Messages) DanmakuLanes() string {
 
 // DanmakuArea says "Screen area"
 // in the language the app shows.
-func DanmakuArea() string { return In(i18n.Locale()).DanmakuArea() }
+func DanmakuArea() string {
+	return Catalog.Say("danmakuArea", nil)
+}
 
 // DanmakuArea says "Screen area"
 // in the language of msgs.
@@ -1836,7 +1894,9 @@ func (msgs Messages) DanmakuArea() string {
 
 // DanmakuAreaFull says "Whole picture"
 // in the language the app shows.
-func DanmakuAreaFull() string { return In(i18n.Locale()).DanmakuAreaFull() }
+func DanmakuAreaFull() string {
+	return Catalog.Say("danmakuAreaFull", nil)
+}
 
 // DanmakuAreaFull says "Whole picture"
 // in the language of msgs.
@@ -1846,7 +1906,9 @@ func (msgs Messages) DanmakuAreaFull() string {
 
 // DanmakuAreaTop says "Top"
 // in the language the app shows.
-func DanmakuAreaTop() string { return In(i18n.Locale()).DanmakuAreaTop() }
+func DanmakuAreaTop() string {
+	return Catalog.Say("danmakuAreaTop", nil)
+}
 
 // DanmakuAreaTop says "Top"
 // in the language of msgs.
@@ -1856,7 +1918,9 @@ func (msgs Messages) DanmakuAreaTop() string {
 
 // DanmakuAreaMiddle says "Middle"
 // in the language the app shows.
-func DanmakuAreaMiddle() string { return In(i18n.Locale()).DanmakuAreaMiddle() }
+func DanmakuAreaMiddle() string {
+	return Catalog.Say("danmakuAreaMiddle", nil)
+}
 
 // DanmakuAreaMiddle says "Middle"
 // in the language of msgs.
@@ -1866,7 +1930,9 @@ func (msgs Messages) DanmakuAreaMiddle() string {
 
 // DanmakuAreaBottom says "Bottom"
 // in the language the app shows.
-func DanmakuAreaBottom() string { return In(i18n.Locale()).DanmakuAreaBottom() }
+func DanmakuAreaBottom() string {
+	return Catalog.Say("danmakuAreaBottom", nil)
+}
 
 // DanmakuAreaBottom says "Bottom"
 // in the language of msgs.
@@ -1874,19 +1940,11 @@ func (msgs Messages) DanmakuAreaBottom() string {
 	return Catalog.Format(msgs.locale, "danmakuAreaBottom", nil)
 }
 
-// DanmakuAreaHint says "The band comments fly through"
-// in the language the app shows.
-func DanmakuAreaHint() string { return In(i18n.Locale()).DanmakuAreaHint() }
-
-// DanmakuAreaHint says "The band comments fly through"
-// in the language of msgs.
-func (msgs Messages) DanmakuAreaHint() string {
-	return Catalog.Format(msgs.locale, "danmakuAreaHint", nil)
-}
-
 // DanmakuBold says "Bold"
 // in the language the app shows.
-func DanmakuBold() string { return In(i18n.Locale()).DanmakuBold() }
+func DanmakuBold() string {
+	return Catalog.Say("danmakuBold", nil)
+}
 
 // DanmakuBold says "Bold"
 // in the language of msgs.
@@ -1894,19 +1952,11 @@ func (msgs Messages) DanmakuBold() string {
 	return Catalog.Format(msgs.locale, "danmakuBold", nil)
 }
 
-// DanmakuFont says "Typeface"
-// in the language the app shows.
-func DanmakuFont() string { return In(i18n.Locale()).DanmakuFont() }
-
-// DanmakuFont says "Typeface"
-// in the language of msgs.
-func (msgs Messages) DanmakuFont() string {
-	return Catalog.Format(msgs.locale, "danmakuFont", nil)
-}
-
 // DanmakuSpeed says "Speed"
 // in the language the app shows.
-func DanmakuSpeed() string { return In(i18n.Locale()).DanmakuSpeed() }
+func DanmakuSpeed() string {
+	return Catalog.Say("danmakuSpeed", nil)
+}
 
 // DanmakuSpeed says "Speed"
 // in the language of msgs.
@@ -1914,29 +1964,11 @@ func (msgs Messages) DanmakuSpeed() string {
 	return Catalog.Format(msgs.locale, "danmakuSpeed", nil)
 }
 
-// DanmakuSpeedSlow says "Slow"
-// in the language the app shows.
-func DanmakuSpeedSlow() string { return In(i18n.Locale()).DanmakuSpeedSlow() }
-
-// DanmakuSpeedSlow says "Slow"
-// in the language of msgs.
-func (msgs Messages) DanmakuSpeedSlow() string {
-	return Catalog.Format(msgs.locale, "danmakuSpeedSlow", nil)
-}
-
-// DanmakuSpeedFast says "Fast"
-// in the language the app shows.
-func DanmakuSpeedFast() string { return In(i18n.Locale()).DanmakuSpeedFast() }
-
-// DanmakuSpeedFast says "Fast"
-// in the language of msgs.
-func (msgs Messages) DanmakuSpeedFast() string {
-	return Catalog.Format(msgs.locale, "danmakuSpeedFast", nil)
-}
-
 // DanmakuBlockScroll says "Hide scrolling"
 // in the language the app shows.
-func DanmakuBlockScroll() string { return In(i18n.Locale()).DanmakuBlockScroll() }
+func DanmakuBlockScroll() string {
+	return Catalog.Say("danmakuBlockScroll", nil)
+}
 
 // DanmakuBlockScroll says "Hide scrolling"
 // in the language of msgs.
@@ -1946,7 +1978,9 @@ func (msgs Messages) DanmakuBlockScroll() string {
 
 // DanmakuBlockTop says "Hide pinned above"
 // in the language the app shows.
-func DanmakuBlockTop() string { return In(i18n.Locale()).DanmakuBlockTop() }
+func DanmakuBlockTop() string {
+	return Catalog.Say("danmakuBlockTop", nil)
+}
 
 // DanmakuBlockTop says "Hide pinned above"
 // in the language of msgs.
@@ -1956,7 +1990,9 @@ func (msgs Messages) DanmakuBlockTop() string {
 
 // DanmakuBlockBottom says "Hide pinned below"
 // in the language the app shows.
-func DanmakuBlockBottom() string { return In(i18n.Locale()).DanmakuBlockBottom() }
+func DanmakuBlockBottom() string {
+	return Catalog.Say("danmakuBlockBottom", nil)
+}
 
 // DanmakuBlockBottom says "Hide pinned below"
 // in the language of msgs.
@@ -1964,49 +2000,11 @@ func (msgs Messages) DanmakuBlockBottom() string {
 	return Catalog.Format(msgs.locale, "danmakuBlockBottom", nil)
 }
 
-// DanmakuDensity says "Most on screen"
-// in the language the app shows.
-func DanmakuDensity() string { return In(i18n.Locale()).DanmakuDensity() }
-
-// DanmakuDensity says "Most on screen"
-// in the language of msgs.
-func (msgs Messages) DanmakuDensity() string {
-	return Catalog.Format(msgs.locale, "danmakuDensity", nil)
-}
-
-// DanmakuPinnedTop says "Pinned above"
-// in the language the app shows.
-func DanmakuPinnedTop() string { return In(i18n.Locale()).DanmakuPinnedTop() }
-
-// DanmakuPinnedTop says "Pinned above"
-// in the language of msgs.
-func (msgs Messages) DanmakuPinnedTop() string {
-	return Catalog.Format(msgs.locale, "danmakuPinnedTop", nil)
-}
-
-// DanmakuPinnedBottom says "Pinned below"
-// in the language the app shows.
-func DanmakuPinnedBottom() string { return In(i18n.Locale()).DanmakuPinnedBottom() }
-
-// DanmakuPinnedBottom says "Pinned below"
-// in the language of msgs.
-func (msgs Messages) DanmakuPinnedBottom() string {
-	return Catalog.Format(msgs.locale, "danmakuPinnedBottom", nil)
-}
-
-// PictureInPicture says "Picture in picture"
-// in the language the app shows.
-func PictureInPicture() string { return In(i18n.Locale()).PictureInPicture() }
-
-// PictureInPicture says "Picture in picture"
-// in the language of msgs.
-func (msgs Messages) PictureInPicture() string {
-	return Catalog.Format(msgs.locale, "pictureInPicture", nil)
-}
-
 // PlayLabel says "Play"
 // in the language the app shows.
-func PlayLabel() string { return In(i18n.Locale()).PlayLabel() }
+func PlayLabel() string {
+	return Catalog.Say("playLabel", nil)
+}
 
 // PlayLabel says "Play"
 // in the language of msgs.
@@ -2014,19 +2012,11 @@ func (msgs Messages) PlayLabel() string {
 	return Catalog.Format(msgs.locale, "playLabel", nil)
 }
 
-// MuteTrackLabel says "Volume level"
-// in the language the app shows.
-func MuteTrackLabel() string { return In(i18n.Locale()).MuteTrackLabel() }
-
-// MuteTrackLabel says "Volume level"
-// in the language of msgs.
-func (msgs Messages) MuteTrackLabel() string {
-	return Catalog.Format(msgs.locale, "muteTrackLabel", nil)
-}
-
 // DanmakuPanelUnfold says "Show danmaku settings"
 // in the language the app shows.
-func DanmakuPanelUnfold() string { return In(i18n.Locale()).DanmakuPanelUnfold() }
+func DanmakuPanelUnfold() string {
+	return Catalog.Say("danmakuPanelUnfold", nil)
+}
 
 // DanmakuPanelUnfold says "Show danmaku settings"
 // in the language of msgs.
@@ -2036,7 +2026,9 @@ func (msgs Messages) DanmakuPanelUnfold() string {
 
 // DanmakuPanelFold says "Hide danmaku settings"
 // in the language the app shows.
-func DanmakuPanelFold() string { return In(i18n.Locale()).DanmakuPanelFold() }
+func DanmakuPanelFold() string {
+	return Catalog.Say("danmakuPanelFold", nil)
+}
 
 // DanmakuPanelFold says "Hide danmaku settings"
 // in the language of msgs.
@@ -2046,7 +2038,9 @@ func (msgs Messages) DanmakuPanelFold() string {
 
 // Rewind10 says "Rewind 10 seconds"
 // in the language the app shows.
-func Rewind10() string { return In(i18n.Locale()).Rewind10() }
+func Rewind10() string {
+	return Catalog.Say("rewind10", nil)
+}
 
 // Rewind10 says "Rewind 10 seconds"
 // in the language of msgs.
@@ -2056,7 +2050,9 @@ func (msgs Messages) Rewind10() string {
 
 // Forward10 says "Forward 10 seconds"
 // in the language the app shows.
-func Forward10() string { return In(i18n.Locale()).Forward10() }
+func Forward10() string {
+	return Catalog.Say("forward10", nil)
+}
 
 // Forward10 says "Forward 10 seconds"
 // in the language of msgs.
@@ -2066,7 +2062,9 @@ func (msgs Messages) Forward10() string {
 
 // PlaybackSource says "Source"
 // in the language the app shows.
-func PlaybackSource() string { return In(i18n.Locale()).PlaybackSource() }
+func PlaybackSource() string {
+	return Catalog.Say("playbackSource", nil)
+}
 
 // PlaybackSource says "Source"
 // in the language of msgs.
@@ -2074,29 +2072,11 @@ func (msgs Messages) PlaybackSource() string {
 	return Catalog.Format(msgs.locale, "playbackSource", nil)
 }
 
-// CurrentPlaying says "Now: {title}"
-// in the language the app shows.
-func CurrentPlaying(title string) string { return In(i18n.Locale()).CurrentPlaying(title) }
-
-// CurrentPlaying says "Now: {title}"
-// in the language of msgs.
-func (msgs Messages) CurrentPlaying(title string) string {
-	return Catalog.Format(msgs.locale, "currentPlaying", map[string]any{"title": title})
-}
-
-// DurationLabel says "Duration"
-// in the language the app shows.
-func DurationLabel() string { return In(i18n.Locale()).DurationLabel() }
-
-// DurationLabel says "Duration"
-// in the language of msgs.
-func (msgs Messages) DurationLabel() string {
-	return Catalog.Format(msgs.locale, "durationLabel", nil)
-}
-
 // EpisodeUnavailable says "This episode has no playable address."
 // in the language the app shows.
-func EpisodeUnavailable() string { return In(i18n.Locale()).EpisodeUnavailable() }
+func EpisodeUnavailable() string {
+	return Catalog.Say("episodeUnavailable", nil)
+}
 
 // EpisodeUnavailable says "This episode has no playable address."
 // in the language of msgs.
@@ -2106,7 +2086,9 @@ func (msgs Messages) EpisodeUnavailable() string {
 
 // VideoUnsupported says "This system cannot play video here."
 // in the language the app shows.
-func VideoUnsupported() string { return In(i18n.Locale()).VideoUnsupported() }
+func VideoUnsupported() string {
+	return Catalog.Say("videoUnsupported", nil)
+}
 
 // VideoUnsupported says "This system cannot play video here."
 // in the language of msgs.
@@ -2116,7 +2098,9 @@ func (msgs Messages) VideoUnsupported() string {
 
 // SourceUnreachable says "The source could not be reached. Check the network and try again."
 // in the language the app shows.
-func SourceUnreachable() string { return In(i18n.Locale()).SourceUnreachable() }
+func SourceUnreachable() string {
+	return Catalog.Say("sourceUnreachable", nil)
+}
 
 // SourceUnreachable says "The source could not be reached. Check the network and try again."
 // in the language of msgs.
@@ -2126,7 +2110,9 @@ func (msgs Messages) SourceUnreachable() string {
 
 // PlaybackFailed says "Playback failed"
 // in the language the app shows.
-func PlaybackFailed() string { return In(i18n.Locale()).PlaybackFailed() }
+func PlaybackFailed() string {
+	return Catalog.Say("playbackFailed", nil)
+}
 
 // PlaybackFailed says "Playback failed"
 // in the language of msgs.
@@ -2136,7 +2122,9 @@ func (msgs Messages) PlaybackFailed() string {
 
 // Buffering says "Buffering…"
 // in the language the app shows.
-func Buffering() string { return In(i18n.Locale()).Buffering() }
+func Buffering() string {
+	return Catalog.Say("buffering", nil)
+}
 
 // Buffering says "Buffering…"
 // in the language of msgs.
@@ -2146,7 +2134,9 @@ func (msgs Messages) Buffering() string {
 
 // Preparing says "Preparing playback…"
 // in the language the app shows.
-func Preparing() string { return In(i18n.Locale()).Preparing() }
+func Preparing() string {
+	return Catalog.Say("preparing", nil)
+}
 
 // Preparing says "Preparing playback…"
 // in the language of msgs.
@@ -2156,7 +2146,9 @@ func (msgs Messages) Preparing() string {
 
 // Waited says "Waiting {time}"
 // in the language the app shows.
-func Waited(time_ string) string { return In(i18n.Locale()).Waited(time_) }
+func Waited(time_ string) string {
+	return Catalog.Say("waited", map[string]any{"time": time_})
+}
 
 // Waited says "Waiting {time}"
 // in the language of msgs.
@@ -2166,7 +2158,9 @@ func (msgs Messages) Waited(time_ string) string {
 
 // NoPicture says "The stream gave no picture."
 // in the language the app shows.
-func NoPicture() string { return In(i18n.Locale()).NoPicture() }
+func NoPicture() string {
+	return Catalog.Say("noPicture", nil)
+}
 
 // NoPicture says "The stream gave no picture."
 // in the language of msgs.
@@ -2176,7 +2170,9 @@ func (msgs Messages) NoPicture() string {
 
 // LoadSpeed says "{speed} MB/s"
 // in the language the app shows.
-func LoadSpeed(speed string) string { return In(i18n.Locale()).LoadSpeed(speed) }
+func LoadSpeed(speed string) string {
+	return Catalog.Say("loadSpeed", map[string]any{"speed": speed})
+}
 
 // LoadSpeed says "{speed} MB/s"
 // in the language of msgs.
@@ -2186,7 +2182,9 @@ func (msgs Messages) LoadSpeed(speed string) string {
 
 // LoadSpeedKB says "{speed} KB/s"
 // in the language the app shows.
-func LoadSpeedKB(speed string) string { return In(i18n.Locale()).LoadSpeedKB(speed) }
+func LoadSpeedKB(speed string) string {
+	return Catalog.Say("loadSpeedKB", map[string]any{"speed": speed})
+}
 
 // LoadSpeedKB says "{speed} KB/s"
 // in the language of msgs.
@@ -2196,7 +2194,9 @@ func (msgs Messages) LoadSpeedKB(speed string) string {
 
 // EpisodeNumber says "Episode {number}"
 // in the language the app shows.
-func EpisodeNumber(number string) string { return In(i18n.Locale()).EpisodeNumber(number) }
+func EpisodeNumber(number string) string {
+	return Catalog.Say("episodeNumber", map[string]any{"number": number})
+}
 
 // EpisodeNumber says "Episode {number}"
 // in the language of msgs.
@@ -2206,7 +2206,9 @@ func (msgs Messages) EpisodeNumber(number string) string {
 
 // CollapsePanel says "Hide panel"
 // in the language the app shows.
-func CollapsePanel() string { return In(i18n.Locale()).CollapsePanel() }
+func CollapsePanel() string {
+	return Catalog.Say("collapsePanel", nil)
+}
 
 // CollapsePanel says "Hide panel"
 // in the language of msgs.
@@ -2216,7 +2218,9 @@ func (msgs Messages) CollapsePanel() string {
 
 // ExpandPanel says "Show panel"
 // in the language the app shows.
-func ExpandPanel() string { return In(i18n.Locale()).ExpandPanel() }
+func ExpandPanel() string {
+	return Catalog.Say("expandPanel", nil)
+}
 
 // ExpandPanel says "Show panel"
 // in the language of msgs.
@@ -2226,7 +2230,9 @@ func (msgs Messages) ExpandPanel() string {
 
 // ListSeparator says ", "
 // in the language the app shows.
-func ListSeparator() string { return In(i18n.Locale()).ListSeparator() }
+func ListSeparator() string {
+	return Catalog.Say("listSeparator", nil)
+}
 
 // ListSeparator says ", "
 // in the language of msgs.
@@ -2236,7 +2242,9 @@ func (msgs Messages) ListSeparator() string {
 
 // SearchPlaceholder says "Search series, movies"
 // in the language the app shows.
-func SearchPlaceholder() string { return In(i18n.Locale()).SearchPlaceholder() }
+func SearchPlaceholder() string {
+	return Catalog.Say("searchPlaceholder", nil)
+}
 
 // SearchPlaceholder says "Search series, movies"
 // in the language of msgs.
@@ -2244,21 +2252,13 @@ func (msgs Messages) SearchPlaceholder() string {
 	return Catalog.Format(msgs.locale, "searchPlaceholder", nil)
 }
 
-// SearchIdle says "Search the catalog"
-// in the language the app shows.
-func SearchIdle() string { return In(i18n.Locale()).SearchIdle() }
-
-// SearchIdle says "Search the catalog"
-// in the language of msgs.
-func (msgs Messages) SearchIdle() string {
-	return Catalog.Format(msgs.locale, "searchIdle", nil)
-}
-
 // SearchRecent says "Recent"
 // in the language the app shows.
 //
 // Label of the keywords searched this session, beside the search box
-func SearchRecent() string { return In(i18n.Locale()).SearchRecent() }
+func SearchRecent() string {
+	return Catalog.Say("searchRecent", nil)
+}
 
 // SearchRecent says "Recent"
 // in the language of msgs.
@@ -2272,7 +2272,9 @@ func (msgs Messages) SearchRecent() string {
 // in the language the app shows.
 //
 // Heading of the recently searched keywords section on Search
-func SearchRecentlySearched() string { return In(i18n.Locale()).SearchRecentlySearched() }
+func SearchRecentlySearched() string {
+	return Catalog.Say("searchRecentlySearched", nil)
+}
 
 // SearchRecentlySearched says "Recently searched"
 // in the language of msgs.
@@ -2286,7 +2288,9 @@ func (msgs Messages) SearchRecentlySearched() string {
 // in the language the app shows.
 //
 // Heading of the followed shows section on the Search idle state
-func SearchFollowing() string { return In(i18n.Locale()).SearchFollowing() }
+func SearchFollowing() string {
+	return Catalog.Say("searchFollowing", nil)
+}
 
 // SearchFollowing says "Following"
 // in the language of msgs.
@@ -2301,7 +2305,7 @@ func (msgs Messages) SearchFollowing() string {
 //
 // Year and area footnote shown under a movie or undated search card
 func SearchYearArea(year string, area string) string {
-	return In(i18n.Locale()).SearchYearArea(year, area)
+	return Catalog.Say("searchYearArea", map[string]any{"year": year, "area": area})
 }
 
 // SearchYearArea says "{year} · {area}"
@@ -2312,53 +2316,13 @@ func (msgs Messages) SearchYearArea(year string, area string) string {
 	return Catalog.Format(msgs.locale, "searchYearArea", map[string]any{"year": year, "area": area})
 }
 
-// SearchIdleHint says "Search titles, people and tags from the source."
-// in the language the app shows.
-//
-// Line under the idle search page's heading
-func SearchIdleHint() string { return In(i18n.Locale()).SearchIdleHint() }
-
-// SearchIdleHint says "Search titles, people and tags from the source."
-// in the language of msgs.
-//
-// Line under the idle search page's heading
-func (msgs Messages) SearchIdleHint() string {
-	return Catalog.Format(msgs.locale, "searchIdleHint", nil)
-}
-
-// SearchIdleExample says "Try a title such as “dune”, or an actor's name."
-// in the language the app shows.
-//
-// Example keywords of the idle search page
-func SearchIdleExample() string { return In(i18n.Locale()).SearchIdleExample() }
-
-// SearchIdleExample says "Try a title such as “dune”, or an actor's name."
-// in the language of msgs.
-//
-// Example keywords of the idle search page
-func (msgs Messages) SearchIdleExample() string {
-	return Catalog.Format(msgs.locale, "searchIdleExample", nil)
-}
-
-// SearchRecentSession says "This session"
-// in the language the app shows.
-//
-// Note that the recent keywords last only for this session
-func SearchRecentSession() string { return In(i18n.Locale()).SearchRecentSession() }
-
-// SearchRecentSession says "This session"
-// in the language of msgs.
-//
-// Note that the recent keywords last only for this session
-func (msgs Messages) SearchRecentSession() string {
-	return Catalog.Format(msgs.locale, "searchRecentSession", nil)
-}
-
 // SearchNoResults says "No results for “{keyword}”"
 // in the language the app shows.
 //
 // Heading of a search that answered no titles
-func SearchNoResults(keyword string) string { return In(i18n.Locale()).SearchNoResults(keyword) }
+func SearchNoResults(keyword string) string {
+	return Catalog.Say("searchNoResults", map[string]any{"keyword": keyword})
+}
 
 // SearchNoResults says "No results for “{keyword}”"
 // in the language of msgs.
@@ -2373,7 +2337,9 @@ func (msgs Messages) SearchNoResults(keyword string) string {
 //
 // Explanation of a search that answered no titles; {source} is the source's
 // name
-func SearchNoResultsHint(source string) string { return In(i18n.Locale()).SearchNoResultsHint(source) }
+func SearchNoResultsHint(source string) string {
+	return Catalog.Say("searchNoResultsHint", map[string]any{"source": source})
+}
 
 // SearchNoResultsHint says "{source} answered nothing. Check the spelling, or search for what the title is known as."
 // in the language of msgs.
@@ -2384,31 +2350,13 @@ func (msgs Messages) SearchNoResultsHint(source string) string {
 	return Catalog.Format(msgs.locale, "searchNoResultsHint", map[string]any{"source": source})
 }
 
-// SearchStatus says "{status} · {episodes}"
-// in the language the app shows.
-//
-// A show's second line under a search result: whether it is still updating
-// or complete, then its episodes when the source names a count, as in
-// “Updating · 8 episodes”.
-func SearchStatus(status string, episodes string) string {
-	return In(i18n.Locale()).SearchStatus(status, episodes)
-}
-
-// SearchStatus says "{status} · {episodes}"
-// in the language of msgs.
-//
-// A show's second line under a search result: whether it is still updating
-// or complete, then its episodes when the source names a count, as in
-// “Updating · 8 episodes”.
-func (msgs Messages) SearchStatus(status string, episodes string) string {
-	return Catalog.Format(msgs.locale, "searchStatus", map[string]any{"status": status, "episodes": episodes})
-}
-
 // SearchTitles says "{count, plural, one {# title} other {# titles}}"
 // in the language the app shows.
 //
 // How many titles a shelf holds, beside its name
-func SearchTitles(count int) string { return In(i18n.Locale()).SearchTitles(count) }
+func SearchTitles(count int) string {
+	return Catalog.Say("searchTitles", map[string]any{"count": count})
+}
 
 // SearchTitles says "{count, plural, one {# title} other {# titles}}"
 // in the language of msgs.
@@ -2418,27 +2366,13 @@ func (msgs Messages) SearchTitles(count int) string {
 	return Catalog.Format(msgs.locale, "searchTitles", map[string]any{"count": count})
 }
 
-// SearchLastQuery says "Last search"
-// in the language the app shows.
-//
-// Shelf head over the titles the last keyword answered, while the box is
-// empty.
-func SearchLastQuery() string { return In(i18n.Locale()).SearchLastQuery() }
-
-// SearchLastQuery says "Last search"
-// in the language of msgs.
-//
-// Shelf head over the titles the last keyword answered, while the box is
-// empty.
-func (msgs Messages) SearchLastQuery() string {
-	return Catalog.Format(msgs.locale, "searchLastQuery", nil)
-}
-
 // SearchSearchAgain says "Search again"
 // in the language the app shows.
 //
 // Button that runs the last keyword once more.
-func SearchSearchAgain() string { return In(i18n.Locale()).SearchSearchAgain() }
+func SearchSearchAgain() string {
+	return Catalog.Say("searchSearchAgain", nil)
+}
 
 // SearchSearchAgain says "Search again"
 // in the language of msgs.
@@ -2453,7 +2387,9 @@ func (msgs Messages) SearchSearchAgain() string {
 //
 // Says how to search again after a keyword answered nothing, without naming
 // keywords.
-func SearchNoResultsHintAgain() string { return In(i18n.Locale()).SearchNoResultsHintAgain() }
+func SearchNoResultsHintAgain() string {
+	return Catalog.Say("searchNoResultsHintAgain", nil)
+}
 
 // SearchNoResultsHintAgain says "Try a shorter title, or browse the library by category."
 // in the language of msgs.
@@ -2468,7 +2404,9 @@ func (msgs Messages) SearchNoResultsHintAgain() string {
 // in the language the app shows.
 //
 // Line that points to the resource library under an empty search
-func SearchBrowseLibrary() string { return In(i18n.Locale()).SearchBrowseLibrary() }
+func SearchBrowseLibrary() string {
+	return Catalog.Say("searchBrowseLibrary", nil)
+}
 
 // SearchBrowseLibrary says "You can also browse the library by category."
 // in the language of msgs.
@@ -2482,7 +2420,9 @@ func (msgs Messages) SearchBrowseLibrary() string {
 // in the language the app shows.
 //
 // Primary button on empty search state that navigates to the library page
-func SearchBrowseLibraryAction() string { return In(i18n.Locale()).SearchBrowseLibraryAction() }
+func SearchBrowseLibraryAction() string {
+	return Catalog.Say("searchBrowseLibraryAction", nil)
+}
 
 // SearchBrowseLibraryAction says "Go to Library"
 // in the language of msgs.
@@ -2492,25 +2432,13 @@ func (msgs Messages) SearchBrowseLibraryAction() string {
 	return Catalog.Format(msgs.locale, "searchBrowseLibraryAction", nil)
 }
 
-// SearchClearQuery says "Clear keyword"
-// in the language the app shows.
-//
-// Lightweight button on empty search state that clears the search input
-func SearchClearQuery() string { return In(i18n.Locale()).SearchClearQuery() }
-
-// SearchClearQuery says "Clear keyword"
-// in the language of msgs.
-//
-// Lightweight button on empty search state that clears the search input
-func (msgs Messages) SearchClearQuery() string {
-	return Catalog.Format(msgs.locale, "searchClearQuery", nil)
-}
-
 // SearchClearInput says "Clear"
 // in the language the app shows.
 //
 // Inline button inside the search input box that clears the typed text
-func SearchClearInput() string { return In(i18n.Locale()).SearchClearInput() }
+func SearchClearInput() string {
+	return Catalog.Say("searchClearInput", nil)
+}
 
 // SearchClearInput says "Clear"
 // in the language of msgs.
@@ -2524,7 +2452,9 @@ func (msgs Messages) SearchClearInput() string {
 // in the language the app shows.
 //
 // Episodes a show that still airs has reached, as its search card says
-func EpisodesUpdating(count string) string { return In(i18n.Locale()).EpisodesUpdating(count) }
+func EpisodesUpdating(count string) string {
+	return Catalog.Say("episodesUpdating", map[string]any{"count": count})
+}
 
 // EpisodesUpdating says "Up to episode {count}"
 // in the language of msgs.
@@ -2538,7 +2468,9 @@ func (msgs Messages) EpisodesUpdating(count string) string {
 // in the language the app shows.
 //
 // Episodes a finished show holds, as its search card says
-func EpisodesComplete(count int) string { return In(i18n.Locale()).EpisodesComplete(count) }
+func EpisodesComplete(count int) string {
+	return Catalog.Say("episodesComplete", map[string]any{"count": count})
+}
 
 // EpisodesComplete says "{count, plural, one {# episode} other {# episodes}}"
 // in the language of msgs.
@@ -2552,7 +2484,9 @@ func (msgs Messages) EpisodesComplete(count int) string {
 // in the language the app shows.
 //
 // Name of the control that switches the episode panel between its layouts.
-func PanelView() string { return In(i18n.Locale()).PanelView() }
+func PanelView() string {
+	return Catalog.Say("panelView", nil)
+}
 
 // PanelView says "Episode view"
 // in the language of msgs.
@@ -2566,7 +2500,9 @@ func (msgs Messages) PanelView() string {
 // in the language the app shows.
 //
 // Layout chosen by what the episode titles look like.
-func PanelViewAuto() string { return In(i18n.Locale()).PanelViewAuto() }
+func PanelViewAuto() string {
+	return Catalog.Say("panelViewAuto", nil)
+}
 
 // PanelViewAuto says "Auto"
 // in the language of msgs.
@@ -2580,7 +2516,9 @@ func (msgs Messages) PanelViewAuto() string {
 // in the language the app shows.
 //
 // Rows of episodes with their stills.
-func PanelViewList() string { return In(i18n.Locale()).PanelViewList() }
+func PanelViewList() string {
+	return Catalog.Say("panelViewList", nil)
+}
 
 // PanelViewList says "List"
 // in the language of msgs.
@@ -2594,7 +2532,9 @@ func (msgs Messages) PanelViewList() string {
 // in the language the app shows.
 //
 // A numbered matrix of episodes.
-func PanelViewGrid() string { return In(i18n.Locale()).PanelViewGrid() }
+func PanelViewGrid() string {
+	return Catalog.Say("panelViewGrid", nil)
+}
 
 // PanelViewGrid says "Grid"
 // in the language of msgs.
@@ -2608,7 +2548,9 @@ func (msgs Messages) PanelViewGrid() string {
 // in the language the app shows.
 //
 // Episodes grouped by number, then by the version of each.
-func PanelViewGrouped() string { return In(i18n.Locale()).PanelViewGrouped() }
+func PanelViewGrouped() string {
+	return Catalog.Say("panelViewGrouped", nil)
+}
 
 // PanelViewGrouped says "Grouped"
 // in the language of msgs.
@@ -2622,7 +2564,9 @@ func (msgs Messages) PanelViewGrouped() string {
 // in the language the app shows.
 //
 // A searchable list narrowed to one kind of video.
-func PanelViewFilter() string { return In(i18n.Locale()).PanelViewFilter() }
+func PanelViewFilter() string {
+	return Catalog.Say("panelViewFilter", nil)
+}
 
 // PanelViewFilter says "Filter"
 // in the language of msgs.
@@ -2636,7 +2580,9 @@ func (msgs Messages) PanelViewFilter() string {
 // in the language the app shows.
 //
 // Name of the control that picks the order inside a group.
-func PanelSortLabel() string { return In(i18n.Locale()).PanelSortLabel() }
+func PanelSortLabel() string {
+	return Catalog.Say("panelSortLabel", nil)
+}
 
 // PanelSortLabel says "Sort episodes"
 // in the language of msgs.
@@ -2650,7 +2596,9 @@ func (msgs Messages) PanelSortLabel() string {
 // in the language the app shows.
 //
 // Order episodes by the day they aired.
-func PanelSortByDate() string { return In(i18n.Locale()).PanelSortByDate() }
+func PanelSortByDate() string {
+	return Catalog.Say("panelSortByDate", nil)
+}
 
 // PanelSortByDate says "By date"
 // in the language of msgs.
@@ -2664,7 +2612,9 @@ func (msgs Messages) PanelSortByDate() string {
 // in the language the app shows.
 //
 // Order episodes by what kind of video they are.
-func PanelSortByKind() string { return In(i18n.Locale()).PanelSortByKind() }
+func PanelSortByKind() string {
+	return Catalog.Say("panelSortByKind", nil)
+}
 
 // PanelSortByKind says "By kind"
 // in the language of msgs.
@@ -2678,7 +2628,9 @@ func (msgs Messages) PanelSortByKind() string {
 // in the language the app shows.
 //
 // Head over the row of episode numbers that scrolls to a group.
-func PanelJumpTo() string { return In(i18n.Locale()).PanelJumpTo() }
+func PanelJumpTo() string {
+	return Catalog.Say("panelJumpTo", nil)
+}
 
 // PanelJumpTo says "Jump to"
 // in the language of msgs.
@@ -2692,7 +2644,9 @@ func (msgs Messages) PanelJumpTo() string {
 // in the language the app shows.
 //
 // Group of videos whose titles carry no episode number.
-func PanelSpecials() string { return In(i18n.Locale()).PanelSpecials() }
+func PanelSpecials() string {
+	return Catalog.Say("panelSpecials", nil)
+}
 
 // PanelSpecials says "Specials"
 // in the language of msgs.
@@ -2707,7 +2661,7 @@ func (msgs Messages) PanelSpecials() string {
 //
 // How much of a numbered run the viewer has seen.
 func PanelWatched(watched string, total string) string {
-	return In(i18n.Locale()).PanelWatched(watched, total)
+	return Catalog.Say("panelWatched", map[string]any{"watched": watched, "total": total})
 }
 
 // PanelWatched says "{watched} of {total} watched"
@@ -2722,7 +2676,9 @@ func (msgs Messages) PanelWatched(watched string, total string) string {
 // in the language the app shows.
 //
 // Reveals the versions of an episode the panel keeps folded.
-func PanelShowMore(count string) string { return In(i18n.Locale()).PanelShowMore(count) }
+func PanelShowMore(count string) string {
+	return Catalog.Say("panelShowMore", map[string]any{"count": count})
+}
 
 // PanelShowMore says "Show {count} more"
 // in the language of msgs.
@@ -2736,7 +2692,9 @@ func (msgs Messages) PanelShowMore(count string) string {
 // in the language the app shows.
 //
 // Said when a search narrows the list to nothing.
-func PanelNoMatch() string { return In(i18n.Locale()).PanelNoMatch() }
+func PanelNoMatch() string {
+	return Catalog.Say("panelNoMatch", nil)
+}
 
 // PanelNoMatch says "No episode matches"
 // in the language of msgs.
@@ -2750,7 +2708,9 @@ func (msgs Messages) PanelNoMatch() string {
 // in the language the app shows.
 //
 // Warns that playing on stays inside the filtered kind of video.
-func PanelFilterOn(kind string) string { return In(i18n.Locale()).PanelFilterOn(kind) }
+func PanelFilterOn(kind string) string {
+	return Catalog.Say("panelFilterOn", map[string]any{"kind": kind})
+}
 
 // PanelFilterOn says "Autoplay keeps to {kind}"
 // in the language of msgs.
@@ -2764,7 +2724,9 @@ func (msgs Messages) PanelFilterOn(kind string) string {
 // in the language the app shows.
 //
 // Says how to get back to plain episode order.
-func PanelFilterOff() string { return In(i18n.Locale()).PanelFilterOff() }
+func PanelFilterOff() string {
+	return Catalog.Say("panelFilterOff", nil)
+}
 
 // PanelFilterOff says "Clear the filter to play in episode order"
 // in the language of msgs.
@@ -2778,7 +2740,9 @@ func (msgs Messages) PanelFilterOff() string {
 // in the language the app shows.
 //
 // How many videos of the filtered kind there are.
-func PanelFound(count string, kind string) string { return In(i18n.Locale()).PanelFound(count, kind) }
+func PanelFound(count string, kind string) string {
+	return Catalog.Say("panelFound", map[string]any{"count": count, "kind": kind})
+}
 
 // PanelFound says "{count} in {kind}"
 // in the language of msgs.
@@ -2792,7 +2756,9 @@ func (msgs Messages) PanelFound(count string, kind string) string {
 // in the language the app shows.
 //
 // How many issues the collected videos belong to.
-func PanelIssueCount(count string) string { return In(i18n.Locale()).PanelIssueCount(count) }
+func PanelIssueCount(count string) string {
+	return Catalog.Say("panelIssueCount", map[string]any{"count": count})
+}
 
 // PanelIssueCount says "{count} issues"
 // in the language of msgs.
@@ -2806,7 +2772,9 @@ func (msgs Messages) PanelIssueCount(count string) string {
 // in the language the app shows.
 //
 // How many videos the title offers on this line.
-func PanelVideoCount(count string) string { return In(i18n.Locale()).PanelVideoCount(count) }
+func PanelVideoCount(count string) string {
+	return Catalog.Say("panelVideoCount", map[string]any{"count": count})
+}
 
 // PanelVideoCount says "{count} videos"
 // in the language of msgs.
@@ -2820,7 +2788,9 @@ func (msgs Messages) PanelVideoCount(count string) string {
 // in the language the app shows.
 //
 // Head over a grouped list, naming the issue being watched.
-func PanelIssueLabel(number string) string { return In(i18n.Locale()).PanelIssueLabel(number) }
+func PanelIssueLabel(number string) string {
+	return Catalog.Say("panelIssueLabel", map[string]any{"number": number})
+}
 
 // PanelIssueLabel says "Issue {number}"
 // in the language of msgs.
@@ -2835,7 +2805,9 @@ func (msgs Messages) PanelIssueLabel(number string) string {
 //
 // Sits under an issue number in a grouped list, saying how many videos that
 // one issue holds.
-func PanelIssueVideos(count string) string { return In(i18n.Locale()).PanelIssueVideos(count) }
+func PanelIssueVideos(count string) string {
+	return Catalog.Say("panelIssueVideos", map[string]any{"count": count})
+}
 
 // PanelIssueVideos says "{count} videos"
 // in the language of msgs.
@@ -2852,7 +2824,7 @@ func (msgs Messages) PanelIssueVideos(count string) string {
 // Sits under the unnumbered group of a grouped list, saying how many videos
 // carry no issue number.
 func PanelUnnumberedVideos(count string) string {
-	return In(i18n.Locale()).PanelUnnumberedVideos(count)
+	return Catalog.Say("panelUnnumberedVideos", map[string]any{"count": count})
 }
 
 // PanelUnnumberedVideos says "{count} unnumbered"
@@ -2868,7 +2840,9 @@ func (msgs Messages) PanelUnnumberedVideos(count string) string {
 // in the language the app shows.
 //
 // Folds an episode the viewer opened back to its first few versions.
-func PanelShowLess() string { return In(i18n.Locale()).PanelShowLess() }
+func PanelShowLess() string {
+	return Catalog.Say("panelShowLess", nil)
+}
 
 // PanelShowLess says "Show less"
 // in the language of msgs.
@@ -2882,7 +2856,9 @@ func (msgs Messages) PanelShowLess() string {
 // in the language the app shows.
 //
 // Legend word for the episode on screen.
-func PanelStatePlaying() string { return In(i18n.Locale()).PanelStatePlaying() }
+func PanelStatePlaying() string {
+	return Catalog.Say("panelStatePlaying", nil)
+}
 
 // PanelStatePlaying says "Playing"
 // in the language of msgs.
@@ -2896,7 +2872,9 @@ func (msgs Messages) PanelStatePlaying() string {
 // in the language the app shows.
 //
 // The episode itself, without the extras around it.
-func PanelKindMain() string { return In(i18n.Locale()).PanelKindMain() }
+func PanelKindMain() string {
+	return Catalog.Say("panelKindMain", nil)
+}
 
 // PanelKindMain says "Main"
 // in the language of msgs.
@@ -2910,7 +2888,9 @@ func (msgs Messages) PanelKindMain() string {
 // in the language the app shows.
 //
 // A cut of the episode without the studio's inserts.
-func PanelKindPure() string { return In(i18n.Locale()).PanelKindPure() }
+func PanelKindPure() string {
+	return Catalog.Say("panelKindPure", nil)
+}
 
 // PanelKindPure says "Pure"
 // in the language of msgs.
@@ -2924,7 +2904,9 @@ func (msgs Messages) PanelKindPure() string {
 // in the language the app shows.
 //
 // A side clip that is not part of the episode.
-func PanelKindExtra() string { return In(i18n.Locale()).PanelKindExtra() }
+func PanelKindExtra() string {
+	return Catalog.Say("panelKindExtra", nil)
+}
 
 // PanelKindExtra says "Extras"
 // in the language of msgs.
@@ -2938,7 +2920,9 @@ func (msgs Messages) PanelKindExtra() string {
 // in the language the app shows.
 //
 // A preview that comes before the episode.
-func PanelKindTrailer() string { return In(i18n.Locale()).PanelKindTrailer() }
+func PanelKindTrailer() string {
+	return Catalog.Say("panelKindTrailer", nil)
+}
 
 // PanelKindTrailer says "Trailer"
 // in the language of msgs.
@@ -2952,7 +2936,9 @@ func (msgs Messages) PanelKindTrailer() string {
 // in the language the app shows.
 //
 // Footage of how the episode was made.
-func PanelKindBehind() string { return In(i18n.Locale()).PanelKindBehind() }
+func PanelKindBehind() string {
+	return Catalog.Say("panelKindBehind", nil)
+}
 
 // PanelKindBehind says "Behind the scenes"
 // in the language of msgs.
@@ -2966,7 +2952,9 @@ func (msgs Messages) PanelKindBehind() string {
 // in the language the app shows.
 //
 // The first half of a two-part episode.
-func PanelPartTop() string { return In(i18n.Locale()).PanelPartTop() }
+func PanelPartTop() string {
+	return Catalog.Say("panelPartTop", nil)
+}
 
 // PanelPartTop says "Part one"
 // in the language of msgs.
@@ -2980,7 +2968,9 @@ func (msgs Messages) PanelPartTop() string {
 // in the language the app shows.
 //
 // The second half of a two-part episode.
-func PanelPartBottom() string { return In(i18n.Locale()).PanelPartBottom() }
+func PanelPartBottom() string {
+	return Catalog.Say("panelPartBottom", nil)
+}
 
 // PanelPartBottom says "Part two"
 // in the language of msgs.
@@ -2994,7 +2984,9 @@ func (msgs Messages) PanelPartBottom() string {
 // in the language the app shows.
 //
 // The middle of a three-part episode.
-func PanelPartMiddle() string { return In(i18n.Locale()).PanelPartMiddle() }
+func PanelPartMiddle() string {
+	return Catalog.Say("panelPartMiddle", nil)
+}
 
 // PanelPartMiddle says "Middle part"
 // in the language of msgs.
@@ -3008,7 +3000,9 @@ func (msgs Messages) PanelPartMiddle() string {
 // in the language the app shows.
 //
 // An episode the viewer has already played.
-func PanelStateWatched() string { return In(i18n.Locale()).PanelStateWatched() }
+func PanelStateWatched() string {
+	return Catalog.Say("panelStateWatched", nil)
+}
 
 // PanelStateWatched says "Watched"
 // in the language of msgs.
@@ -3022,7 +3016,9 @@ func (msgs Messages) PanelStateWatched() string {
 // in the language the app shows.
 //
 // An episode the viewer has not played.
-func PanelStateUnwatched() string { return In(i18n.Locale()).PanelStateUnwatched() }
+func PanelStateUnwatched() string {
+	return Catalog.Say("panelStateUnwatched", nil)
+}
 
 // PanelStateUnwatched says "Not watched"
 // in the language of msgs.
@@ -3036,7 +3032,9 @@ func (msgs Messages) PanelStateUnwatched() string {
 // in the language the app shows.
 //
 // A number the source has no video for.
-func PanelStateMissing() string { return In(i18n.Locale()).PanelStateMissing() }
+func PanelStateMissing() string {
+	return Catalog.Say("panelStateMissing", nil)
+}
 
 // PanelStateMissing says "No source"
 // in the language of msgs.
@@ -3050,7 +3048,9 @@ func (msgs Messages) PanelStateMissing() string {
 // in the language the app shows.
 //
 // Name of the box that searches this title's episodes.
-func PanelSearchLabel() string { return In(i18n.Locale()).PanelSearchLabel() }
+func PanelSearchLabel() string {
+	return Catalog.Say("panelSearchLabel", nil)
+}
 
 // PanelSearchLabel says "Search episodes"
 // in the language of msgs.
@@ -3064,7 +3064,9 @@ func (msgs Messages) PanelSearchLabel() string {
 // in the language the app shows.
 //
 // Application menu command that checks for a newer version
-func CheckForUpdates() string { return In(i18n.Locale()).CheckForUpdates() }
+func CheckForUpdates() string {
+	return Catalog.Say("checkForUpdates", nil)
+}
 
 // CheckForUpdates says "Check for Updates…"
 // in the language of msgs.
@@ -3078,7 +3080,9 @@ func (msgs Messages) CheckForUpdates() string {
 // in the language the app shows.
 //
 // Update setting that checks for new versions in the background
-func AutomaticChecks() string { return In(i18n.Locale()).AutomaticChecks() }
+func AutomaticChecks() string {
+	return Catalog.Say("automaticChecks", nil)
+}
 
 // AutomaticChecks says "Check automatically"
 // in the language of msgs.
@@ -3093,7 +3097,9 @@ func (msgs Messages) AutomaticChecks() string {
 //
 // Settings row naming the version in force; {version} is the running
 // version
-func UpdateVersion(version string) string { return In(i18n.Locale()).UpdateVersion(version) }
+func UpdateVersion(version string) string {
+	return Catalog.Say("updateVersion", map[string]any{"version": version})
+}
 
 // UpdateVersion says "Version {version}"
 // in the language of msgs.
@@ -3109,7 +3115,9 @@ func (msgs Messages) UpdateVersion(version string) string {
 //
 // Settings row naming the newer version a check found; {version} is the new
 // version
-func UpdateAvailable(version string) string { return In(i18n.Locale()).UpdateAvailable(version) }
+func UpdateAvailable(version string) string {
+	return Catalog.Say("updateAvailable", map[string]any{"version": version})
+}
 
 // UpdateAvailable says "Version {version} is available"
 // in the language of msgs.
@@ -3120,25 +3128,13 @@ func (msgs Messages) UpdateAvailable(version string) string {
 	return Catalog.Format(msgs.locale, "updateAvailable", map[string]any{"version": version})
 }
 
-// UpdateUpToDate says "Up to date"
-// in the language the app shows.
-//
-// Settings row when the running version is the newest
-func UpdateUpToDate() string { return In(i18n.Locale()).UpdateUpToDate() }
-
-// UpdateUpToDate says "Up to date"
-// in the language of msgs.
-//
-// Settings row when the running version is the newest
-func (msgs Messages) UpdateUpToDate() string {
-	return Catalog.Format(msgs.locale, "updateUpToDate", nil)
-}
-
 // UpdateSettings says "App version"
 // in the language the app shows.
 //
 // Group title for the update settings
-func UpdateSettings() string { return In(i18n.Locale()).UpdateSettings() }
+func UpdateSettings() string {
+	return Catalog.Say("updateSettings", nil)
+}
 
 // UpdateSettings says "App version"
 // in the language of msgs.
@@ -3153,7 +3149,9 @@ func (msgs Messages) UpdateSettings() string {
 //
 // Accessible name of the switch that turns background update checks on or
 // off
-func AutomaticChecksSwitch() string { return In(i18n.Locale()).AutomaticChecksSwitch() }
+func AutomaticChecksSwitch() string {
+	return Catalog.Say("automaticChecksSwitch", nil)
+}
 
 // AutomaticChecksSwitch says "Automatic update checks"
 // in the language of msgs.
