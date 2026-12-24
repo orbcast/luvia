@@ -939,15 +939,6 @@ func partialSize(path string) int64 {
 	return info.Size()
 }
 
-// fileSize is partialSize with the error kept, for span validation.
-func fileSize(path string) (int64, error) {
-	info, err := os.Stat(path)
-	if err != nil {
-		return 0, err
-	}
-	return info.Size(), nil
-}
-
 // hostOf names an upstream host without parsing a URL again.
 func hostOf(raw string) string {
 	parsed, err := url.Parse(raw)
@@ -955,24 +946,6 @@ func hostOf(raw string) string {
 		return raw
 	}
 	return parsed.Host
-}
-
-// headSize asks upstream for the object size, returning -1 when it cannot tell.
-func (c *Cache) headSize(ctx context.Context, raw string) int64 {
-	request, err := http.NewRequestWithContext(ctx, http.MethodHead, raw, nil)
-	if err != nil {
-		return -1
-	}
-	c.setHeaders(request, raw)
-	response, err := c.client.Do(request)
-	if err != nil {
-		return -1
-	}
-	defer response.Body.Close()
-	if response.StatusCode != http.StatusOK {
-		return -1
-	}
-	return response.ContentLength
 }
 
 // passthrough streams the original request upstream without caching, preserving

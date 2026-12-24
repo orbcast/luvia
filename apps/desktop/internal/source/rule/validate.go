@@ -50,12 +50,6 @@ var KnownFunctions = map[string]functionSpec{
 	"aesDecrypt":   {minArgs: 3, maxArgs: 4},
 }
 
-// FunctionKnown reports whether name is part of the function table.
-func FunctionKnown(name string) bool {
-	_, ok := KnownFunctions[name]
-	return ok
-}
-
 type outputKind string
 
 const (
