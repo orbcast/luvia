@@ -81,11 +81,13 @@ type spool struct {
 	// whether it refuses to.
 	ranged, whole bool
 	// list is whether the object is a playlist, stored once it is rewritten.
-	list, done bool
-	err        error
-	fails      int
-	pulls      []*pull
-	readers    []*reader
+	// closing is whether somebody is giving the object its name, and done
+	// whether it has it, which never holds before have tells of every byte.
+	list, closing, done bool
+	err                 error
+	fails               int
+	pulls               []*pull
+	readers             []*reader
 	// kept is whether the bytes are wanted without a reader: a playback had
 	// some, or they are fetched ahead of it.
 	kept  bool
@@ -594,7 +596,8 @@ func (s *spool) put(p *pull, data []byte) (stop bool, err error) {
 	s.mu.Lock()
 	before := s.have.total()
 	have := s.have.with(at, at+int64(len(data)))
-	added, full := have.total()-before, s.size >= 0 && have.until(0) >= s.size
+	added, full := have.total()-before, s.unnamed(have)
+	s.closing = s.closing || full
 	moved := s.moved
 	s.mu.Unlock()
 	_, _ = moved.Write(data)
@@ -610,6 +613,11 @@ func (s *spool) put(p *pull, data []byte) (stop bool, err error) {
 	}
 	s.mu.Lock()
 	s.have = s.have.with(at, at+int64(len(data)))
+	s.done = s.done || full
+	// Two requests may bring the last bytes at once, neither knowing of the
+	// other's.
+	late := s.unnamed(s.have)
+	s.closing = s.closing || late
 	p.last = time.Now()
 	if added > 0 {
 		s.fails = 0 // the same bytes over again are no way on
@@ -625,13 +633,28 @@ func (s *spool) put(p *pull, data []byte) (stop bool, err error) {
 	if !stop {
 		s.split(p)
 	}
-	due := !s.done && s.have.total()-s.saved >= saveEvery
+	due := !s.closing && s.have.total()-s.saved >= saveEvery
 	s.tell()
 	s.mu.Unlock()
+	if late {
+		if err := s.complete(); err != nil {
+			return true, err
+		}
+		s.mu.Lock()
+		s.done = true
+		s.tell()
+		s.mu.Unlock()
+	}
 	if due {
 		s.save()
 	}
 	return stop, nil
+}
+
+// unnamed is whether have is all of an object nobody has given its name yet. The
+// caller holds mu.
+func (s *spool) unnamed(have spans) bool {
+	return !s.closing && s.size >= 0 && have.until(0) >= s.size
 }
 
 // finish ends a request whose answer ended.
@@ -646,6 +669,7 @@ func (s *spool) finish(p *pull) error {
 	if unknown {
 		err := s.complete()
 		s.mu.Lock()
+		s.done = err == nil
 		s.tell()
 		s.mu.Unlock()
 		return err
@@ -659,7 +683,8 @@ func (s *spool) finish(p *pull) error {
 	return nil
 }
 
-// complete gives the finished object its name.
+// complete gives the finished object its name. The caller says that it is done,
+// together with what is held.
 func (s *spool) complete() error {
 	s.fileMu.Lock()
 	defer s.fileMu.Unlock()
@@ -678,7 +703,6 @@ func (s *spool) complete() error {
 	}
 	s.file = file
 	s.mu.Lock()
-	s.done = err == nil
 	s.moved.settle()
 	s.moved = nil
 	s.mu.Unlock()
@@ -707,7 +731,7 @@ func (s *spool) playlist(response *http.Response, head []byte) error {
 	n := int64(len(body))
 	s.c.addSize(s.c.pathOf(s.key), n)
 	s.mu.Lock()
-	s.list, s.opened, s.size, s.have = true, true, n, spans{{0, n}}
+	s.list, s.opened, s.done, s.size, s.have = true, true, true, n, spans{{0, n}}
 	s.tell()
 	s.mu.Unlock()
 	return nil
