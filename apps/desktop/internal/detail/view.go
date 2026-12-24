@@ -164,7 +164,7 @@ func (p *Page) coverPoster(c *ui.Context, t *ui.Theme, m locales.Messages, width
 		if p.deps.Images != nil && p.detail.PosterURL != "" {
 			if bitmap := p.deps.Images.Bitmap(p.detail.PosterURL); bitmap != nil {
 				ui.Image(c, bitmap).Absolute().Left(0).Right(0).Top(0).Bottom(0).
-					Fit(ui.Cover).Transition(ui.ElementTransition{Duration: 220 * time.Millisecond, Enter: &ui.Motion{Opacity: 0}})
+					Fit(ui.Contain).Transition(ui.ElementTransition{Duration: 220 * time.Millisecond, Enter: &ui.Motion{Opacity: 0}})
 				return
 			}
 			p.invalidate()

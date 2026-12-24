@@ -167,3 +167,118 @@ func TestPosterPlayOverlayPositionIsAbsolute(t *testing.T) {
 		t.Fatalf("frame shrank unexpectedly on hover: before=%+v after=%+v", before, after)
 	}
 }
+
+func TestPosterDoesNotCropNon2x3Artwork(t *testing.T) {
+	// Serve a wide 4:3 poster (yellow body, red left/right edge stripes) and a
+	// tall 1:2 poster (yellow body, red top/bottom edge stripes). With ui.Cover
+	// in a 2:3 frame, the red stripes are cropped out; with ui.Contain they
+	// stay visible inside the frame.
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var img *image.RGBA
+		switch r.URL.Path {
+		case "/wide.png":
+			img = image.NewRGBA(image.Rect(0, 0, 120, 90))
+			for y := range 90 {
+				for x := range 120 {
+					c := color.RGBA{R: 230, G: 210, B: 40, A: 255}
+					if x < 6 || x >= 114 {
+						c = color.RGBA{R: 230, G: 30, B: 30, A: 255}
+					}
+					img.Set(x, y, c)
+				}
+			}
+		case "/tall.png":
+			img = image.NewRGBA(image.Rect(0, 0, 60, 120))
+			for y := range 120 {
+				for x := range 60 {
+					c := color.RGBA{R: 230, G: 210, B: 40, A: 255}
+					if y < 6 || y >= 114 {
+						c = color.RGBA{R: 230, G: 30, B: 30, A: 255}
+					}
+					img.Set(x, y, c)
+				}
+			}
+		default:
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "image/png")
+		_ = png.Encode(w, img)
+	}))
+	defer srv.Close()
+
+	loader := media.New(t.TempDir(), media.Options{Client: srv.Client()})
+	loader.SetRunner(func(fn func()) { fn() })
+
+	load := func(url string) {
+		_ = loader.Bitmap(url)
+		deadline := time.Now().Add(2 * time.Second)
+		for loader.Bitmap(url) == nil && time.Now().Before(deadline) {
+			time.Sleep(10 * time.Millisecond)
+		}
+		if loader.Bitmap(url) == nil {
+			t.Fatalf("expected bitmap %s to load", url)
+		}
+	}
+
+	hasRed := func(img *image.RGBA, x0, y0, x1, y1 int) bool {
+		for y := y0; y < y1; y++ {
+			for x := x0; x < x1; x++ {
+				px := img.RGBAAt(x, y)
+				if px.R > 180 && px.G < 80 && px.B < 80 {
+					return true
+				}
+			}
+		}
+		return false
+	}
+
+	cases := []struct {
+		name string
+		path string
+		edge func(r ui.Rect) (x0, y0, x1, y1 int)
+	}{
+		{
+			name: "wide poster preserves left edge",
+			path: "/wide.png",
+			edge: func(r ui.Rect) (int, int, int, int) {
+				return int(r.X) + 1, int(r.Y + r.H*0.4), int(r.X) + 20, int(r.Y + r.H*0.6)
+			},
+		},
+		{
+			name: "tall poster preserves top edge",
+			path: "/tall.png",
+			edge: func(r ui.Rect) (int, int, int, int) {
+				return int(r.X + r.W*0.4), int(r.Y) + 1, int(r.X + r.W*0.6), int(r.Y) + 20
+			},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			url := srv.URL + tc.path
+			load(url)
+			card := testCard()
+			card.PosterURL = url
+			deps := Deps{Images: loader}
+			const cardW = float32(180)
+			tt := ui.NewTester(func(c *ui.Context) {
+				theme := design.Theme(c.Theme())
+				c.SetTheme(&theme)
+				deps.View(c, &theme, locales.In("en"), card, cardW, 0, Actions{})
+			}, 400, 400)
+			tt.Frame()
+			tt.Advance(300 * time.Millisecond)
+			tt.Frame()
+
+			frameRect, ok := tt.Find(card.Title)
+			if !ok {
+				t.Fatal("expected poster frame element")
+			}
+			x0, y0, x1, y1 := tc.edge(frameRect)
+			if !hasRed(tt.Image(), x0, y0, x1, y1) {
+				t.Fatalf("expected uncropped red edge stripe inside (%d,%d)-(%d,%d) of frame %+v", x0, y0, x1, y1, frameRect)
+			}
+		})
+	}
+}
