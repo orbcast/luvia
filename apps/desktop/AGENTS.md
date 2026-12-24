@@ -38,13 +38,13 @@
 
 ## MyGo UI 生命周期与线程
 
-详细指南见 [mygo-maintenance](../../.agents/skills/mygo-maintenance/SKILL.md)。通用 UI 设计原则遵循根目录规范。
+先读固定版本自带的指南：`go tool mygo skills get maintenance`。
 
-- `view` 根据 app 状态构建控件，可能因一次输入重建多帧；不在无条件渲染代码中执行 I/O、启动 goroutine 或触发外部副作用，副作用由处理的动作或显式任务触发。
-- 元素与构建期值会过期：不存进 app 状态、worker 或闭包跨帧使用，也不把 `ui.Context` 带入后台任务。持久身份使用 `.Key(key)`、`.Bind(&handle)`、`.FocusBind`。
-- `Changed` / `Submitted` 在下一构建阶段报告，绑定值在构造后更新。派生值写回放在动作回调中，避免每帧计算覆盖用户输入。
-- 状态变更在 UI 线程进行，慢任务放后台，通过 `Window.Update` 发布结果，取消或丢弃过期任务结果。不能用重绘请求代替状态同步。
-- 遍历集合时延后增删，避免下标错位；长列表、表格使用 `ui.List`、`ui.Table`、`ui.Grid` 等虚拟化控件。
+- 视图是只运行一次的 `func()`；状态放在 `ui.NewSignal` / `ui.NewSignalFunc` / `ui.NewMemo`，属性传信号或函数才会跟随。组件体里直接读信号只读一次，`Tester.Untracked()` 必须为空。
+- 会变的结构用 `ui.Show`、`ui.For`、`ui.Dynamic`，`For` 的键取自数据标识；长列表用 `ui.List`、`ui.GridView` 等虚拟化控件。
+- 信号只在主线程写：后台任务先在主线程取 `c := ui.Current()`，再用 `c.Post` 或注入的 `Run` 发布结果，并用代次丢弃过期结果；清理放 `ui.OnCleanup`。
+- 动画交给 `ui.Animate`、`ui.LivePose`、`ui.LiveOpacity` 在绘制期推进，不逐帧改信号；`Draw` 只绘制，不做 I/O，用 `Peek` 读信号并在变化时 `Repaint`。
+- 业务核心不持有 `ui.Element`；元素只在所属组件内用 `.Ref` 保留。
 
 ## MyGo 测试怎么做
 

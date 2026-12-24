@@ -76,6 +76,7 @@ MYGO_COMMANDS = {
     "keygen",
     "migrate-ui",
     "native",
+    "skills",
     "version",
     "vet",
 }
@@ -172,7 +173,8 @@ def check_links(rel: str) -> list[str]:
 
 
 def check_index(index_rel: str, scope: str, skip: tuple[str, ...] = ()) -> list[str]:
-    """目录内的正式文档都必须在索引里有链接，避免文档悄悄失联。"""
+    """目录内已入库的正式文档都必须在索引里有链接，避免文档悄悄失联。"""
+    known = set(tracked())
     index_path = os.path.join(ROOT, index_rel)
     if not os.path.exists(index_path):
         return [f"{index_rel}: 缺少索引文件"]
@@ -185,6 +187,9 @@ def check_index(index_rel: str, scope: str, skip: tuple[str, ...] = ()) -> list[
                 continue
             rel = os.path.relpath(os.path.join(dirpath, name), ROOT).replace(os.sep, "/")
             if rel == index_rel or rel.startswith(skip) or rel == "docs/adr/README.md":
+                continue
+            if rel not in known:
+                # 未入库的本地草稿不属于仓库文档，与其余检查的范围一致。
                 continue
             if name not in text:
                 problems.append(f"{index_rel}: 索引漏掉 {rel}")

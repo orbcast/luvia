@@ -38,7 +38,7 @@ Luvia 是一个视频播放器项目。仓库按独立应用组织，允许 Go /
 
 ## 已知限制
 
-- 自动更新的签名私钥只存在于发布 secrets，本机未验证过真实的自动更新流程（需要一次真实发版与一台装旧版的机器）；`plugins/updater/native` 的窗口未在原生环境里截图核对过外观。
+- 自动更新的签名私钥只存在于发布 secrets，本机未验证过真实的自动更新流程（需要一次真实发版与一台装旧版的机器）；`plugins/updater` 的窗口未在原生环境里截图核对过外观。
 - 只在 macOS arm64 上验证过构建与测试；Windows/Linux 的打包、签名未验证。
 - CI 定义已入库且仓库已配置 `origin` 远端，但远端流水线尚未完整验证（包括交叉编译、覆盖率门槛与真实打包）；本地证书与公证同样未验证。pre-commit 与 commit-msg 需要每台机器执行一次 `make hooks`。
 - 规则仍有一部分只能靠人判断（职责归属、设计语义、文案是否清晰），`scripts/check-rules.py` 只覆盖可判定的部分，不能当作全部合规的证明。
@@ -48,7 +48,7 @@ Luvia 是一个视频播放器项目。仓库按独立应用组织，允许 Go /
 - 真实 HLS 播放仍依赖系统解码器：macOS 的 AVFoundation 原生支持，Linux 需要 `gstreamer1.0-plugins-bad` 提供 hlsdemux，当前 Linux 开发机未安装且无 root，故真实 HLS 在本机无法播放（与缓存无关）。本机旧版 GStreamer/无 root 环境下连本地 mp4 也无法出首帧，Linux 的真实播放验证要换到 macOS 或装有完整插件的机器上做。本地库格式为 version 1 的 JSON，尚无迁移代码。
 - 详情页与播放页已实现：弹幕优先按剧名与集数从站外弹幕源（`internal/danmaku`，当前是 B 站）取，取不到时回落到规则的 `comments` 块，评论页签按具体原因说明空在哪一步；弹幕已支持开关及显示区域、不透明度、字号、速度、行数等设置（持久化于 `player.json`）；字幕只有 `ToggleSubtitle` 开关、没有数据来源；画中画未实现（`icons.Weighed` 尚无调用方，播放页仍用 `plugins/glass`）；评分、收藏数、放送资料等参考图字段上游未提供，界面按真实字段（类型、地区、年份、话数、导演、演员、标签）展示；片单聚合（跨源）尚未实现；资源库页已支持触底分页加载与视口行级虚拟化；发现页只用一个源，Hero 的“横幅最多分区”是布局启发式而非规则概念。
 - `internal/videocache` 已拆出 `guard.go` 与 `hls.go`（`guard.go` 已补齐 DNS 私网/混合 IP 过滤单测），本地回环代理启用随机会话令牌并默认拦截私网、回环与链路本地目标，完整 `.cache` 文件采用临时文件原子落盘，默认客户端不再对完整响应体设 60s 硬超时；`internal/source/engine` 默认 HTTP 客户端已补齐超时与重定向防护（禁 HTTPS→HTTP 降级、跨主机剥离认证头）；`internal/media` 默认客户端已设超时并采用唯一临时文件原子写入；`internal/preferences` 按规则声明的变量白名单注入环境变量，种子文件已泛化为 `access.seed`（兼容旧版 `kanju.seed` 且支持多密钥读取），`prodseed` 缺失或非法盐值不再回退公开开发盐，且已移除测试专用导出 `OpenSeedForTest`；`main.go` 默认源已改由 `rule.json` 的可选 `"default": true` 字段驱动；`internal/home`、`internal/player`（已拆出 `comments.go` 与 `danmaku_layout.go`）与 `internal/screens` 在切换源重建页面时释放旧实例。
-- 仍需后续决策或环境验证的事项：`mygo.json` 的 `identifier` 仍为占位符 `com.example.luvia`（变更影响数据目录与单实例身份，需用户确认正式域名）；`apps/desktop/patches/mygo-gst-offsets.patch` 在 `mygo v0.11.1` 上仍需通过 `make check-mygo-patch` 检查并手工修补模块缓存（`v1.0.0-beta` 是否升级待用户决定）；跨平台打包、真实 HLS 播放与签名自动更新端到端流程待在对应原生环境验证。
+- 仍需后续决策或环境验证的事项：`mygo.json` 的 `identifier` 仍为占位符 `com.example.luvia`（变更影响数据目录与单实例身份，需用户确认正式域名）；跨平台打包、真实 HLS 播放与签名自动更新端到端流程待在对应原生环境验证。
 
 ## 下一步
 

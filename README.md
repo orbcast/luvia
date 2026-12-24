@@ -113,7 +113,7 @@ make skills   # 更新 .agents/skills
 3. 慢任务放后台 goroutine，结果通过 `mygo.Window.Update` 发布，并丢弃过期结果。
 4. 长列表或表格用 `ui.List`、`ui.Table`、`ui.Grid`，不要手写大量 `Row`。
 
-更多控件与约定见 [MyGo UI 文档](https://mygo.run/zh/docs/ui) 和 `.agents/skills/mygo-maintenance/SKILL.md`。
+更多控件与约定见 [MyGo UI 文档](https://mygo.run/zh/docs/ui) 和 `go tool mygo skills get maintenance`。
 
 ## 应用配置
 

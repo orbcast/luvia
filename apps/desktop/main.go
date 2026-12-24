@@ -11,7 +11,6 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/plugins/updater"
-	"github.com/egoist/mygo/plugins/updater/native"
 	"github.com/egoist/mygo/ui"
 
 	"luvia/apps/desktop/internal/appshell"
@@ -31,9 +30,8 @@ import (
 func main() {
 	// Updates are signed by `mygo build` and verified with the public key in
 	// mygo.json, so a release downloaded from anywhere else cannot be
-	// installed. The native window is the same one plugins/updater shows as a
-	// web page, drawn in Go: this app shows no web page at all.
-	mygo.Use(native.Plugin)
+	// installed.
+	mygo.Use(updater.Plugin)
 	shell := appshell.New()
 	var videoCache *videocache.Cache
 	var activePages *pageSet

@@ -13,7 +13,7 @@ LOAD_ENV = set +u; \
 	pre="$$(env | grep -E '^[A-Za-z_][A-Za-z0-9_]*=' || true)"; \
 	if [ -f "$(CURDIR)/.env" ]; then set -a; . "$(CURDIR)/.env"; set +a; fi; \
 	if [ -n "$$pre" ]; then set -a; eval "$$pre"; set +a; fi;
-.PHONY: help doctor dev test test-native build vet fmt check rules rules-verify i18n cover race check-gen check-mygo-patch hooks icons icons-check brand skills
+.PHONY: help doctor dev test test-native build vet fmt check rules rules-verify i18n cover race check-gen hooks icons icons-check brand skills
 
 ## help: 列出可用命令
 help:
@@ -106,23 +106,6 @@ check-gen:
 		exit 1; \
 	fi
 	@echo "生成物与 catalogs、Solar 母版一致"
-
-## check-mygo-patch: 只读检查本机 mygo 模块的 Linux GStreamer 偏移量是否已修复
-check-mygo-patch:
-	@moddir="$$(cd $(APP) && go list -m -f '{{.Dir}}' github.com/egoist/mygo)"; \
-	file="$$moddir/ui/video/gst_linux.go"; \
-	if [ ! -f "$$file" ]; then \
-		echo "check-mygo-patch: 未找到 $$file"; exit 1; \
-	fi; \
-	if grep -q 'gstMessageTypeOffset = 16' "$$file" && \
-	   grep -q 'gstMessageSrcOffset = 24' "$$file" && \
-	   grep -q 'gstBufferPTSOffset = 24' "$$file"; then \
-		echo "check-mygo-patch: 偏移量已正确（$$file）"; \
-	else \
-		echo "check-mygo-patch: 检测到未修补的 Linux GStreamer 偏移量（$$file）"; \
-		echo "  chmod -R u+w \"$$moddir/ui/video\" && patch -d \"$$moddir\" -p1 < $(APP)/patches/mygo-gst-offsets.patch"; \
-		exit 1; \
-	fi
 
 ## hooks: 把仓库的 .githooks 设为 Git 钩子目录（每个克隆执行一次）
 hooks:
