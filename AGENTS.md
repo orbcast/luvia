@@ -4,7 +4,7 @@
 
 ## 项目主体与分层治理
 
-Luvia 是视频播放器项目，按独立应用和共享能力组织，允许未来采用 Swift / SwiftUI 等不同技术栈。当前 `apps/desktop` 是 Go + MyGo 导航与菜单框架，业务内容留空，尚未实现视频播放；`apps/luvia-rules` 暂存源规则与资源源，未来随时可能迁移至独立仓库。
+Luvia 是视频播放器项目，按独立应用和共享能力组织，允许未来采用 Swift / SwiftUI 等不同技术栈。当前 `apps/desktop` 是 Go + MyGo 原生桌面播放器；`apps/luvia-rules` 暂存源规则与资源源，未来随时可能迁移至独立仓库。
 
 - 仓库层：本文件约束目录职责、依赖方向、UI 设计、风险分级测试与交付；根目录 `README.md` 提供导航，`CONTEXT.md` 记录背景、决策与限制。历史验证记录不等于本轮已验证。界面设计与深浅主题 Token 以 [DESIGN.md](DESIGN.md) 为准，涉及 UI 的工作必须先读。
 - 应用层：`apps/<name>/AGENTS.md` 规定该应用的语言、框架、源码结构、线程模型、构建、测试和平台限制；当前 MyGo 专属规则见 [apps/desktop/AGENTS.md](apps/desktop/AGENTS.md)，不套用于其他应用。
@@ -80,27 +80,26 @@ Luvia 是视频播放器项目，按独立应用和共享能力组织，允许�
 
 ## 设计变更的同步边界
 
-- 配色、主题与设计 Token 必须遵循 [DESIGN.md](DESIGN.md)。默认深色为近黑/暖白/琥珀强调，浅色为淡紫白/深紫文字/紫色强调，不自行替换为框架默认主色或品牌蓝。
+- 配色、主题与设计 Token 必须遵循 [DESIGN.md](DESIGN.md)。页面底色取自当前画面，强调色只有 `Accent` 一种，不自行替换为框架默认主色。
 - 用户要求设计变化时，在同一次变更中同步 `DESIGN.md`、受影响应用的硬编码 Token 定义和必要引用，并检查深浅主题；只改文档或在单个控件内覆盖颜色不算完成。其他设计属性如间距、圆角变化也适用。
 - 应用按自身技术栈集中定义 Token，在本地文档记录实际位置。尚未接入的应用明确说明现状，不创建无消费者的常量、不声称未实现设计已经生效；接入时必须与规范一致。
 
 ## 界面图标的硬边界
 
-- 操作、导航与状态图标只使用 Solar SVG，默认 Linear；选中或强调状态允许对应 Bold。品牌标志、应用图标、海报和第三方内容徽标不属于这类图标。
+- 操作、导航与状态图标只使用 Tabler SVG，默认描边；`-filled` 实心版本只用于播放、暂停与已追剧。品牌标志、应用图标、海报和第三方内容徽标不属于这类图标。
 - 涉及图标选择、添加、替换或检查时，必须先读取 [use-iconify-skill](.agents/skills/use-iconify-skill/SKILL.md)。查询、分页、下载和校验只通过技能自带 `scripts/iconify.py`；禁止绕过脚本直接请求 API、网页导出、安装图标框架包、手写 SVG 路径或使用 emoji/Unicode 顶替。
-- 先复用已有图标，再用 `search --prefix solar` 查询；仅按需要显式翻页，确认完整标识后逐个下载。禁止猜名称、全库下载、自动遍历全部结果；没有合适图标时保留清晰文字操作并说明缺口。
-- 本项目下载目标固定为 `assets/ui-icons/solar/`，使用 `download ... --dest assets/ui-icons/solar --require-current-color`，随 SVG 保留脚本生成的 `manifest.json`，不手改 SVG 或伪造来源/校验记录。只在实际使用图标时建立目录。
+- 先复用已有图标，再用 `search --prefix tabler` 查询；仅按需要显式翻页，确认完整标识后逐个下载。禁止猜名称、全库下载、自动遍历全部结果；没有合适图标时保留清晰文字操作并说明缺口。
+- 本项目下载目标固定为 `assets/ui-icons/tabler/`，使用 `download ... --dest assets/ui-icons/tabler --require-current-color`，随 SVG 保留脚本生成的 `manifest.json`，不手改 SVG 或伪造来源/校验记录。只在实际使用图标时建立目录。
 - 图标交付前必须执行下列离线检查；任何错误都要修复或明确报告，不能关闭约束让检查通过：
 
 ```sh
 python3 .agents/skills/use-iconify-skill/scripts/iconify.py check \
-  --dest assets/ui-icons/solar --prefix solar \
-  --style linear --style bold --require-current-color
+  --dest assets/ui-icons/tabler --prefix tabler --require-current-color
 ```
 
 - 当前没有引入界面图标时无需建立空目录或运行空清单检查。脚本变更执行技能内测试；上述项目策略检查不是可复用脚本测试的替代品。
 - SVG 用 `currentColor` 绑定 [DESIGN.md](DESIGN.md) 的语义前景色，不写死黑白或按主题存两份路径。运行时加载本地资源，不依赖 CDN、不引入 WebView。各端封装/转换从共享 SVG 生成，不另存独立母版。
-- 保留作者、来源和许可，并落实署名要求；Solar 原始图稿为 CC BY 4.0。图标按钮保留无障碍名称，新增行为做最小交互验证，单纯替换图标不默认完整 GUI 回归。
+- 保留作者、来源和许可，并落实署名要求；Tabler 为 MIT。图标按钮保留无障碍名称，新增行为做最小交互验证，单纯替换图标不默认完整 GUI 回归。
 - 这些是 Agent 必须遵守的项目边界；脚本对传入的素材目录强制校验，并非能阻止有 shell 权限的 Agent 绕过规则的沙箱。检查不替代原生渲染或应用接入验证。
 
 ## 规则维护

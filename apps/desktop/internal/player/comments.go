@@ -8,6 +8,27 @@ import (
 	"luvia/apps/desktop/internal/source"
 )
 
+// commentWhy says why the layer over the picture carries what it does.
+type commentWhy int
+
+const (
+	commentLoading commentWhy = iota
+	commentReady
+	// commentNoMatch is a title nobody outside knows, commentNoEpisode one
+	// known without this episode.
+	commentNoMatch
+	commentNoEpisode
+	commentEmpty
+	commentFailed
+	commentUnsupported
+)
+
+// comments are an episode's comments, or why there are none.
+type comments struct {
+	items []source.Danmaku
+	why   commentWhy
+}
+
 // loadComments fills the layer over the picture. Three things can feed it: the
 // comments the source itself publishes on a timeline, its review list, and a
 // lookup on a site that pins comments to a moment.
@@ -25,36 +46,23 @@ import (
 // not been sent yet.
 func (p *Page) loadComments(episode source.Episode, gen uint64) {
 	p.commentGen++
-	epoch := p.commentGen
-	p.comments, p.commentWhy = nil, commentLoading
-	p.danmakuTried = false
-	run := p.deps.Run
-	title := p.detail.Title
-	// The source's own answers are taken here rather than in the callback, so
-	// the goroutine holds no page of the app: the page is main-thread state, and
-	// a background thread that reads it is a race however soon it reads.
-	src := p.deps.Source
-	lookup := p.deps.Danmaku
-	commenter, canComment := src.(source.Commenter)
-	publisher, publishes := src.(source.Manifest)
-	if lookup == nil && !canComment && !publishes {
-		p.commentWhy = commentUnsupported
+	asked := p.commentGen
+	p.comments.Set(comments{})
+	src, lookup, title := p.deps.Source, p.deps.Danmaku, p.title.Peek().Title
+	commenter, _ := src.(source.Commenter)
+	publisher, _ := src.(source.Manifest)
+	if lookup == nil && commenter == nil && publisher == nil {
+		p.comments.Set(comments{why: commentUnsupported})
 		return
 	}
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), requestTimeout)
 		defer cancel()
-		items, why := p.commentsFor(ctx, lookup, commenter, canComment, publisher, publishes, title, episode)
-		// Every read of the page, the generations included, happens in the
-		// callback: another resolve may have bumped them while this one was out
-		// fetching, and only the main thread is allowed to look.
-		run(func() {
-			if epoch != p.commentGen || gen != p.gen {
-				return
+		items, why := commentsFor(ctx, lookup, commenter, publisher, title, episode)
+		p.deps.Run(func() {
+			if asked == p.commentGen && gen == p.gen {
+				p.comments.Set(comments{items, why})
 			}
-			p.comments, p.commentWhy = items, why
-			p.danmakuTried = true
-			p.invalidate()
 		})
 	}()
 }
@@ -64,12 +72,12 @@ func (p *Page) loadComments(episode source.Episode, gen uint64) {
 // the title but carries nothing for this episode is a different answer from one
 // that matched nothing at all, and the panel says which. Neither the lookup nor
 // the review list is the source of truth: the source's own timeline is.
-func (p *Page) commentsFor(ctx context.Context, lookup danmaku.Source, commenter source.Commenter, canComment bool, publisher source.Manifest, publishes bool, title string, episode source.Episode) ([]source.Danmaku, commentWhy) {
-	if items, ok := p.publishedComments(ctx, publisher, publishes, episode); ok {
+func commentsFor(ctx context.Context, lookup danmaku.Source, commenter source.Commenter, publisher source.Manifest, title string, episode source.Episode) ([]source.Danmaku, commentWhy) {
+	if items, ok := publishedComments(ctx, publisher, episode); ok {
 		return items, commentReady
 	}
 	if lookup == nil {
-		return p.ruleComments(ctx, commenter, canComment, episode)
+		return ruleComments(ctx, commenter, episode)
 	}
 	// The lookup's own finding is what the panel reports when the rule has
 	// nothing either: it is the layer's intended source, so its answer is the
@@ -86,7 +94,7 @@ func (p *Page) commentsFor(ctx context.Context, lookup danmaku.Source, commenter
 	case got.Reason == danmaku.ReasonEmpty:
 		why = commentEmpty
 	}
-	if items, ruled := p.ruleComments(ctx, commenter, canComment, episode); ruled == commentReady {
+	if items, ruled := ruleComments(ctx, commenter, episode); ruled == commentReady {
 		return items, commentReady
 	}
 	return nil, why
@@ -95,8 +103,8 @@ func (p *Page) commentsFor(ctx context.Context, lookup danmaku.Source, commenter
 // publishedComments asks the source for the comments it publishes on its own
 // timeline. The bool is false when it has nothing to say, so the caller falls
 // through to the outside lookup rather than settling for an empty layer.
-func (p *Page) publishedComments(ctx context.Context, publisher source.Manifest, publishes bool, episode source.Episode) ([]source.Danmaku, bool) {
-	if !publishes {
+func publishedComments(ctx context.Context, publisher source.Manifest, episode source.Episode) ([]source.Danmaku, bool) {
+	if publisher == nil {
 		return nil, false
 	}
 	items, err := publisher.Manifest(ctx, episode, 0)
@@ -109,8 +117,8 @@ func (p *Page) publishedComments(ctx context.Context, publisher source.Manifest,
 // ruleComments asks the source rule for the comments it carries. A rule
 // without a comments block answers with an unsupported error, which is a
 // different finding from an episode that simply has none.
-func (p *Page) ruleComments(ctx context.Context, commenter source.Commenter, canComment bool, episode source.Episode) ([]source.Danmaku, commentWhy) {
-	if !canComment {
+func ruleComments(ctx context.Context, commenter source.Commenter, episode source.Episode) ([]source.Danmaku, commentWhy) {
+	if commenter == nil {
 		return nil, commentUnsupported
 	}
 	items, err := commenter.Comments(ctx, episode, 0)

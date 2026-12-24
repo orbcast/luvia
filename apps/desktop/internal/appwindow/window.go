@@ -1,4 +1,4 @@
-// Package appwindow owns the main window's close and reactivation lifecycle.
+// Package appwindow owns the close and reopen lifecycle of the app's windows.
 package appwindow
 
 // Window is the native window behavior needed by the application lifecycle.
@@ -9,7 +9,8 @@ type Window interface {
 	Invalidate()
 	OnClosed(func()) func()
 	SetFullScreen(bool)
-	IsFullScreen() bool
+	SetTitle(string)
+	Close()
 }
 
 // Main creates one window at a time. All operations run on the application's UI thread.

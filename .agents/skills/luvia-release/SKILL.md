@@ -12,7 +12,7 @@ Release workflow for `orbcast/luvia` desktop (`apps/desktop`). Follow every guar
 
 A complete release tag `vX.Y.Z` on `origin/main` triggers `.github/workflows/release.yml`, which runs:
 
-1. `gate` on `ubuntu-latest` (tag ancestry on `origin/main`, `make check`, `make check-gen`).
+1. `gate` on `ubuntu-latest` (tag ancestry on `origin/main`, tag matches `mygo.json` and `CHANGELOG.md`, credentials are set, `make check`, `make check-gen`).
 2. Parallel `build` matrix across `darwin/arm64`, `darwin/amd64`, `windows/amd64`, and `linux/amd64`.
 3. `publish` on `ubuntu-latest` (idempotent: uploads missing assets and refreshes `SHA256SUMS.txt`, always uploading `update-*.json` manifests last).
 
@@ -78,7 +78,7 @@ gh pr create --base main --head release/vX.Y.Z \
   --body "将 dev 合入 main 并发布 vX.Y.Z。"
 ```
 
-Inspect PR checks (`gh pr checks <pr>`). `docs and repository rules` and `cross build` run fast on `ubuntu-latest` and must pass. Note that `apps/desktop checks` runs on `macos-latest` and may queue long or get cancelled with `runnerName: null`; if it is not a required check and the Linux checks pass, you may merge without `--admin`:
+Inspect PR checks (`gh pr checks <pr>`). `docs and repository rules` and the `linux / *` jobs run fast on `ubuntu-latest` and must pass (`linux / check` runs what the release gate runs). Note that the `macos / *` jobs run on `macos-latest` and may queue long or get cancelled with `runnerName: null`; if it is not a required check and the Linux checks pass, you may merge without `--admin`:
 
 ```bash
 gh pr merge <pr> --merge

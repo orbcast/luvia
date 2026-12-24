@@ -11,12 +11,12 @@ import (
 )
 
 func TestMenuNavigationAndSynchronization(t *testing.T) {
-	s := appshell.New()
+	s := appshell.New(newStand(t).images)
 	theme := mygo.ThemeSystem
 	locale := ""
 	actions := appshell.MenuActions{Theme: func() mygo.ThemeSource { return theme }, SetTheme: func(v mygo.ThemeSource) { theme = v }, Locale: func() string { return locale }, SetLocale: func(v string) { locale = v }}
 	menu := s.Menu(english, actions)
-	tt := ui.NewTester(s.View, 960, 640)
+	tt := openShell(t, s, 960, 640)
 	tt.SetLocale("en")
 	calls := 0
 	s.SetOnNavigate(func(appshell.Page) { s.SyncMenu(menu); calls++ })
@@ -24,11 +24,11 @@ func TestMenuNavigationAndSynchronization(t *testing.T) {
 		item := menu.ItemByID(fmt.Sprintf("nav-%d", p))
 		item.Click(item, nil)
 		tt.Frame()
-		node, ok := tt.Access(p.Label(english))
+		node, ok := tt.AccessNamed(p.Label(english))
 		if !ok || node.Current != ui.CurrentPage {
 			t.Fatalf("menu did not navigate to %v", p)
 		}
-		if err := tt.Click(appshell.Discover.Label(english)); err != nil {
+		if err := tt.Click(english.Discover()); err != nil {
 			t.Fatal(err)
 		}
 		if !menu.ItemByID("nav-0").IsChecked() {
@@ -71,7 +71,7 @@ func TestMenuNavigationAndSynchronization(t *testing.T) {
 
 func TestMenuLocalizationAndRoles(t *testing.T) {
 	t.Cleanup(func() { i18n.SetLocaleFunc(mygo.App.Locale) })
-	s := appshell.New()
+	s := appshell.New(newStand(t).images)
 	actions := appshell.MenuActions{Theme: func() mygo.ThemeSource { return mygo.ThemeSystem }, Locale: func() string { return "" }}
 	for _, tag := range []string{"en", "zh-Hans"} {
 		i18n.SetLocaleFunc(func() string { return tag })
@@ -110,7 +110,7 @@ func TestMenuLocalizationAndRoles(t *testing.T) {
 // readable to a reader who cannot read the language shown: each item says
 // its language's own name.
 func TestMenuNamesLanguagesInTheirOwnLanguage(t *testing.T) {
-	s := appshell.New()
+	s := appshell.New(newStand(t).images)
 	actions := appshell.MenuActions{
 		Theme:  func() mygo.ThemeSource { return mygo.ThemeSystem },
 		Locale: func() string { return "zh-Hans" }, SetLocale: func(string) {},

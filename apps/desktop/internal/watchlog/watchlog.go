@@ -42,9 +42,11 @@ type media struct {
 // Log is a concurrency-safe view of the watch file. Every change is written
 // through, so a crash loses at most the change in flight.
 type Log struct {
-	mu    sync.Mutex
-	path  string
-	media map[string]*media
+	mu sync.Mutex
+	// saving orders the writes. It is not mu, so a read never waits for a disk.
+	saving sync.Mutex
+	path   string
+	media  map[string]*media
 }
 
 const formatVersion = 1
@@ -132,8 +134,17 @@ func (l *Log) Seen(media source.Ref) map[string]Entry {
 // whether it reached the end. It writes only when something changed, so the
 // per-frame calls of a playing picture do not turn into per-frame writes.
 func (l *Log) Record(ref source.Ref, key string, duration time.Duration, finished bool, at time.Time) error {
-	if l == nil || key == "" || ref.IsZero() {
+	if !l.Note(ref, key, duration, finished, at) {
 		return nil
+	}
+	return l.Save()
+}
+
+// Note is Record without the write: it reports whether anything changed, which
+// Save then puts on disk.
+func (l *Log) Note(ref source.Ref, key string, duration time.Duration, finished bool, at time.Time) bool {
+	if l == nil || key == "" || ref.IsZero() {
+		return false
 	}
 	if duration < 0 {
 		duration = 0
@@ -158,14 +169,14 @@ func (l *Log) Record(ref source.Ref, key string, duration time.Duration, finishe
 		changed = true
 	}
 	if !changed {
-		return nil
+		return false
 	}
 	if at.IsZero() {
 		at = time.Now()
 	}
 	entry.UpdatedAt = at.UTC()
 	bucket.entries[key] = entry
-	return l.saveLocked()
+	return true
 }
 
 // Forget drops one media's entries, for a title that left the library.
@@ -174,12 +185,13 @@ func (l *Log) Forget(ref source.Ref) error {
 		return nil
 	}
 	l.mu.Lock()
-	defer l.mu.Unlock()
-	if _, ok := l.media[ref.String()]; !ok {
+	_, ok := l.media[ref.String()]
+	delete(l.media, ref.String())
+	l.mu.Unlock()
+	if !ok {
 		return nil
 	}
-	delete(l.media, ref.String())
-	return l.saveLocked()
+	return l.Save()
 }
 
 // Prune drops the media a caller no longer keeps, so the file does not grow
@@ -190,7 +202,6 @@ func (l *Log) Prune(keep map[string]bool) error {
 		return nil
 	}
 	l.mu.Lock()
-	defer l.mu.Unlock()
 	changed := false
 	for key := range l.media {
 		if !keep[key] {
@@ -198,33 +209,22 @@ func (l *Log) Prune(keep map[string]bool) error {
 			changed = true
 		}
 	}
+	l.mu.Unlock()
 	if !changed {
 		return nil
 	}
-	return l.saveLocked()
+	return l.Save()
 }
 
-// saveLocked writes the whole file, replacing it so a reader never sees half of
-// one. A log without a path keeps its entries in memory and reports no error.
-func (l *Log) saveLocked() error {
-	if l.path == "" {
+// Save writes the whole file, replacing it so a reader never sees half of one.
+// A log without a path keeps its entries in memory and reports no error.
+func (l *Log) Save() error {
+	if l == nil || l.path == "" {
 		return nil
 	}
-	disk := fileFormat{Version: formatVersion}
-	for _, stored := range l.media {
-		if len(stored.entries) == 0 {
-			continue
-		}
-		entries := make(map[string]storedEntry, len(stored.entries))
-		for item, entry := range stored.entries {
-			entries[item] = storedEntry{
-				DurationMs: int64(entry.Duration / time.Millisecond),
-				Finished:   entry.Finished,
-				UpdatedAt:  entry.UpdatedAt,
-			}
-		}
-		disk.Media = append(disk.Media, storedMedia{Media: stored.ref, Entries: entries})
-	}
+	l.saving.Lock()
+	defer l.saving.Unlock()
+	disk := l.document()
 	data, err := json.MarshalIndent(disk, "", "  ")
 	if err != nil {
 		return fmt.Errorf("save watch log: %w", err)
@@ -249,4 +249,26 @@ func (l *Log) saveLocked() error {
 		return fmt.Errorf("save watch log: %w", err)
 	}
 	return nil
+}
+
+// document copies the log as the file holds it.
+func (l *Log) document() fileFormat {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	disk := fileFormat{Version: formatVersion}
+	for _, stored := range l.media {
+		if len(stored.entries) == 0 {
+			continue
+		}
+		entries := make(map[string]storedEntry, len(stored.entries))
+		for item, entry := range stored.entries {
+			entries[item] = storedEntry{
+				DurationMs: int64(entry.Duration / time.Millisecond),
+				Finished:   entry.Finished,
+				UpdatedAt:  entry.UpdatedAt,
+			}
+		}
+		disk.Media = append(disk.Media, storedMedia{Media: stored.ref, Entries: entries})
+	}
+	return disk
 }

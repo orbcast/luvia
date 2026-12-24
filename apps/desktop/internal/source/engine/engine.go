@@ -229,6 +229,9 @@ func (s *sourceImpl) dayItems(selector rule.Selector, vars map[string]any, weekd
 	return s.resolveItems(selector, vars)
 }
 
+// HasUpdates implements source.Scheduler: the rule declares it.
+func (s *sourceImpl) HasUpdates() bool { return s.rule.Updates != nil }
+
 func (s *sourceImpl) Updates(ctx context.Context, day source.Day) ([]source.Update, error) {
 	block := s.rule.Updates
 	if block == nil {
@@ -401,8 +404,8 @@ func (s *sourceImpl) Comments(ctx context.Context, episode source.Episode, limit
 			Author: s.evalString(field(block.Output.Fields, "author"), sc),
 		}
 		if value, ok := s.eval(field(block.Output.Fields, "at"), sc); ok {
-			if seconds, ok := toInt(value); ok {
-				comment.At = time.Duration(seconds.(int)) * time.Second
+			if seconds, ok := toFloat(value); ok {
+				comment.At = time.Duration(seconds * float64(time.Second))
 			}
 		}
 		if value, ok := s.eval(field(block.Output.Fields, "color"), sc); ok {

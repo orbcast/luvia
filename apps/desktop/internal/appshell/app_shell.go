@@ -1,28 +1,28 @@
+// Package appshell is the window around the pages: the ground they dye, the five
+// words of the navigation, the window's own buttons where the system draws none,
+// and the menu.
 package appshell
 
 import (
-	"strconv"
-	"time"
-
 	"github.com/egoist/mygo"
-	mglass "github.com/egoist/mygo/plugins/glass"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+
+	"luvia/apps/desktop/internal/controls"
 	"luvia/apps/desktop/internal/design"
-	"luvia/apps/desktop/internal/glass"
-	"luvia/apps/desktop/internal/icons"
+	"luvia/apps/desktop/internal/media"
+	"luvia/apps/desktop/internal/room"
+	"luvia/apps/desktop/internal/shape"
+	"luvia/apps/desktop/internal/titlebar"
 	"luvia/apps/desktop/locales"
 )
 
 //go:generate python3 -B ../../../../scripts/generate-desktop-icons.py
 
-// playerTopEdge is how much of the window's top the player's own buttons
-// leave free to drag the window by: its cluster hangs below the title bar's
-// line, and only the line itself, where no button sits, stays a drag strip.
-const playerTopEdge float32 = 9
-
-// Page identifies an application-level destination. Its content is not implemented yet.
+// Page is a destination of the navigation.
 type Page int
 
+// The destinations, in the navigation's order.
 const (
 	Discover Page = iota
 	Library
@@ -33,18 +33,10 @@ const (
 
 var pages = [...]Page{Discover, Library, Following, Search, Settings}
 
-// navigationIcons names each destination's outline and filled figure: the
-// selected destination takes the filled one.
-var navigationIcons = [...][2]string{
-	{"home-linear", "home-bold"},
-	{"clapperboard-linear", "clapperboard-bold"},
-	{"heart-linear", "heart-bold"},
-	{"magnifer-linear", "magnifer-bold"},
-	{"settings-linear", "settings-bold"},
-}
-
-// Pages returns the fixed navigation order without exposing shared mutable state.
+// Pages returns the destinations in order.
 func Pages() [5]Page { return pages }
+
+// Label names the destination.
 func (p Page) Label(m locales.Messages) string {
 	switch p {
 	case Discover:
@@ -62,524 +54,232 @@ func (p Page) Label(m locales.Messages) string {
 	}
 }
 
-// Shell owns the AppShell navigation state, never frame-scoped UI elements.
+// Screen is what covers the window.
+type Screen int
+
+// The screens: the navigation's pages, and a title's page over them.
+const (
+	ScreenPages Screen = iota
+	ScreenTitle
+)
+
+// Content shows the window's screens. A switch of source brings another.
+type Content struct {
+	Pages func(Page)
+	Title func()
+}
+
+// Shell is the state of the main window. It outlives the window, which macOS
+// lets close and open again.
 type Shell struct {
-	selected   Page
-	icons      [5][2]*ui.SVG
+	page    *ui.Signal[Page]
+	screen  *ui.Signal[Screen]
+	content *ui.Signal[*Content]
+
+	images     *media.Loader
+	room       *room.Room
 	onNavigate func(Page)
-	content    func(*ui.Context) ui.Element
+	onSearch   func()
 
-	// docked is the layout the bar shows, and lastWidth the window width
-	// the frame before: a change of layout waits for the first frame the
-	// window size held still in, since resizing a window does not animate
-	// and the column-to-dock move is a layout change like any other.
-	docked    bool
-	lastWidth float32
-	pending   bool
-	// navHidden hides the navigation chrome on immersive screens such as the
-	// title page and the player, which cover the whole window. The title page
-	// keeps the window's buttons; the player hides them.
-	navHidden bool
-	// controlsHidden hides the window buttons the shell draws while the player
-	// covers the window: the picture is the interface there, and a minimize or
-	// close beside its own controls reads as one more player button. A platform
-	// that draws its own buttons keeps them there.
-	controlsHidden bool
-
-	// controls are the window buttons the shell draws on a window that hides
-	// the system's, and window is the window they act on. layout says where the
-	// desktop puts them, and an empty layout means it asks for none, as under a
-	// tiling compositor or where the platform draws its own, as macOS does.
-	controls map[string]WindowControl
-	window   *mygo.Window
-	layout   WindowButtons
+	window *mygo.Window
+	layout mygo.WindowButtons
 }
 
-func New() *Shell {
-	s := &Shell{lastWidth: -1, controls: make(map[string]WindowControl, len(windowControls))}
-	for i, names := range navigationIcons {
-		for j, name := range names {
-			s.icons[i][j] = icons.Parse(name)
-		}
+// New makes a shell whose ground takes its colors from images.
+func New(images *media.Loader) *Shell {
+	return &Shell{
+		images: images, page: ui.NewSignal(Discover), screen: ui.NewSignal(ScreenPages),
+		content: ui.NewSignal[*Content](nil),
 	}
-	for _, control := range windowControls {
-		s.controls[control.key] = control
-	}
-	return s
 }
 
-// SetWindow installs the window the drawn window controls act on. Without it
-// the controls only draw.
-func (s *Shell) SetWindow(w *mygo.Window) { s.window = w }
+// Room is the room of the window showing now.
+func (sh *Shell) Room() *room.Room { return sh.room }
 
-// SetWindowButtons installs the desktop's title bar layout: where it puts the
-// window's buttons and which it has. An empty layout draws none, for a window
-// under a desktop that decorates them itself.
-func (s *Shell) SetWindowButtons(layout WindowButtons) { s.layout = layout }
-
-// WindowButtons is the title bar layout of a window's controls: the names
-// "minimize", "maximize" and "close", at the title bar's start or its end.
-type WindowButtons struct {
-	Start, End []string
+// SetWindow names the window the drawn buttons act on, and the buttons to draw:
+// none where the system draws its own.
+func (sh *Shell) SetWindow(w *mygo.Window, layout mygo.WindowButtons) {
+	sh.window, sh.layout = w, layout
 }
 
-// Empty reports that the layout has no buttons at either end.
-func (b WindowButtons) Empty() bool { return len(b.Start) == 0 && len(b.End) == 0 }
+// SetContent replaces what the window shows.
+func (sh *Shell) SetContent(c *Content) { sh.content.Set(c) }
 
-// Has reports that the layout puts button at one of its ends.
-func (b WindowButtons) Has(button string) bool {
-	for _, name := range append(b.Start, b.End...) {
-		if name == button {
-			return true
-		}
-	}
-	return false
-}
+// SetOnNavigate is told each choice of a destination, even the one showing.
+func (sh *Shell) SetOnNavigate(fn func(Page)) { sh.onNavigate = fn }
 
-func (s *Shell) Selected() Page                  { return s.selected }
-func (s *Shell) SetNavigationHidden(hidden bool) { s.navHidden = hidden }
+// SetOnSearch runs after the search shortcut brought the Search page.
+func (sh *Shell) SetOnSearch(fn func()) { sh.onSearch = fn }
 
-// SetWindowControlsHidden hides the window buttons the shell draws while the
-// player owns the window, and brings them back after. The window still drags by
-// the strip the buttons leave. Where the platform draws its own buttons, as
-// macOS does, there is nothing here to hide.
-func (s *Shell) SetWindowControlsHidden(hidden bool) { s.controlsHidden = hidden }
-func (s *Shell) SetOnNavigate(fn func(Page))         { s.onNavigate = fn }
+// Selected is the destination under the current screen.
+func (sh *Shell) Selected() Page { return sh.page.Peek() }
 
-// SetContent installs the page that fills the window behind the navigation
-// column. The navigation column and the window drag strip stay above it.
-func (s *Shell) SetContent(fn func(*ui.Context) ui.Element) { s.content = fn }
-func (s *Shell) Navigate(p Page) {
+// Screen is what covers the window now.
+func (sh *Shell) Screen() Screen { return sh.screen.Peek() }
+
+// Show brings a screen over the pages, or takes it away.
+func (sh *Shell) Show(screen Screen) { sh.screen.Set(screen) }
+
+// Navigate goes to a destination, leaving a title.
+func (sh *Shell) Navigate(p Page) {
 	if p < Discover || p > Settings {
 		return
 	}
-	s.selected = p
-	if s.onNavigate != nil {
-		s.onNavigate(p)
+	if sh.room != nil {
+		sh.room.Wake()
+	}
+	sh.page.Set(p)
+	sh.screen.Set(ScreenPages)
+	if sh.onNavigate != nil {
+		sh.onNavigate(p)
 	}
 }
 
-// navigationMotion carries the AppShell between the side column and the
-// bottom dock: the bar and its buttons share one transition, so they arrive
-// together instead of jumping to the new layout.
-var navigationMotion = ui.ElementTransition{
-	Duration:  260 * time.Millisecond,
-	Animation: &ui.Snappy,
-	// Naming a property takes the others off, so Position and Size are
-	// listed with Colors: the bar and its buttons carry their place, their
-	// size and their tint across the column-to-dock move.
-	Position: true,
-	Size:     true,
-	Colors:   true,
+// shown is one state of the window's content.
+type shown struct {
+	content *Content
+	screen  Screen
+	page    Page
 }
 
-// pageMotion fades a page in as it takes the content area, so switching
-// tabs reads as a change of place rather than a jump cut.
-var pageMotion = ui.ElementTransition{
-	Duration: 220 * time.Millisecond,
-	Enter:    &ui.Motion{Opacity: 0, Y: 10},
-	Exit:     &ui.Motion{Opacity: 0, Y: -6},
-}
+// View is the window's content.
+func (sh *Shell) View() {
+	c := ui.Current()
+	c.SetThemes(design.Themes())
+	c.SetTooltipStyle(design.Tooltip)
+	r := room.New(sh.images)
+	sh.room = r
+	sh.shortcuts()
 
-func (s *Shell) View(c *ui.Context) {
-	theme := design.Theme(c.Theme())
-	theme = *theme.WithPreferences(c.Preferences())
-	c.SetTheme(&theme)
-	m := locales.In(c.Locale())
-	for i, p := range pages {
-		c.OnShortcut(ui.Super, []ui.Key{ui.Key1, ui.Key2, ui.Key3, ui.Key4, ui.Key5}[i], func() { s.Navigate(p) })
-	}
-	c.OnShortcut(ui.Super, ui.KeyComma, func() { s.Navigate(Settings) })
-	width, height := c.Size()
-	bar := c.TitleBar()
-	ui.Column(c).Fill().Background(theme.Background).Children(func() {
-		if s.content != nil {
-			ui.Box(c).Key("page:" + strconv.Itoa(int(s.selected))).Absolute().Left(0).Right(0).Top(0).Bottom(0).
-				Transition(pageMotion).Children(func() {
-				s.content(c)
-			})
-		}
-		// The strip that drags the window by its title bar gives the player its
-		// top edge: the player hangs its own cluster of buttons there, and a
-		// strip laid over it would take their presses and move the window
-		// instead. The player is the one screen that fills the window and keeps
-		// the whole title line a drag strip of its own, so the shell leaves it
-		// the room its buttons need.
-		strip := max(design.TitleBarHeight, bar.Bottom)
-		if s.navHidden {
-			strip = playerTopEdge
-		}
-		// The strip gives way to the window buttons: it only covers the title
-		// line where nothing else does, so it still drags the window by the
-		// room around the capsule, and a press on a window button at the top
-		// left of a page that hides the navigation, as the title page does,
-		// still reaches that button. The page's own top-left control takes its
-		// own presses: nothing is laid over it.
-		s.dragStrip(c, s.TitleStrip(width, strip), s.controlsHidden, bar)
-		if !s.controlsHidden {
-			s.windowControls(c, m, bar, width)
-		}
-		// The AppShell is placed by the window width: a dock along the bottom
-		// when it narrows, or, at the left edge, two panels split around the
-		// destinations that belong at the bottom. Panels and buttons are
-		// siblings so a button keeps its identity as it moves between layouts
-		// and the transition carries it.
-		docked := s.columnOrDock(c, width)
-		panels := navPanels(docked, width, height, bar.Bottom)
-		if s.navHidden {
-			panels = nil
-		}
-		for _, panel := range panels {
-			ui.Box(c).Key(panel.key).Absolute().Left(panel.left).Top(panel.top).
-				Width(panel.width).Height(panel.height).Radius(design.ShellRadius).
-				Role(ui.RoleNavigation).Label(m.Navigation()).
-				Material(mglass.Glass{}).ZIndex(10).Transition(navigationMotion)
-		}
-		for _, panel := range panels {
-			for i, p := range panel.pages {
-				x, y := panel.left+design.ShellPadding, panel.top+design.ShellPadding
-				if panel.stacked {
-					y += float32(i) * (design.NavigationHeight + design.ShellGap)
-				} else {
-					x += float32(i) * (design.NavigationWidth + design.ShellGap)
+	ground := ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Overflow(s.Clip), s.Font(design.Text))
+	ground.ObserveInput(func(ui.InputEvent) { r.Wake() })
+	ground.Draw(func(p *ui.Painter, box ui.Rect) { p.Fill(box, r.Ground(p), 0) })
+	r.Follow(ground)
+	ground.Children(func() {
+		ui.Box().Style(controls.Fill).Children(func() {
+			ui.DynamicOn(func() shown {
+				at := shown{sh.content.Get(), sh.screen.Get(), 0}
+				if at.screen == ScreenPages {
+					at.page = sh.page.Get()
 				}
-				s.navigationButton(c, &theme, m, p, x, y)
-			}
-		}
-	})
-}
-
-// WindowControl is one button of the window controls Luvia draws on a window
-// that hides the system's (mygo.WindowOptions.HideWindowButtons): these take
-// their place. macOS draws its own, so nothing here is drawn there.
-type WindowControl struct {
-	key   string
-	label func(locales.Messages) string
-	act   func(*mygo.Window)
-}
-
-// NativeWindowButtons reports whether the platform draws the window's close,
-// minimize and maximize buttons itself, over the page: macOS keeps its traffic
-// lights at the window's top-left, and its own gesture and menu behavior with
-// them. Where it does, the window keeps the system's buttons and the shell
-// draws none; where it does not, as on Windows and Linux, the window hides them
-// and the shell draws the set the desktop would have put in its title bars.
-func NativeWindowButtons(goos string) bool { return goos == "darwin" }
-
-// windowControls are the buttons a title bar asks Luvia for by name, in the
-// order a title bar reads them: the minimize dash, the maximize square, and
-// the close cross at the end.
-var windowControls = [3]WindowControl{
-	{key: "minimize", label: locales.Messages.MinimizeWindow,
-		act: func(w *mygo.Window) {
-			if w != nil {
-				w.Minimize()
-			}
-		}},
-	{key: "maximize", label: locales.Messages.MaximizeWindow,
-		act: func(w *mygo.Window) {
-			if w != nil {
-				w.ToggleMaximize()
-			}
-		}},
-	{key: "close", label: locales.Messages.CloseWindow,
-		act: func(w *mygo.Window) {
-			if w != nil {
-				w.Close()
-			}
-		}},
-}
-
-// windowControlGlyph is the figure of each window button Solar draws: the dash
-// of minimize and the cross of close. The maximize square has no figure in the
-// collection that is a bare square, so windowControlSquare draws it.
-var windowControlGlyph = map[string]string{
-	"minimize": "minus-linear",
-	"close":    "close-linear",
-}
-
-// windowControlSquare draws the maximize figure a title bar uses, reading the
-// window itself: a square alone while it is unmaximized, and the same square
-// with a second one stepped behind it at the bottom right while it is
-// maximized, the figure that restores it, as every desktop draws the pair. It
-// paints after the button's children, so the window's state it reads is the
-// one the click just left, and none of the button's figure shows on top of it.
-func windowControlSquare(p *ui.Painter, r ui.Rect, w *mygo.Window) {
-	maximized := w != nil && w.IsMaximized()
-	for _, box := range windowControlSquareFrames(r, maximized) {
-		p.Stroke(box, design.WindowControlInk(), 1.5, 1.3)
-	}
-}
-
-// windowControlSquareFrames are the squares of windowControlSquare, as boxes
-// to stroke on a button of box r.
-func windowControlSquareFrames(r ui.Rect, maximized bool) []ui.Rect {
-	const (
-		size = 10
-		step = 3
-	)
-	left := r.X + (r.W-size-step)/2
-	top := r.Y + (r.H-size-step)/2
-	if maximized {
-		return []ui.Rect{
-			{X: left + step, Y: top + step, W: size, H: size},
-			{X: left, Y: top, W: size, H: size},
-		}
-	}
-	return []ui.Rect{{X: left + step/2, Y: top + step/2, W: size, H: size}}
-}
-
-// TitleStrip is the band the window drags by across the top of the window: the
-// title bar's height, or the player's own top edge.
-func (s *Shell) TitleStrip(width, strip float32) ui.Rect {
-	return ui.Rect{X: 0, Y: 0, W: width, H: strip}
-}
-
-// dragStrip lays the window's drag handle over the title band, minus the
-// capsule of window buttons that shares the band with it: the strip above the
-// capsule, the band below it, and the room beside it on either end still drag
-// the window, so a press on a window button reaches that button while the
-// title line around it keeps moving the window.
-func (s *Shell) dragStrip(c *ui.Context, band ui.Rect, controlsHidden bool, bar ui.TitleBar) {
-	var hole ui.Rect
-	skip := false
-	if !controlsHidden {
-		hole, skip = s.WindowControlCapsule(bar, band.W)
-	}
-	segments := []ui.Rect{band}
-	if skip {
-		segments = CutRect(band, hole)
-	}
-	for _, seg := range segments {
-		if seg.W <= 0 || seg.H <= 0 {
-			continue
-		}
-		ui.Row(c).Absolute().Left(seg.X).Top(seg.Y).Width(seg.W).Height(seg.H).
-			DragWindow().ZIndex(20)
-	}
-}
-
-// CutRect returns what is left of seg once hole is taken out of it, as the
-// bands above and below the hole plus the part of its row beside it.
-func CutRect(seg, hole ui.Rect) []ui.Rect {
-	// A hole clear of the segment leaves it whole.
-	if hole.X >= seg.X+seg.W || seg.X >= hole.X+hole.W || hole.Y >= seg.Y+seg.H || seg.Y >= hole.Y+hole.H {
-		return []ui.Rect{seg}
-	}
-	var out []ui.Rect
-	if above := hole.Y - seg.Y; above > 0 {
-		out = append(out, ui.Rect{X: seg.X, Y: seg.Y, W: seg.W, H: above})
-	}
-	if below := seg.Y + seg.H - (hole.Y + hole.H); below > 0 {
-		out = append(out, ui.Rect{X: seg.X, Y: hole.Y + hole.H, W: seg.W, H: below})
-	}
-	top, bottom := max(seg.Y, hole.Y), min(seg.Y+seg.H, hole.Y+hole.H)
-	if bottom > top {
-		if left := hole.X - seg.X; left > 0 {
-			out = append(out, ui.Rect{X: seg.X, Y: top, W: left, H: bottom - top})
-		}
-		if right := seg.X + seg.W - (hole.X + hole.W); right > 0 {
-			out = append(out, ui.Rect{X: hole.X + hole.W, Y: top, W: right, H: bottom - top})
-		}
-	}
-	return out
-}
-
-// windowControlNames is the buttons the desktop's layout asks for: the end of
-// the title bar holding the cluster decides which end is filled.
-func (s *Shell) windowControlNames() (names []string, atStart bool) {
-	atStart = len(s.layout.Start) > 0
-	if atStart {
-		return s.layout.Start, true
-	}
-	return s.layout.End, false
-}
-
-// WindowControlCapsule is where the capsule of window buttons sits on a window
-// of the given size: one inset from the window's edge, on ChromeTop below the
-// title bar's room.
-func (s *Shell) WindowControlCapsule(bar ui.TitleBar, width float32) (ui.Rect, bool) {
-	names, atStart := s.windowControlNames()
-	if len(names) == 0 {
-		return ui.Rect{}, false
-	}
-	n := float32(len(names))
-	capsuleWidth := n*design.WindowControlWidth + (n-1)*design.WindowControlGap + 2*design.WindowControlPadding
-	top := design.ChromeTop(bar.Bottom)
-	left := width - design.WindowControlInset - capsuleWidth
-	if atStart {
-		left = design.WindowControlInset
-	}
-	return ui.Rect{X: left, Y: top, W: capsuleWidth, H: design.WindowControlHeight + 2*design.WindowControlPadding}, true
-}
-
-// windowControls draws the window's buttons in the capsule the AppShell floats
-// over the page: at the start of the title bar on Linux, at its end there and
-// on Windows. It draws none under a desktop that decorates windows itself and
-// asks for none, and none where the platform draws its own, as macOS does.
-func (s *Shell) windowControls(c *ui.Context, m locales.Messages, bar ui.TitleBar, width float32) {
-	capsule, ok := s.WindowControlCapsule(bar, width)
-	if !ok {
-		return
-	}
-	names, _ := s.windowControlNames()
-	left, top := capsule.X, capsule.Y
-	cluster := ui.Row(c).Key("window-controls").Absolute().Left(left).Top(top).Radius(design.WindowControlRadius).
-		Padding(design.WindowControlPadding).Gap(design.WindowControlGap).AlignItems(ui.Center).ZIndex(21).
-		Material(glass.Surface{
-			Fill:      design.WindowControlFill(),
-			Border:    design.WindowControlBorder(),
-			Highlight: design.WindowControlHighlight(),
-			Shadow:    design.WindowControlShadow(),
-			Lift:      10, Softness: 28, Spread: -10,
-			Blur: 14,
+				return at
+			}, func(at shown) {
+				if at.content == nil {
+					return
+				}
+				switch at.screen {
+				case ScreenTitle:
+					at.content.Title()
+				default:
+					at.content.Pages(at.page)
+				}
+			})
 		})
-	cluster.Children(func() {
-		for _, name := range names {
-			control, ok := s.controls[name]
-			if !ok {
-				continue
+		sh.dragStrip()
+		ui.Show(func() bool { return sh.screen.Get() == ScreenPages }, sh.navigation)
+		titlebar.Buttons(sh.layout, func() titlebar.Window {
+			if sh.window == nil {
+				return nil
 			}
-			s.windowControl(c, m, control)
-		}
+			return sh.window
+		}, titlebar.Look{Ink: design.Ink, Hover: design.VeilStrong}, titlebar.Edge)
 	})
 }
 
-// windowControl draws one window button: a figure on the capsule that only
-// lights as the pointer reaches it. The close button is the one that takes a
-// color there, red, as leaving the window is the one promise a color can keep.
-func (s *Shell) windowControl(c *ui.Context, m locales.Messages, control WindowControl) {
-	label := control.label(m)
-	button := ui.ButtonBase(c).Key("window-"+control.key).
-		Size(design.WindowControlWidth, design.WindowControlHeight).Radius(design.WindowControlRadius).
-		Label(label).Tooltip(label).TextColor(design.WindowControlInk()).Center()
-	fill := ui.Transparent
-	ink := design.WindowControlInk()
-	if !button.Pressed() {
-		if button.Hovered() {
-			fill, ink = design.WindowControlHover(), design.WindowControlInkHover()
-			if control.key == "close" {
-				fill = design.CloseHover()
-			}
-		}
+func (sh *Shell) shortcuts() {
+	keys := [...]ui.Key{ui.Key1, ui.Key2, ui.Key3, ui.Key4, ui.Key5}
+	for i, p := range pages {
+		ui.Shortcut(ui.Super, keys[i], func() { sh.Navigate(p) })
 	}
-	button.Background(fill).TextColor(ink)
-	button.Children(func() {
-		if control.key == "maximize" {
-			ui.Box(c).Size(design.WindowControlIconSize, design.WindowControlIconSize).
-				DrawOver(func(p *ui.Painter, r ui.Rect) { windowControlSquare(p, r, s.window) })
+	ui.Shortcut(ui.Super, ui.KeyComma, func() { sh.Navigate(Settings) })
+	ui.Shortcut(ui.Cmd, ui.KeyF, func() {
+		if sh.Screen() != ScreenPages {
 			return
 		}
-		ui.Icon(c, icons.Parse(windowControlGlyph[control.key])).Size(design.WindowControlIconSize, design.WindowControlIconSize)
-	})
-	if button.Clicked() {
-		control.act(s.window)
-	}
-}
-
-// navPanel is one piece of glass holding some destinations, either stacked in
-// a column or laid out in a row.
-type navPanel struct {
-	key     string
-	left    float32
-	top     float32
-	width   float32
-	height  float32
-	stacked bool
-	pages   []Page
-}
-
-// navPanels lays the destinations out for the window: down the left edge as a
-// top group and a bottom group, or along the bottom as a single row.
-func navPanels(docked bool, width, height, barBottom float32) []navPanel {
-	if docked {
-		w := float32(len(pages))*design.NavigationWidth + float32(len(pages)-1)*design.ShellGap + 2*design.ShellPadding
-		return []navPanel{{
-			key:    "app-shell",
-			left:   (width - w) / 2,
-			top:    height - design.ShellInset - design.DockHeight,
-			width:  w,
-			height: design.DockHeight,
-			pages:  pages[:],
-		}}
-	}
-	// The column starts on the same line as the window controls' capsule in
-	// the other corner, so the window's top reads as one row.
-	top := design.ChromeTop(barBottom)
-	// Search and settings sit at the bottom edge of the window, apart from
-	// the destinations that open browsing.
-	pinned := 2
-	upper := len(pages) - pinned
-	return []navPanel{
-		{
-			key:     "app-shell-top",
-			left:    design.ShellInset,
-			top:     top,
-			width:   design.ShellWidth,
-			height:  design.ShellGroupHeight(upper),
-			stacked: true,
-			pages:   pages[:upper],
-		},
-		{
-			key:     "app-shell-bottom",
-			left:    design.ShellInset,
-			top:     height - design.ShellInset - design.ShellGroupHeight(pinned),
-			width:   design.ShellWidth,
-			height:  design.ShellGroupHeight(pinned),
-			stacked: true,
-			pages:   pages[upper:],
-		},
-	}
-}
-
-// columnOrDock reports the layout to draw this frame. The layout follows the
-// width on the first frame at a new width; a switch waits one frame so the
-// bar's move is animated rather than flattened by the resize.
-func (s *Shell) columnOrDock(c *ui.Context, width float32) bool {
-	settled := width == s.lastWidth
-	s.lastWidth = width
-	want := design.Docked(width)
-	if want == s.docked {
-		s.pending = false
-		return s.docked
-	}
-	if settled || s.pending {
-		s.docked, s.pending = want, false
-		return s.docked
-	}
-	s.pending = true
-	c.Invalidate()
-	return s.docked
-}
-
-// navigationButton draws one square destination that reads the theme's fill
-// as its selected state. Its offset is given, so the bar can lay the same
-// buttons out as a column or a row and animate between them.
-func (s *Shell) navigationButton(c *ui.Context, theme *ui.Theme, m locales.Messages, p Page, left, top float32) {
-	label := p.Label(m)
-	button := ui.ButtonBase(c).Key(int(p)).Absolute().Left(left).Top(top).
-		Size(design.NavigationWidth, design.NavigationHeight).Radius(design.NavigationRadius).
-		Label(label).Tooltip(label).TextColor(theme.TextMuted).Center().
-		ZIndex(11).Transition(navigationMotion)
-	if p == s.selected {
-		// The selected destination wears transparent grey glass, and its
-		// filled figure takes the theme's text color: white in dark, black
-		// in light.
-		button.Material(mglass.Glass{Tint: design.NavigationTint()}).TextColor(theme.Text).Current(ui.CurrentPage)
-		if button.Hovered() || button.Pressed() {
-			button.Material(mglass.Glass{Tint: design.NavigationTint(), Interactive: true})
+		sh.Navigate(Search)
+		if sh.onSearch != nil {
+			sh.onSearch()
 		}
-	} else if button.Pressed() {
-		button.Background(theme.SurfacePressed).TextColor(theme.Text)
-	} else if button.Hovered() {
-		button.Background(theme.SurfaceHover).TextColor(theme.Text)
+	})
+}
+
+// navDrop is the one drop of the navigation.
+type navDrop struct{ of *Shell }
+
+// tightNav is below which the words stand closer, for the widest of the
+// desktops' fonts to fit.
+const tightNav = 440
+
+var navChosen = shape.Round(22, 18, 21, 19)
+
+// navigation is five words over the picture. The corners stay empty for the
+// window's buttons.
+func (sh *Shell) navigation() {
+	c := ui.Current()
+	size, bar := c.Size(), c.TitleBar()
+	m := func() locales.Messages { return locales.In(c.Locale()) }
+	pad := ui.NewMemo(func() float32 {
+		switch width := size.Get().Width; {
+		case width < tightNav:
+			return 7
+		case width < design.Narrow:
+			return 11
+		default:
+			return 20
+		}
+	})
+	top := func() float32 {
+		// Where the words would meet the window's buttons they go under them.
+		if size.Get().Width < design.NavUnderButtons {
+			return max(design.NavTop, bar.Get().Bottom+4)
+		}
+		return design.NavTop
 	}
-	figure := s.icons[p][0]
-	if p == s.selected {
-		figure = s.icons[p][1]
-	}
-	button.Children(func() { ui.Icon(c, figure).Size(design.NavigationIconSize, design.NavigationIconSize) })
-	if button.Clicked() {
-		s.Navigate(p)
-	}
+	ui.Row().PassThrough(true).Style(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Top(top), s.Justify(s.Center)).Children(func() {
+		pane := ui.Row().Role(ui.RoleNavigation).Label(func() string { return m().Navigation() }).Style(s.Padding(4), s.Align(s.Center))
+		shape.Glaze(pane, shape.Pane{Outline: shape.Pill(), Blur: design.BlurPane, On: sh.room.Scrolled,
+			Tone: shape.NewTone(func() s.Color {
+				if sh.room.Scrolled() {
+					return design.Glass
+				}
+				return design.Clear
+			}, design.Fade(design.NavGlass))})
+		pane.Children(func() {
+			for _, p := range pages {
+				sh.destination(p, m, pad)
+			}
+		})
+	})
+}
+
+func (sh *Shell) destination(p Page, m func() locales.Messages, pad *ui.Memo[float32]) {
+	on := ui.NewMemo(func() bool { return sh.page.Get() == p })
+	label := func() string { return p.Label(m()) }
+	b := ui.ButtonBase().Group().Role(ui.RoleLink).Label(label).OnClick(func() { sh.Navigate(p) }).Style(
+		s.Height(40), s.Align(s.Center), s.NoShrink(true), s.NoWrap(true), s.Dynamic(func() s.Attr {
+			if pad.Get() < 20 {
+				return s.Of(s.PaddingX(pad.Get()), design.Body(14, 21, design.Semibold))
+			}
+			return s.Of(s.PaddingX(20), design.Body(15, 22.5, design.Semibold))
+		}))
+	ui.Watch(on.Get, func(on, _ bool) {
+		if on {
+			b.Current(ui.CurrentPage)
+		} else {
+			b.Current(0)
+		}
+	})
+	controls.Focused(b, shape.Pill()).Children(func() {
+		controls.Slide(on.Get, navDrop{sh}, navChosen, design.Ink)
+		ui.Text(label).Style(controls.Picked(on.Get, 0.8))
+	})
+}
+
+// dragStrip is the band along the window's top that moves it. The navigation and
+// the window's buttons lie over it.
+func (sh *Shell) dragStrip() {
+	bar := ui.Current().TitleBar()
+	ui.Row().DragWindow().Style(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Top(0), s.Height(func() float32 {
+		return max(design.TitleStrip, bar.Get().Bottom)
+	}))
 }

@@ -4,7 +4,7 @@
 
 Luvia 是一个视频播放器项目，按独立应用和共享能力组织代码，允许各应用选择适合自身需求的语言与框架，例如 Go / MyGo 或 Swift / SwiftUI。共同治理原则见根目录 [AGENTS.md](AGENTS.md)，技术专属约束由各应用维护；正式架构、功能、契约与指南文档统一由 [docs/README.md](docs/README.md) 导航，供 Agent 与人类共同参考。
 
-当前可运行代码是 Go + [MyGo](https://mygo.run) 桌面框架，已实现左侧导航、原生窗口顶栏、系统菜单、主题和语言选择，以及发现、资源库、详情与播放页面，视频播放走来源规则解析与系统视频组件。该应用采用 MyGo 自绘的原生 UI，不加载网页、不使用 WebView；目前没有 Swift 工程。应用导航与新增应用约定见 [apps/README.md](apps/README.md)，桌面使用说明见 [apps/desktop/README.md](apps/desktop/README.md)。以下环境、命令和 MyGo 开发说明均针对当前桌面应用。
+当前可运行代码是 Go + [MyGo](https://mygo.run) 桌面框架，已实现顶部导航、系统菜单、主题和语言选择，以及发现、资源库、追剧、搜索、设置、详情与播放页面，视频播放走来源规则解析与系统视频组件。该应用采用 MyGo 自绘的原生 UI，不加载网页、不使用 WebView；目前没有 Swift 工程。应用导航与新增应用约定见 [apps/README.md](apps/README.md)，桌面使用说明见 [apps/desktop/README.md](apps/desktop/README.md)。以下环境、命令和 MyGo 开发说明均针对当前桌面应用。
 
 ## 环境要求
 
@@ -21,7 +21,7 @@ apps/                  独立应用，可使用不同语言和工程形式
     README.md           本端环境、命令与平台说明
     AGENTS.md           Go/MyGo 专属编码与测试约束
     main.go             入口、平台 API 与依赖组装
-    internal/appshell/  应用Tabbar、菜单与设计 Token
+    internal/appshell/  应用导航、窗口按钮与菜单
     internal/appwindow/ 主窗口关闭与重新激活
     internal/preferences/ 主题偏好读写
     tests/              独立的行为测试，通过公开接口验证实现
@@ -37,11 +37,11 @@ packages/              确有多个消费者的可复用模块，按语言选择
 assets/                跨端共享的正式品牌与界面素材母版，禁止临时工作产物
   README.md            素材归属、格式与生成说明
   icons/               品牌图标源文件（矢量 SVG + 无损 WebP）+ 说明
-  ui-icons/solar/      导航 Solar Linear SVG 母版与来源清单
+  ui-icons/tabler/     界面图标 Tabler SVG 母版与来源清单
 scripts/icons.sh        图标母版 → 当前桌面应用图标文件（make icons）
 scripts/check-rules.py  仓库规则检查：临时产物、文档链接与索引、AGENTS 预算、文案与配色字面量
 .githooks/pre-commit    提交前跑 make check（克隆后执行一次 make hooks 启用）
-.github/workflows/ci.yml CI：文档规则在 Linux、应用检查在 macOS 上执行
+.github/workflows/ci.yml CI：检查与覆盖率在 Linux、竞态与打包在 macOS，全部用 GitHub 托管 runner
 docs/                  Agent 与人类共同参考的正式专题文档
   README.md            文档归属、索引、查阅与维护约定
   adr/                 架构决策记录：为什么这样定、代价与重新评估条件
@@ -62,9 +62,9 @@ Makefile                当前 MyGo 桌面应用的开发、测试、打包入�
 
 ## 设计与界面图标
 
-界面配色与深浅主题的语义 Token 见 [DESIGN.md](DESIGN.md)。设计变化须同步该文档与受影响应用的实际 Token 定义；当前桌面框架已接入画布、导航与主题 Token。用户提供的参考图片不放入项目，Agent 任务文件和一次性脚手架使用 OS 临时目录，详见 [AGENTS.md](AGENTS.md) 与 [素材目录约束](assets/README.md)。
+界面配色与深浅主题的语义 Token 见 [DESIGN.md](DESIGN.md)。设计变化须同步该文档与受影响应用的实际 Token 定义；桌面端全部页面已接入，Token 位于 `apps/desktop/internal/design/`。用户提供的参考图片不放入项目，Agent 任务文件和一次性脚手架使用 OS 临时目录，详见 [AGENTS.md](AGENTS.md) 与 [素材目录约束](assets/README.md)。
 
-操作、导航与状态图标统一使用 Solar SVG，通过可复用的 [use-iconify-skill](.agents/skills/use-iconify-skill/SKILL.md) 查询、分页、下载和离线校验。技能支持其他 Iconify 集合，本项目的 Solar 限制由根目录 `AGENTS.md` 规定；品牌应用图标继续使用下文的独立流程。导航 SVG 已存放在 `assets/ui-icons/solar/`，由 `scripts/generate-desktop-icons.py` 生成桌面嵌入资源。
+操作、导航与状态图标统一使用 Tabler SVG，通过可复用的 [use-iconify-skill](.agents/skills/use-iconify-skill/SKILL.md) 查询、分页、下载和离线校验。技能支持其他 Iconify 集合，本项目的 Tabler 限制由根目录 `AGENTS.md` 规定；品牌应用图标继续使用下文的独立流程。图标母版存放在 `assets/ui-icons/tabler/`，由 `scripts/generate-desktop-icons.py` 生成桌面嵌入资源。
 
 ## 常用命令
 
@@ -80,9 +80,9 @@ make rules    # 只跑仓库规则检查（文档、命令、依赖方向、密�
 make i18n     # 校验 catalogs 的占位符与复数形式（译文完整性由 make rules 拦）
 make cover    # 语句覆盖率门槛，生成代码不计（CI 执行）
 make race     # 竞态检测（CI 执行）
-make check-gen # 确认 catalogs 与 Solar 生成代码同步（CI 执行）
+make check-gen # 确认 catalogs 与图标生成代码同步（CI 执行）
 make hooks    # 启用 pre-commit 与 commit-msg（每个克隆一次）
-make icons-check  # 校验 assets/ui-icons 的 Solar 图标（尚无图标时跳过）
+make icons-check  # 校验 assets/ui-icons 的 Tabler 图标（尚无图标时跳过）
 make icons    # 改了图标母版后同步到应用
 make doctor   # 检查环境
 make skills   # 更新 .agents/skills
@@ -104,7 +104,7 @@ make skills   # 更新 .agents/skills
 
 `make check` 是提交前唯一需要记住的入口：MyGo vet、Go vet、测试、gofmt、仓库规则（`scripts/check-rules.py` 的 16 项可判定检查）与 catalogs 校验。仓库规则不只查文档，还查文档代码块里的命令是否真实存在、apps 之间是否互相导入、有没有引入前端工程文件或 WebView 绑定、有没有私钥与本机路径、入口 `main.go` 是否超过 300 行。`.githooks/pre-commit` 调用 `make check`，`.githooks/commit-msg` 校验 `type(scope): 简述` 与 scope 白名单，首次克隆后执行一次 `make hooks` 同时启用两者。CI 分三个作业：Linux 跑仓库规则与 Windows/Linux 交叉 vet，macOS 跑 `make check`、覆盖率门槛（`make cover`，生成代码不计，门槛 80%）、竞态检测（`make race`）、生成物同步（`make check-gen`）与真实打包（`make build`）。检查失败时修代码或修脚本，不用 `--no-verify` 绕过。设计取向与检查边界见 [ADR 0006](docs/adr/0006-verification-gates.md)，决策清单见 [docs/adr/](docs/adr/README.md)。
 
-仓库已配置 `origin` 远端，但 CI 流水线（特别是 macOS 构建与交叉检查）仍需在远端实际触发验证；本地日常验证以 `make check` 与 Git 钩子为准。
+`dev`、`main` 的推送与指向 `main` 的 PR 会触发 CI；本地日常验证以 `make check` 与 Git 钩子为准。
 
 ## 写自己的界面
 
@@ -113,7 +113,7 @@ make skills   # 更新 .agents/skills
 3. 慢任务放后台 goroutine，结果通过 `mygo.Window.Update` 发布，并丢弃过期结果。
 4. 长列表或表格用 `ui.List`、`ui.Table`、`ui.Grid`，不要手写大量 `Row`。
 
-更多控件与约定见 [MyGo UI 文档](https://mygo.run/zh/docs/ui) 和 `.agents/skills/mygo-maintenance/SKILL.md`。
+更多控件与约定见 [MyGo UI 文档](https://mygo.run/zh/docs/ui) 和 `go tool mygo skills get maintenance`。
 
 ## 应用配置
 
@@ -188,13 +188,13 @@ go tool mygo build -platform darwin/arm64 -skip-dmg
 
 每个版本的发布说明取自根目录 [CHANGELOG.md](CHANGELOG.md) 里与 `mygo.json` 的 `version` 同名的小节，缺这一节构建会失败；发版时先改版本号并补上这一节。
 
-推一个 `v*` tag 就会在 GitHub Actions 上跑 [release.yml](.github/workflows/release.yml)：先过 `make check` 与 `make check-gen` 的门禁，再用各自的原生 runner 把 macOS（arm64 与 amd64 各一台）、Windows 和 Linux 各打一份，连同 `SHA256SUMS.txt` 挂到该 tag 的 Release 上。想重发某个版本时在 Actions 里手动触发 `Release`，填上已存在的 tag 即可。
+`dev` 经 PR 合入 `main`，再在 `main` 上推一个 `v*` tag，就会在 GitHub 托管的 runner 上跑 [release.yml](.github/workflows/release.yml)：先核对 tag 在 `main` 上、与 `mygo.json` 及更新日志一致、所需密钥（secret `KANJU_SECRET`、`MYGO_UPDATER_PRIVATE_KEY`，variable `LUVIA_SEED_SALT`）齐全，过 `make check` 与 `make check-gen` 的门禁，再用各自的原生 runner 把 macOS（arm64 与 amd64 各一台）、Windows 和 Linux 各打一份，连同 `SHA256SUMS.txt` 挂到该 tag 的 Release 上。想重发某个版本时在 Actions 里手动触发 `Release`，填上已存在的 tag 即可。
 
 ```bash
 git tag v0.2.0 && git push origin v0.2.0
 ```
 
-不用等 tag 也能拿到临时产物：CI 的 `apps/desktop checks` 任务会构建当前平台，但那份产物只留在该次运行的 artifact 里，不会作为下载页发布。别人用你的版本时直接下 Release 里的压缩包，解压即可运行，不需要在自己机器上编译。
+不用等 tag 也能拿到临时产物：本地 `make build` 会构建当前平台；CI 的 `macos / build` 只验证能打包，不留产物。别人用你的版本时直接下 Release 里的压缩包，解压即可运行，不需要在自己机器上编译。
 
 macOS 产物未签名时首次打开会被 Gatekeeper 拦下，右键“打开”或在“系统设置 → 隐私与安全性”里放行；要免去这一步就得配好证书与公证。
 
@@ -206,4 +206,4 @@ macOS 产物未签名时首次打开会被 Gatekeeper 拦下，右键“打开�
 
 本项目自有代码、文档与配置采用 [MIT + NO CLAUDE License（MITNC-1.0）](LICENSE)（SPDX 标识：`LicenseRef-MITNC-1.0`），向除 Anthropic, PBC 及其关联方与受其控制的自动化系统外的任何个人或组织授予 MIT 风格的许可。由于限制特定主体，该协议属于 source-available（源码可用）协议，不符合 OSI 开源定义。
 
-第三方依赖与外部素材保留各自原有协议，例如 `assets/ui-icons/solar/` 下的 Solar 图标由 480 Design 创作，仍适用 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)（详见 [assets/ui-icons/solar/README.md](assets/ui-icons/solar/README.md)）。
+第三方依赖与外部素材保留各自原有协议，例如 `assets/ui-icons/tabler/` 下的 Tabler 图标由 Paweł Kuna 创作，适用 MIT（详见 [assets/ui-icons/tabler/README.md](assets/ui-icons/tabler/README.md)）；随桌面应用嵌入的 Red Hat Display 与 Red Hat Text 字体适用 [SIL OFL 1.1](apps/desktop/internal/design/fonts/OFL.txt)。

@@ -62,13 +62,8 @@ var playlistTag = []byte("#EXTM3U")
 // without being cached.
 var errTooLarge = errors.New("videocache: object exceeds the cache byte budget")
 
-// errProbe marks an upstream that cannot be asked for a byte range; the player's
-// own request is passed through instead.
-var errProbe = errors.New("videocache: upstream cannot be probed")
-
-// errNotStored marks a transfer that ended without the bytes a request asked
-// for, so the request is answered from upstream instead.
-var errNotStored = errors.New("videocache: the transfer did not reach the requested bytes")
+// playlistType is what a playlist is served as.
+const playlistType = "application/vnd.apple.mpegurl"
 
 // Options tune a Cache. The zero value of each field uses a default.
 type Options struct {
@@ -107,8 +102,22 @@ type Cache struct {
 	begun    uint64
 	// now is the clock transfers are timed by. Tests move it to read a speed
 	// without waiting on a network.
-	now      func() time.Time
-	inflight map[string]*call
+	now func() time.Time
+	// strained is when eviction last found too little to drop, so that a
+	// playback filling the budget by itself does not have it tried at every
+	// chunk.
+	strained time.Time
+
+	// spoolMu guards spools, the objects being read or fetched, by key. Closing
+	// one writes to disk, so mu, which the main thread takes, is another.
+	spoolMu sync.Mutex
+	spools  map[string]*spool
+	// pulling counts the requests running upstream.
+	pulling sync.WaitGroup
+
+	// lists are the playlists served, by the key of each reference.
+	listMu sync.Mutex
+	lists  map[string]place
 
 	// headerMu guards headers and headerOrder, which hold the request headers
 	// each upstream object has to be fetched with. Bounded so a long binge
@@ -122,12 +131,6 @@ type Cache struct {
 	// bytes are evicted before anything a playback asked for, so scrubbing back
 	// into what was just watched does not have to download it again.
 	unwatched map[string]struct{}
-}
-
-// call is one in-flight download shared by every request for the same URL.
-type call struct {
-	done chan struct{}
-	err  error
 }
 
 // New opens the cache in dir and starts its loopback proxy.
@@ -145,7 +148,7 @@ func New(dir string, opts Options) (*Cache, error) {
 	c := &Cache{
 		dir: dir, maxBytes: opts.MaxBytes,
 		client: opts.Client, allowPrivate: opts.AllowPrivate,
-		token: token, inflight: map[string]*call{},
+		token: token, spools: map[string]*spool{}, lists: map[string]place{},
 		unwatched: map[string]struct{}{}, headers: map[string]map[string]string{},
 		maxHeaders: maxHeaderEntries, now: time.Now,
 	}
@@ -165,6 +168,7 @@ func New(dir string, opts Options) (*Cache, error) {
 				ResponseHeaderTimeout: 30 * time.Second,
 				IdleConnTimeout:       60 * time.Second,
 				MaxIdleConnsPerHost:   8,
+				ForceAttemptHTTP2:     true,
 			},
 			CheckRedirect: func(req *http.Request, via []*http.Request) error {
 				if len(via) >= 10 {
@@ -307,7 +311,9 @@ func (c *Cache) Close() error {
 	c.cancel()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	return c.server.Shutdown(ctx)
+	err := c.server.Shutdown(ctx)
+	c.pulling.Wait() // for the notes of what the parts hold
+	return err
 }
 
 func (c *Cache) handle(w http.ResponseWriter, r *http.Request) {
@@ -325,367 +331,109 @@ func (c *Cache) handle(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusForbidden)
 		return
 	}
-	key := keyOf(raw)
-	path := c.pathOf(key)
-	part := c.partOf(key)
-
+	path := c.pathOf(keyOf(raw))
 	if info, statErr := os.Stat(path); statErr == nil && info.Size() > 0 {
 		c.touch(path)
+		c.follow(raw)
 		c.serveFile(w, r, path, raw)
 		return
 	}
-
-	// The player decides how much it needs; fetching more than that wastes
-	// the network without shortening its wait.
-	start, end, ranged, hadRange := requestedRange(r.Header.Get("Range"))
-	if hadRange && !ranged {
-		c.passthrough(w, r, raw)
-		return
-	}
-
-	c.mu.Lock()
-	if existing, ok := c.inflight[key]; ok {
-		c.mu.Unlock()
-		// Do not block a ranged request (such as an MP4 tail moov probe) behind
-		// an ongoing whole-file stream; pass it straight through to upstream.
-		if hadRange {
-			c.passthrough(w, r, raw)
-			return
-		}
-		<-existing.done
-		if existing.err != nil {
-			c.fail(w, existing.err)
-			return
-		}
-		if _, statErr := os.Stat(path); statErr == nil {
-			c.touch(path)
-			c.serveFile(w, r, path, raw)
-			return
-		}
-		c.serveFromPart(w, r, part, raw)
-		return
-	}
-	job := &call{done: make(chan struct{})}
-	c.inflight[key] = job
-	c.mu.Unlock()
-
-	releaseJob := func(err error) {
-		job.err = err
-		c.mu.Lock()
-		delete(c.inflight, key)
-		c.mu.Unlock()
-		close(job.done)
-	}
-
-	// Whole-file requests (no Range, or open-ended bytes=0-) stream directly
-	// to the player as bytes arrive while teeing into disk cache, so startup
-	// never blocks waiting for a multi-GB object to finish downloading.
-	if start == 0 && end == -1 {
-		handled, err := c.streamWhole(w, r, raw, parsed, path, hadRange, true)
-		if handled {
-			releaseJob(err)
-			return
-		}
-		releaseJob(err)
-		if err != nil {
-			if errors.Is(err, errTooLarge) || errors.Is(err, errProbe) || errors.Is(err, errNotStored) {
-				c.passthrough(w, r, raw)
-				return
-			}
-			c.fail(w, err)
-			return
-		}
-		if info, statErr := os.Stat(path); statErr == nil && info.Size() > 0 {
-			c.touch(path)
-			c.serveFile(w, r, path, raw)
-			return
-		}
-		c.passthrough(w, r, raw)
-		return
-	}
-
-	job.err = c.fetchRange(r.Context(), raw, parsed, path, part, start, end, true)
-	releaseJob(job.err)
-
-	if job.err != nil {
-		if errors.Is(job.err, errNotStored) {
-			c.passthrough(w, r, raw)
-			return
-		}
-		if errors.Is(job.err, errTooLarge) || errors.Is(job.err, errProbe) {
-			c.passthrough(w, r, raw)
-			return
-		}
-		c.fail(w, job.err)
-		return
-	}
-	if !c.serveFromPart(w, r, part, raw) {
-		if info, statErr := os.Stat(path); statErr == nil && info.Size() > 0 {
-			c.touch(path)
-			c.serveFile(w, r, path, raw)
-			return
-		}
-		// The transfer moved on to bytes this request did not ask for; the
-		// player gets its own request upstream instead of an empty answer.
-		c.passthrough(w, r, raw)
-	}
-}
-
-// serveFromPart answers from what the transfer has stored so far, when it can;
-// a playback that wants bytes the transfer does not hold yet is passed through.
-func (c *Cache) serveFromPart(w http.ResponseWriter, r *http.Request, part, raw string) bool {
 	start, end, ranged, present := requestedRange(r.Header.Get("Range"))
 	if !ranged {
-		return false
+		c.passthrough(w, r, raw)
+		return
 	}
-	have := partialSize(part)
-	if !present {
-		start, end = 0, have-1
-	}
-	if start >= have {
-		return false
-	}
-	if end < 0 || end >= have {
-		end = have - 1
-	}
-	source, err := os.Open(part)
+	s, err := c.spoolFor(raw)
 	if err != nil {
-		return false
+		c.fail(w, err)
+		return
 	}
-	defer source.Close()
-	w.Header().Set("Content-Type", contentTypeOf(part, raw))
-	w.Header().Set("Accept-Ranges", "bytes")
-	w.Header().Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", start, end, have))
-	w.Header().Set("Content-Length", strconv.FormatInt(end-start+1, 10))
-	w.WriteHeader(http.StatusPartialContent)
-	_, _ = io.Copy(w, io.NewSectionReader(source, start, end-start+1))
-	// A part is read the same way a complete object is, so it ages the same
-	// way: the prefix a playback keeps asking for must not look stale. It also
-	// stops being a guess: a playback asked for these bytes.
-	c.touch(part)
-	c.watched(keyOf(raw))
-	return true
+	defer s.leave()
+	c.watched(s.key)
+	reading := s.enter(start, present, true)
+	defer s.exit(reading)
+	c.follow(raw)
+	err = s.wait(r.Context(), func() bool { return s.opened })
+	switch {
+	case r.Context().Err() != nil:
+		return
+	case errors.Is(err, errTooLarge), errors.Is(err, errRange):
+		c.passthrough(w, r, raw)
+		return
+	case err != nil:
+		c.fail(w, err)
+		return
+	}
+	s.mu.Lock()
+	list, size, kind := s.list, s.size, s.ctype
+	s.mu.Unlock()
+	if list {
+		c.serveFile(w, r, path, raw)
+		return
+	}
+	c.serveSpool(w, r, s, reading, start, end, size, kind, present)
+}
+
+// serveSpool answers from an object still arriving, each byte as soon as it is
+// there.
+func (c *Cache) serveSpool(w http.ResponseWriter, r *http.Request, s *spool, reading *reader, start, end, size int64, kind string, present bool) {
+	if size >= 0 {
+		if start >= size && size > 0 {
+			w.Header().Set("Content-Range", fmt.Sprintf("bytes */%d", size))
+			http.Error(w, "videocache: range beyond the object", http.StatusRequestedRangeNotSatisfiable)
+			return
+		}
+		if end < 0 || end >= size {
+			end = size - 1
+		}
+		w.Header().Set("Accept-Ranges", "bytes")
+		w.Header().Set("Content-Length", strconv.FormatInt(end-start+1, 10))
+	}
+	w.Header().Set("Content-Type", kind)
+	if present && size >= 0 {
+		w.Header().Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", start, end, size))
+		w.WriteHeader(http.StatusPartialContent)
+	}
+	if r.Method == http.MethodHead {
+		return
+	}
+	flusher, _ := w.(http.Flusher)
+	buf := make([]byte, 256<<10)
+	for at := start; end < 0 || at <= end; {
+		err := s.wait(r.Context(), func() bool { return s.done || s.have.until(at) > at })
+		if err != nil {
+			// The answer has begun: breaking it off is how the player hears.
+			if r.Context().Err() == nil {
+				log.Printf("videocache_read_broken key=%s at=%d err=%v", s.key[:12], at, err)
+			}
+			panic(http.ErrAbortHandler)
+		}
+		want := buf
+		if end >= 0 {
+			want = buf[:min(int64(len(buf)), end-at+1)]
+		}
+		n, err := s.readAt(want, at)
+		if err != nil || n == 0 {
+			return // the end of an object that never told its size
+		}
+		if _, err := w.Write(want[:n]); err != nil {
+			return
+		}
+		if flusher != nil {
+			flusher.Flush()
+		}
+		at += int64(n)
+		s.mu.Lock()
+		reading.pos = at
+		if s.large() {
+			s.plan(true)
+		}
+		s.mu.Unlock()
+	}
 }
 
 func (c *Cache) fail(w http.ResponseWriter, err error) {
 	http.Error(w, "videocache: "+err.Error(), http.StatusBadGateway)
-}
-
-// fetchRange asks upstream for the bytes a playback needs. A complete object is
-// cached in file, with a playlist rewritten. A partial one is appended to the
-// transfer's part file, starting from its own beginning, so every range a player
-// asks for later comes out of the same growing prefix.
-func (c *Cache) fetchRange(ctx context.Context, raw string, parsed *url.URL, file, part string, start, end int64, watch bool) error {
-	total, err := c.remoteSize(ctx, raw)
-	if err != nil {
-		return err
-	}
-	if total > 0 && total > c.maxBytes {
-		return errTooLarge
-	}
-	partial := start > 0 || (end >= 0 && total > 0 && end+1 < total)
-	if !partial {
-		return c.fetchWhole(ctx, raw, parsed, file, c.begin(0, watch))
-	}
-	// A later range is cut from the prefix the transfer stores; when the
-	// prefix does not reach it yet, the request is answered from upstream.
-	if end >= 0 && partialSize(part) < end+1 {
-		return errNotStored
-	}
-	stored := partialSize(part)
-	return c.fetchPart(ctx, raw, parsed, part, c.begin(stored, watch))
-}
-
-// streamWhole serves a whole-object request (no Range or open bytes=0-) while
-// teeing the body to disk cache so the player receives bytes immediately instead
-// of waiting for the full download to finish. Playlists are buffered and
-// rewritten before replying, returning handled=false so handle serves the
-// cached playlist.
-func (c *Cache) streamWhole(w http.ResponseWriter, r *http.Request, raw string, parsed *url.URL, file string, hadRange, watch bool) (handled bool, err error) {
-	started := time.Now()
-	moved := c.begin(0, watch)
-	defer moved.settle()
-	req, err := http.NewRequestWithContext(r.Context(), http.MethodGet, raw, nil)
-	if err != nil {
-		return false, err
-	}
-	c.setHeaders(req, raw)
-	if hadRange {
-		req.Header.Set("Range", "bytes=0-")
-	}
-	resp, err := c.client.Do(req)
-	if err != nil {
-		return false, err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusPartialContent {
-		return false, fmt.Errorf("upstream %s: %d", parsed.Host, resp.StatusCode)
-	}
-
-	contentType := resp.Header.Get("Content-Type")
-	buf := make([]byte, 32*1024)
-	sn, sniffErr := resp.Body.Read(buf)
-	if sniffErr != nil && !errors.Is(sniffErr, io.EOF) {
-		return false, sniffErr
-	}
-	sniff := buf[:sn]
-	sniffEOF := errors.Is(sniffErr, io.EOF)
-
-	// Playlists are small and must be rewritten with proxy URIs before serving.
-	if looksLikePlaylist(raw, contentType, sniff) {
-		rest, readErr := io.ReadAll(io.LimitReader(resp.Body, playlistLimit))
-		if readErr != nil {
-			return false, readErr
-		}
-		data := append(sniff, rest...)
-		rewritten := c.rewritePlaylist(data, parsed, c.headersFor(raw))
-		tmp, tmpErr := os.CreateTemp(filepath.Dir(file), ".cache-tmp-*")
-		if tmpErr != nil {
-			return false, tmpErr
-		}
-		tmpPath := tmp.Name()
-		defer func() {
-			if tmpPath != "" {
-				_ = os.Remove(tmpPath)
-			}
-		}()
-		if _, err := tmp.Write(rewritten); err != nil {
-			_ = tmp.Close()
-			return false, err
-		}
-		if err := tmp.Close(); err != nil {
-			return false, err
-		}
-		if err := os.Chmod(tmpPath, 0o644); err != nil {
-			return false, err
-		}
-		if err := os.Rename(tmpPath, file); err != nil {
-			return false, err
-		}
-		tmpPath = ""
-		c.addSize(file, int64(len(rewritten)))
-		return false, nil
-	}
-
-	log.Printf("videocache_first_byte key=%s status=%d ttfb=%s content_len=%d", keyOf(raw)[:12], resp.StatusCode, time.Since(started).Round(time.Millisecond), resp.ContentLength)
-
-	// Decide whether this response is eligible to be saved into the disk cache.
-	cacheable := resp.ContentLength <= c.maxBytes
-	if resp.StatusCode == http.StatusPartialContent {
-		if start, ok := startFromRange(resp.Header.Get("Content-Range")); !ok || start != 0 {
-			cacheable = false
-		}
-	}
-	var target *os.File
-	var writePath string
-	if cacheable {
-		if f, tmpErr := os.CreateTemp(filepath.Dir(file), ".cache-tmp-*"); tmpErr == nil {
-			target = f
-			writePath = f.Name()
-			defer func() {
-				if writePath != "" {
-					_ = os.Remove(writePath)
-				}
-			}()
-		} else {
-			cacheable = false
-		}
-	}
-
-	for name, values := range resp.Header {
-		for _, value := range values {
-			w.Header().Add(name, value)
-		}
-	}
-	w.WriteHeader(resp.StatusCode)
-	flusher, canFlush := w.(http.Flusher)
-
-	var written int64
-	var finalized bool
-	finalize := func() {
-		if finalized {
-			return
-		}
-		finalized = true
-		moved.settle()
-		if target != nil {
-			if closeErr := target.Close(); closeErr != nil {
-				cacheable = false
-			}
-			target = nil
-		}
-		if cacheable && writePath != "" {
-			if err := os.Chmod(writePath, 0o644); err == nil {
-				if err := os.Rename(writePath, file); err == nil {
-					writePath = ""
-					c.addSize(file, written)
-				}
-			}
-		}
-	}
-	writeChunk := func(p []byte, last bool) error {
-		if len(p) == 0 {
-			if last {
-				finalize()
-			}
-			return nil
-		}
-		_, _ = moved.Write(p)
-		written += int64(len(p))
-		if cacheable && target != nil {
-			if written > c.maxBytes {
-				_ = target.Close()
-				target = nil
-				cacheable = false
-			} else if _, ferr := target.Write(p); ferr != nil {
-				_ = target.Close()
-				target = nil
-				cacheable = false
-			}
-		}
-		if last || (resp.ContentLength >= 0 && written >= resp.ContentLength) {
-			finalize()
-		}
-		if _, werr := w.Write(p); werr != nil {
-			return werr
-		}
-		if canFlush {
-			flusher.Flush()
-		}
-		return nil
-	}
-
-	if werr := writeChunk(sniff, sniffEOF); werr != nil {
-		cacheable = false
-		finalize()
-		return true, nil
-	}
-
-	var streamErr error
-	for !sniffEOF {
-		n, rerr := resp.Body.Read(buf)
-		isEOF := errors.Is(rerr, io.EOF)
-		if n > 0 {
-			if werr := writeChunk(buf[:n], isEOF); werr != nil {
-				// Client aborted (e.g. seek/close); stop cleanly without caching.
-				cacheable = false
-				break
-			}
-		}
-		if rerr != nil {
-			if !isEOF {
-				streamErr = rerr
-				cacheable = false
-			}
-			break
-		}
-	}
-
-	if streamErr != nil {
-		cacheable = false
-	}
-	finalize()
-	return true, streamErr
 }
 
 // looksLikePlaylist checks URL, Content-Type, and leading bytes before deciding
@@ -694,169 +442,11 @@ func looksLikePlaylist(raw, contentType string, head []byte) bool {
 	if bytes.HasPrefix(head, playlistTag) {
 		return true
 	}
-	ct := strings.ToLower(contentType)
-	if strings.Contains(ct, "mpegurl") {
+	if strings.Contains(strings.ToLower(contentType), "mpegurl") {
 		return true
 	}
-	lower := strings.ToLower(raw)
-	if idx := strings.IndexByte(lower, '?'); idx >= 0 {
-		lower = lower[:idx]
-	}
-	return strings.HasSuffix(lower, ".m3u8")
-}
-
-// fetchWhole stores the entire object in file.
-func (c *Cache) fetchWhole(ctx context.Context, raw string, parsed *url.URL, file string, moved *mover) error {
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, raw, nil)
-	if err != nil {
-		return err
-	}
-	c.setHeaders(request, raw)
-	response, err := c.client.Do(request)
-	if err != nil {
-		return err
-	}
-	if response.StatusCode != http.StatusOK && response.StatusCode != http.StatusPartialContent {
-		response.Body.Close()
-		return fmt.Errorf("upstream %s: %d", parsed.Host, response.StatusCode)
-	}
-	return c.store(response, parsed, raw, file, 0, moved)
-}
-
-// fetchPart continues the transfer stored in part. The first request stores the
-// object from its start, because a player that is handed a prefix asks for the
-// bytes after it next, not for the offset it asked first.
-func (c *Cache) fetchPart(ctx context.Context, raw string, parsed *url.URL, part string, moved *mover) error {
-	have := partialSize(part)
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, raw, nil)
-	if err != nil {
-		return err
-	}
-	c.setHeaders(request, raw)
-	if have > 0 {
-		request.Header.Set("Range", fmt.Sprintf("bytes=%d-", have))
-	}
-	response, err := c.client.Do(request)
-	if err != nil {
-		return err
-	}
-	if response.StatusCode != http.StatusPartialContent && response.StatusCode != http.StatusOK {
-		response.Body.Close()
-		return fmt.Errorf("upstream %s: %d", parsed.Host, response.StatusCode)
-	}
-	offset := have
-	if response.StatusCode == http.StatusOK {
-		// The upstream ignored Range and returned the object from byte 0;
-		// appending that behind an existing prefix would corrupt the part.
-		offset = 0
-	} else if have > 0 {
-		if start, ok := startFromRange(response.Header.Get("Content-Range")); ok {
-			if start == 0 {
-				offset = 0
-			} else if start != have {
-				response.Body.Close()
-				return fmt.Errorf("upstream %s: unexpected content-range start %d (have %d)", parsed.Host, start, have)
-			}
-		}
-	}
-	return c.store(response, parsed, raw, part, offset, moved)
-}
-
-// store copies response into file at offset, adding what it wrote to the cache
-// budget and reporting the transfer while it runs, so a wait on these bytes has
-// a progress and a speed to show.
-func (c *Cache) store(response *http.Response, parsed *url.URL, raw, file string, offset int64, moved *mover) error {
-	defer response.Body.Close()
-	// The transfer ends with the copy, whether it finished or broke off: a wait
-	// that follows must not read back the speed of this one.
-	defer moved.settle()
-
-	atomic := offset == 0 && !strings.HasSuffix(file, ".part")
-	writePath := file
-	var target *os.File
-	var err error
-	if atomic {
-		// Write complete cache entries to a temporary file and rename once
-		// finished (and rewritten, for playlists), so concurrent readers or a
-		// dropped transfer never expose a truncated .cache file.
-		target, err = os.CreateTemp(filepath.Dir(file), ".cache-tmp-*")
-		if err != nil {
-			return err
-		}
-		writePath = target.Name()
-		defer func() {
-			if writePath != "" {
-				_ = os.Remove(writePath)
-			}
-		}()
-	} else {
-		flags := os.O_CREATE | os.O_WRONLY
-		if offset == 0 {
-			flags |= os.O_TRUNC
-		} else {
-			flags |= os.O_APPEND
-		}
-		target, err = os.OpenFile(file, flags, 0o644)
-		if err != nil {
-			return err
-		}
-	}
-	limit := c.maxBytes + 1
-	body := io.TeeReader(io.LimitReader(response.Body, limit), moved)
-	written, copyErr := io.Copy(target, body)
-	closeErr := target.Close()
-	if copyErr != nil {
-		return copyErr
-	}
-	if closeErr != nil {
-		return closeErr
-	}
-	if offset == 0 && isPlaylist(raw, response.Header.Get("Content-Type"), writePath) {
-		data, readErr := os.ReadFile(writePath)
-		if readErr != nil {
-			return readErr
-		}
-		rewritten := c.rewritePlaylist(data, parsed, c.headersFor(raw))
-		if writeErr := os.WriteFile(writePath, rewritten, 0o644); writeErr != nil {
-			return writeErr
-		}
-		// The file holds the rewritten bytes, not the bytes that arrived.
-		written = int64(len(rewritten))
-	}
-	if atomic {
-		if err := os.Chmod(writePath, 0o644); err != nil {
-			return err
-		}
-		if err := os.Rename(writePath, file); err != nil {
-			return err
-		}
-		writePath = ""
-	}
-	c.addSize(file, written)
-	return nil
-}
-
-// remoteSize asks upstream how large an object is. A server that will not say
-// gives zero, and the cache then decides from what it is handed.
-func (c *Cache) remoteSize(ctx context.Context, raw string) (int64, error) {
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, raw, nil)
-	if err != nil {
-		return 0, err
-	}
-	c.setHeaders(request, raw)
-	request.Header.Set("Range", "bytes=0-0")
-	response, err := c.client.Do(request)
-	if err != nil {
-		return 0, err
-	}
-	response.Body.Close()
-	if response.StatusCode == http.StatusPartialContent {
-		return totalFromRange(response.Header.Get("Content-Range")), nil
-	}
-	if response.StatusCode == http.StatusOK {
-		return response.ContentLength, nil
-	}
-	return 0, fmt.Errorf("upstream %s: %d", hostOf(raw), response.StatusCode)
+	path, _, _ := strings.Cut(strings.ToLower(raw), "?")
+	return strings.HasSuffix(path, ".m3u8")
 }
 
 // requestedRange reads the byte range a playback asked for. end is -1 for an
@@ -939,42 +529,6 @@ func partialSize(path string) int64 {
 	return info.Size()
 }
 
-// fileSize is partialSize with the error kept, for span validation.
-func fileSize(path string) (int64, error) {
-	info, err := os.Stat(path)
-	if err != nil {
-		return 0, err
-	}
-	return info.Size(), nil
-}
-
-// hostOf names an upstream host without parsing a URL again.
-func hostOf(raw string) string {
-	parsed, err := url.Parse(raw)
-	if err != nil {
-		return raw
-	}
-	return parsed.Host
-}
-
-// headSize asks upstream for the object size, returning -1 when it cannot tell.
-func (c *Cache) headSize(ctx context.Context, raw string) int64 {
-	request, err := http.NewRequestWithContext(ctx, http.MethodHead, raw, nil)
-	if err != nil {
-		return -1
-	}
-	c.setHeaders(request, raw)
-	response, err := c.client.Do(request)
-	if err != nil {
-		return -1
-	}
-	defer response.Body.Close()
-	if response.StatusCode != http.StatusOK {
-		return -1
-	}
-	return response.ContentLength
-}
-
 // passthrough streams the original request upstream without caching, preserving
 // Range so big files still seek.
 func (c *Cache) passthrough(w http.ResponseWriter, r *http.Request, raw string) {
@@ -1020,10 +574,13 @@ func (c *Cache) serveFile(w http.ResponseWriter, r *http.Request, path, raw stri
 	contentType := contentTypeOf(path, raw)
 	w.Header().Set("Content-Type", contentType)
 	c.watched(keyOf(raw))
-	if contentType == "application/vnd.apple.mpegurl" {
+	if contentType == playlistType {
 		if body, readErr := os.ReadFile(path); readErr == nil {
 			// Refresh cached proxy URIs with the current port and session token
 			// so playlists survive cache restarts with a new ephemeral listener.
+			if l := c.readListing(body, raw); l != nil {
+				c.know(l)
+			}
 			refreshed := c.rebindPlaylist(body)
 			http.ServeContent(w, r, "", info.ModTime(), bytes.NewReader(refreshed))
 			return
@@ -1040,12 +597,8 @@ func contentTypeOf(path, raw string) string {
 	}
 	defer file.Close()
 	head := make([]byte, 512)
-	n, _ := file.Read(head)
-	head = head[:n]
-	if bytes.HasPrefix(head, []byte("#EXTM3U")) {
-		return "application/vnd.apple.mpegurl"
-	}
-	return http.DetectContentType(head)
+	n, _ := io.ReadFull(file, head)
+	return mediaType(head[:n], "")
 }
 
 func keyOf(raw string) string {
@@ -1059,7 +612,7 @@ func (c *Cache) pathOf(key string) string {
 
 // partOf is where an object still being transferred grows. Its name ends in
 // .part so the cache never mistakes it for a complete object on startup, but it
-// is a cache file all the same: a range-read object never completes, so its
+// is a cache file all the same: a range-read object may never complete, so its
 // bytes have to be counted and evicted like any other.
 func (c *Cache) partOf(key string) string {
 	return filepath.Join(c.dir, key+".cache.part")
@@ -1076,10 +629,10 @@ func (c *Cache) touch(path string) {
 func (c *Cache) addSize(path string, size int64) {
 	c.mu.Lock()
 	c.total += size
-	over := c.total > c.maxBytes
+	over := c.total > c.maxBytes && time.Since(c.strained) > time.Second
 	c.mu.Unlock()
 	if over {
-		c.evict(path)
+		c.evict(path, size)
 	}
 }
 
@@ -1102,7 +655,7 @@ func (c *Cache) prefetchRoom() bool {
 func (c *Cache) warmBytes() int64 {
 	var total int64
 	for key := range c.unwatched {
-		total += partialSize(c.pathOf(key)) + partialSize(c.partOf(key))
+		total += c.sizeOf(c.pathOf(key)) + c.sizeOf(c.partOf(key))
 	}
 	return total
 }
@@ -1124,13 +677,14 @@ func isCacheFile(name string) bool {
 }
 
 // evict removes the oldest objects until the cache is back within budget,
-// never removing the object just stored.
+// never removing keep, the object being stored, which coming more bytes are
+// about to be counted in.
 //
 // Bytes written ahead of need go first, oldest first, because nothing has asked
 // for them yet; only then does the cache fall back to the least recently read
 // object. Without that order a warm-up could take the room a playback needs and
 // make scrubbing back into what was just watched download it again.
-func (c *Cache) evict(keep string) {
+func (c *Cache) evict(keep string, coming int64) {
 	type entry struct {
 		path string
 		size int64
@@ -1151,8 +705,11 @@ func (c *Cache) evict(keep string) {
 		if infoErr != nil {
 			continue
 		}
-		entries = append(entries, entry{path: full, size: info.Size(), mod: info.ModTime()})
-		total += info.Size()
+		entries = append(entries, entry{path: full, size: c.sizeOf(full), mod: info.ModTime()})
+		total += c.sizeOf(full)
+	}
+	if strings.HasSuffix(keep, ".part") {
+		total += coming
 	}
 	sort.Slice(entries, func(i, j int) bool {
 		warmI, warmJ := c.warm(entries[i].path), c.warm(entries[j].path)
@@ -1169,13 +726,38 @@ func (c *Cache) evict(keep string) {
 			continue
 		}
 		if removeErr := os.Remove(item.path); removeErr == nil {
+			_ = os.Remove(noteOf(item.path))
 			total -= item.size
 			c.forget(item.path)
 		}
 	}
 	c.mu.Lock()
 	c.total = total
+	if total > c.maxBytes {
+		c.strained = time.Now()
+	}
 	c.mu.Unlock()
+}
+
+// sizeOf is how many bytes a cache file holds. A part has holes, which its
+// length counts.
+func (c *Cache) sizeOf(path string) int64 {
+	if !strings.HasSuffix(path, ".part") || partialSize(path) == 0 {
+		return partialSize(path)
+	}
+	if s := c.running(path); s != nil {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		return s.have.total()
+	}
+	return readNote(path).Have.total()
+}
+
+// running is the object being read or fetched behind a cache file.
+func (c *Cache) running(path string) *spool {
+	c.spoolMu.Lock()
+	defer c.spoolMu.Unlock()
+	return c.spools[keyOfPath(path)]
 }
 
 // warm reports whether path holds bytes stored ahead of need.
@@ -1204,19 +786,10 @@ func keyOfPath(path string) string {
 	return strings.TrimSuffix(name, ".cache")
 }
 
-// transferring reports whether path is the part file of a transfer still in
-// flight. Removing one would leave the transfer writing to an unlinked file and
+// transferring reports whether path is the file of an object being read or
+// fetched. Removing one would leave the transfer writing to an unlinked file and
 // the playback asking for bytes it can no longer read.
-func (c *Cache) transferring(path string) bool {
-	name, found := strings.CutSuffix(filepath.Base(path), ".cache.part")
-	if !found {
-		return false
-	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	_, running := c.inflight[name]
-	return running
-}
+func (c *Cache) transferring(path string) bool { return c.running(path) != nil }
 
 // scanSize sums the cache directory at startup.
 func (c *Cache) scanSize() int64 {
@@ -1229,9 +802,7 @@ func (c *Cache) scanSize() int64 {
 		if descriptor.IsDir() || !isCacheFile(descriptor.Name()) {
 			continue
 		}
-		if info, infoErr := descriptor.Info(); infoErr == nil {
-			total += info.Size()
-		}
+		total += c.sizeOf(filepath.Join(c.dir, descriptor.Name()))
 	}
 	return total
 }

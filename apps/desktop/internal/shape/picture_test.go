@@ -1,0 +1,71 @@
+package shape
+
+import (
+	"image"
+	"image/color"
+	"testing"
+
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+)
+
+func plain(t *testing.T, w, h int, c color.RGBA) *ui.Bitmap {
+	t.Helper()
+	img := image.NewRGBA(image.Rect(0, 0, w, h))
+	for i := 0; i < len(img.Pix); i += 4 {
+		img.Pix[i], img.Pix[i+1], img.Pix[i+2], img.Pix[i+3] = c.R, c.G, c.B, c.A
+	}
+	return ui.NewBitmap(img)
+}
+
+func TestCoverKeepsProportions(t *testing.T) {
+	b := plain(t, 200, 100, color.RGBA{A: 255})
+	for _, tc := range []struct {
+		box        ui.Rect
+		x, y       float32
+		wantedPart ui.Rect
+	}{
+		{ui.Rect{W: 50, H: 50}, 0.5, 0.5, ui.Rect{X: 50, W: 100, H: 100}},
+		{ui.Rect{W: 50, H: 50}, 0, 0.5, ui.Rect{W: 100, H: 100}},
+		{ui.Rect{W: 400, H: 100}, 0.5, 1, ui.Rect{Y: 50, W: 200, H: 50}},
+		{ui.Rect{}, 0.5, 0.5, ui.Rect{}},
+	} {
+		if got := Cover(b, tc.box, tc.x, tc.y); got != tc.wantedPart {
+			t.Errorf("Cover(%v, %v, %v) = %v, want %v", tc.box, tc.x, tc.y, got, tc.wantedPart)
+		}
+	}
+}
+
+// TestCardHasNoSeams covers a card between two pixels, as a bottom-aligned row
+// leaves it: the parts it is drawn in must meet without a line showing through.
+func TestCardHasNoSeams(t *testing.T) {
+	pic := plain(t, 90, 120, color.RGBA{R: 255, G: 255, B: 255, A: 255})
+	for _, off := range []float32{0, 0.25, 0.266, 0.5, 0.75} {
+		tt := ui.NewTester(func() {
+			ui.Box().Style(s.Width(200), s.Height(200), s.Background(s.RGB(0, 0, 0))).
+				Draw(func(p *ui.Painter, _ ui.Rect) { Card(p, pic, ui.Rect{X: 20 + off, Y: 20 + off, W: 90, H: 120}, 14) })
+		}, 200, 200)
+		tt.Frame()
+		shot := tt.Image()
+		k := shot.Bounds().Dx() / 200
+		for y := 22 * k; y < 138*k; y++ {
+			for _, x := range []int{26, 30, 65, 100} {
+				if x != 65 && (y < 32*k || y > 128*k) {
+					continue // on the curve itself
+				}
+				if r, _, _, _ := shot.At(x*k, y).RGBA(); r>>8 < 250 {
+					t.Fatalf("offset %v: a line shows at %d,%d (%d)", off, x, y/k, r>>8)
+				}
+			}
+		}
+		for x := 22 * k; x < 108*k; x++ {
+			if r, _, _, _ := shot.At(x, 60*k).RGBA(); r>>8 < 250 {
+				t.Fatalf("offset %v: a line shows at %d,60", off, x/k)
+			}
+		}
+		if r, _, _, _ := shot.At(21*k, 21*k).RGBA(); r>>8 > 60 {
+			t.Fatalf("offset %v: the corner is not cut", off)
+		}
+		tt.Close()
+	}
+}

@@ -1,259 +1,312 @@
-// Package search is the search destination: one keyword line, a short history
-// of what was searched this session, and the titles the source answered,
-// grouped into one shelf per kind. The page keeps view state only; every title
-// it shows comes from the source, and the viewer's followed set from the local
-// library. The layout and its reasoning are in docs/search-page.md.
+// Package search is the Search destination: one large line that searches as it
+// is typed, its results by kind, and what was searched and is followed while it
+// is empty.
 package search
 
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
-	"luvia/apps/desktop/internal/library"
 	"luvia/apps/desktop/internal/media"
-	"luvia/apps/desktop/internal/poster"
+	"luvia/apps/desktop/internal/room"
+	"luvia/apps/desktop/internal/shelf"
 	"luvia/apps/desktop/internal/source"
+	"luvia/apps/desktop/internal/titles"
 )
 
 const (
-	// requestTimeout keeps a stalled upstream from pinning a search forever.
 	requestTimeout = 30 * time.Second
-	// debounce is how long typing may settle before the box searches by
-	// itself, so a keyword is asked once instead of once per keystroke.
-	debounce = 300 * time.Millisecond
-	// historyLimit is how many submitted keywords the page remembers.
+	// settle is how long typing rests before the line searches by itself.
+	settle = 300 * time.Millisecond
+	// historyLimit is how many searches a session remembers.
 	historyLimit = 8
 )
 
-// errNoSource is reported when no rule directory produced a usable source.
 var errNoSource = errors.New("no source rule is configured")
 
-// Deps are the collaborators the page reads and calls. The page owns no
-// network or storage of its own.
+// Deps are what the page reads and calls.
 type Deps struct {
-	Source          source.Source
-	Library         *library.Store
-	Images          *media.Loader
-	Run             func(func())
-	Now             func() time.Time
-	OnPlay          func(source.Ref)
-	OnDetail        func(source.Ref)
-	OnBrowseLibrary func()
+	Source source.Source
+	Shelf  *shelf.Shelf
+	Images *media.Loader
+	Room   func() *room.Room
+	// Run hands an answer to the main thread, mygo.RunOnMain when nil.
+	Run     func(func())
+	Detail  func(source.Card)
+	Library func()
 }
 
-// Page is the search state. Everything here is touched on the main thread:
-// the view, the callbacks the controls run, and the goroutine answers handed
-// back through Deps.Run.
+// Past is one search of this session: what it asked, how much it found and the
+// first picture among that.
+type Past struct {
+	Keyword   string
+	Count     int
+	PosterURL string
+}
+
+// kindOrder is how the kinds found are listed. An unknown kind goes under all.
+var kindOrder = []source.Kind{source.Series, source.Movie, source.Anime, source.Variety}
+
+// Page is the page's state, which outlives its view.
 type Page struct {
-	deps Deps
+	deps   Deps
+	scroll *ui.ScrollState
 
-	// keyword is what the box holds, the field the input binds; submitted is
-	// the keyword the results on screen answer, which a Retry repeats.
-	keyword   string
-	submitted string
-	history   []string
+	// typed is the line as it stands, and asked the search on screen.
+	typed *ui.Signal[string]
+	asked *ui.Signal[string]
+	kind  *ui.Signal[source.Kind]
+	past  *ui.Signal[[]Past]
+	focus *ui.Signal[int]
 
-	cards []source.Card
-	// searched reports whether a keyword was answered at least once, so the
-	// idle state is told apart from an empty answer.
-	searched bool
-	loading  bool
-	err      error
-	// gen is bumped per request so a late answer can be dropped.
-	gen uint64
-	// timer is the typing debounce in flight, cancelled by a newer keystroke
-	// or a submit.
-	timer *time.Timer
-	// redraw asks for another frame; it is set by the view.
-	redraw func()
-	// mu guards the fields an answer writes: the request goroutine reads the
-	// generation and the view may build a frame while it lands.
-	mu sync.Mutex
-	// poster draws every wall of titles the page answers with: one card
-	// shared with Discover, the library and the Following page.
-	poster poster.Deps
-	scroll ui.ScrollState
+	cards   *ui.Signal[[]source.Card]
+	counts  *ui.Signal[map[source.Kind]int]
+	loading *ui.Signal[bool]
+	// answered is the search the cards belong to.
+	answered *ui.Signal[string]
+	err      *ui.Signal[error]
+	further  *ui.Signal[bool]
+	adding   *ui.Signal[bool]
+	moreErr  *ui.Signal[error]
+	page     int
+
+	timer  *time.Timer
+	ctx    context.Context
+	cancel context.CancelFunc
 }
 
-// New prepares the page with an empty box and no history.
+// New prepares the page with an empty line and no history.
 func New(deps Deps) *Page {
 	if deps.Run == nil {
 		deps.Run = mygo.RunOnMain
 	}
-	if deps.Now == nil {
-		deps.Now = time.Now
+	return &Page{
+		deps: deps, scroll: ui.NewScrollState(), cancel: func() {},
+		typed: ui.NewSignal(""), asked: ui.NewSignal(""), kind: ui.NewSignal(source.Kind("")),
+		past: ui.NewSignalFunc[[]Past](nil, nil), focus: ui.NewSignal(0),
+		cards: ui.NewSignalFunc[[]source.Card](nil, nil), counts: ui.NewSignalFunc[map[source.Kind]int](nil, nil),
+		loading: ui.NewSignal(false), answered: ui.NewSignal(""), err: ui.NewSignalFunc[error](nil, nil),
+		further: ui.NewSignal(false), adding: ui.NewSignal(false), moreErr: ui.NewSignalFunc[error](nil, nil),
 	}
-	p := &Page{deps: deps, poster: poster.Deps{Images: deps.Images}}
-	p.poster.Invalidate = p.invalidate
-	if deps.Images != nil {
-		deps.Images.SetChanged(func() { p.invalidate() })
-	}
-	return p
 }
 
-// Search runs keyword at once, cancelling any typing debounce first. An empty
-// keyword asks nothing: the page returns to its idle state and keeps the
-// titles already answered for as long as the box is cleared.
-func (p *Page) Search(keyword string) {
-	keyword = strings.TrimSpace(keyword)
-	p.stopDebounce()
-	if keyword == "" {
-		// Emptying the box drops the request in flight with its answer.
-		p.mu.Lock()
-		p.keyword = ""
-		p.gen++
-		p.loading, p.err = false, nil
-		p.submitted = ""
-		p.mu.Unlock()
-		p.invalidate()
-		return
-	}
-	p.mu.Lock()
-	p.keyword = keyword
-	p.mu.Unlock()
-	p.remember(keyword)
-	p.request(keyword)
+// RequestFocus puts the caret in the line, on this page or as it comes up.
+func (p *Page) RequestFocus() { p.focus.Set(p.focus.Peek() + 1) }
+
+// Close drops what is still being asked.
+func (p *Page) Close() {
+	p.rest()
+	p.cancel()
 }
 
-// typed schedules the search the box runs by itself once typing settles. It
-// reports whether it took the change at all.
-func (p *Page) typed(keyword string) {
-	keyword = strings.TrimSpace(keyword)
-	if keyword == "" {
-		p.stopDebounce()
-		return
-	}
-	p.stopDebounce()
-	p.timer = time.AfterFunc(debounce, func() { p.deps.Run(func() { p.Search(keyword) }) })
-}
-
-// stopDebounce cancels a typing debounce that has not fired yet.
-func (p *Page) stopDebounce() {
+// rest forgets the search typing was about to start.
+func (p *Page) rest() {
 	if p.timer != nil {
 		p.timer.Stop()
 		p.timer = nil
 	}
 }
 
-// Retry asks the source again for the keyword on screen.
-func (p *Page) Retry() {
-	if p.submitted == "" {
-		p.Search(p.keyword)
+// Type follows the line as it is typed, searching once it settles. An empty line
+// goes back to the start.
+func (p *Page) Type(text string) {
+	p.typed.Set(text)
+	p.rest()
+	word := strings.TrimSpace(text)
+	if word == "" {
+		p.clear()
 		return
 	}
-	p.request(p.submitted)
+	if word == p.asked.Peek() {
+		return
+	}
+	var timer *time.Timer
+	timer = time.AfterFunc(settle, func() {
+		p.deps.Run(func() {
+			if p.timer == timer {
+				p.Search(word)
+			}
+		})
+	})
+	p.timer = timer
 }
 
-// request asks for the first page of keyword, keeping what is on screen until
-// the answer arrives so the page never blanks out between searches.
-func (p *Page) request(keyword string) {
-	src := p.deps.Source
-	p.mu.Lock()
-	p.submitted = keyword
-	p.gen++
-	gen := p.gen
-	if src == nil {
-		p.err = errNoSource
-		p.loading = false
-		p.mu.Unlock()
-		p.invalidate()
+func (p *Page) clear() {
+	p.cancel()
+	p.asked.Set("")
+	p.answered.Set("")
+	p.kind.Set("")
+	p.cards.Set(nil)
+	p.counts.Set(nil)
+	p.loading.Set(false)
+	p.err.Set(nil)
+	p.further.Set(false)
+	p.adding.Set(false)
+	p.moreErr.Set(nil)
+}
+
+// Search asks for a keyword now.
+func (p *Page) Search(word string) {
+	p.rest()
+	word = strings.TrimSpace(word)
+	if strings.TrimSpace(p.typed.Peek()) != word {
+		p.typed.Set(word)
+	}
+	if word == "" {
+		p.clear()
 		return
 	}
-	p.loading, p.err = true, nil
-	p.mu.Unlock()
-	p.invalidate()
+	p.kind.Set("")
+	p.asked.Set(word)
+	p.remember(word)
+	p.request()
+}
+
+// Retry asks again for what is on screen.
+func (p *Page) Retry() { p.request() }
+
+// choose narrows the results to one kind, which the source is asked for so its
+// further pages are of that kind too.
+func (p *Page) choose(kind source.Kind) {
+	if kind != p.kind.Peek() {
+		p.kind.Set(kind)
+		p.request()
+	}
+}
+
+// request asks for the first page, keeping what is on screen until it answers.
+func (p *Page) request() {
+	p.cancel()
+	p.err.Set(nil)
+	p.moreErr.Set(nil)
+	p.further.Set(false)
+	p.adding.Set(false)
+	if p.deps.Source == nil {
+		p.err.Set(errNoSource)
+		return
+	}
+	p.loading.Set(true)
+	p.ctx, p.cancel = context.WithCancel(context.Background())
+	word, kind := p.asked.Peek(), p.kind.Peek()
+	p.ask(1, func(found source.Page, err error) {
+		// Last, for the results are made as soon as it is known.
+		defer p.loading.Set(false)
+		p.err.Set(err)
+		if err != nil {
+			return
+		}
+		p.page = max(found.Page, 1)
+		p.show(word, kind, found.Cards, found.HasMore)
+	})
+}
+
+// More asks for the next page, keeping what is there if it fails.
+func (p *Page) More() {
+	if p.loading.Peek() || p.adding.Peek() || !p.further.Peek() {
+		return
+	}
+	p.adding.Set(true)
+	p.moreErr.Set(nil)
+	word, kind, next := p.asked.Peek(), p.kind.Peek(), p.page+1
+	p.ask(next, func(found source.Page, err error) {
+		defer p.adding.Set(false)
+		if err != nil {
+			p.moreErr.Set(err)
+			return
+		}
+		p.page = max(found.Page, next)
+		p.show(word, kind, titles.Append(p.cards.Peek(), found.Cards), found.HasMore)
+	})
+}
+
+func (p *Page) ask(n int, done func(source.Page, error)) {
+	src, within := p.deps.Source, p.ctx
+	query := source.ListQuery{Keyword: p.asked.Peek(), Kind: p.kind.Peek(), Page: n}
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), requestTimeout)
+		ctx, cancel := context.WithTimeout(within, requestTimeout)
 		defer cancel()
-		found, err := src.List(ctx, source.ListQuery{Keyword: keyword, Page: 1})
+		found, err := src.List(ctx, query)
 		p.deps.Run(func() {
-			p.mu.Lock()
-			if gen != p.gen {
-				p.mu.Unlock()
-				return // a newer search has taken over
+			if within.Err() == nil {
+				done(found, err)
 			}
-			p.loading = false
-			p.err = err
-			if err == nil {
-				p.cards = found.Cards
-				p.searched = true
-			}
-			p.mu.Unlock()
-			p.invalidate()
 		})
 	}()
 }
 
-// remember puts keyword at the head of the session history, once, keeping the
-// list to its limit.
-func (p *Page) remember(keyword string) {
-	next := make([]string, 0, len(p.history)+1)
-	next = append(next, keyword)
-	for _, seen := range p.history {
-		if seen != keyword && len(next) < historyLimit {
-			next = append(next, seen)
+// show puts cards on screen, the newest year first. An answer of every kind also
+// tells how many there are of each, and what the history says of the search.
+func (p *Page) show(word string, kind source.Kind, cards []source.Card, further bool) {
+	if kind != "" {
+		// A source may answer more than the kind it was asked for.
+		cards = slices.DeleteFunc(slices.Clone(cards), func(c source.Card) bool { return c.Kind != kind })
+	}
+	cards = titles.Newest(cards)
+	counts := map[source.Kind]int{}
+	if kind == "" {
+		for _, c := range cards {
+			counts[c.Kind]++
+		}
+		counts[""] = len(cards)
+		p.recount(word, cards)
+	} else {
+		for k, n := range p.counts.Peek() {
+			counts[k] = n
+		}
+		counts[kind] = len(cards)
+	}
+	p.cards.Set(cards)
+	p.counts.Set(counts)
+	p.answered.Set(word)
+	p.further.Set(further)
+}
+
+// remember puts a keyword at the head of the history, once.
+func (p *Page) remember(word string) {
+	past := p.past.Peek()
+	entry := Past{Keyword: word}
+	if i := slices.IndexFunc(past, func(e Past) bool { return e.Keyword == word }); i >= 0 {
+		entry = past[i]
+	}
+	next := []Past{entry}
+	for _, e := range past {
+		if e.Keyword != word && len(next) < historyLimit {
+			next = append(next, e)
 		}
 	}
-	p.history = next
+	p.past.Set(next)
 }
 
-// browseLibrary navigates to the library page when wired.
-func (p *Page) browseLibrary() {
-	if p.deps.OnBrowseLibrary != nil {
-		p.deps.OnBrowseLibrary()
-	}
-}
-
-// detail hands a result to the detail page when one is wired.
-func (p *Page) detail(card source.Card) {
-	if p.deps.OnDetail != nil {
-		p.deps.OnDetail(card.Ref)
-	}
-}
-
-// play hands a result to the player when one is wired.
-func (p *Page) play(card source.Card) {
-	if p.deps.OnPlay != nil {
-		p.deps.OnPlay(card.Ref)
-	}
-}
-
-// toggleFollow adds or drops a result from the followed set and redraws so the
-// bookmark turns with it.
-func (p *Page) toggleFollow(card source.Card) {
-	if p.deps.Library == nil {
-		return
-	}
-	if p.deps.Library.IsFollowing(card.Ref) {
-		if err := p.deps.Library.Unfollow(card.Ref); err == nil {
-			p.invalidate()
+func (p *Page) recount(word string, cards []source.Card) {
+	next := slices.Clone(p.past.Peek())
+	for i := range next {
+		if next[i].Keyword != word {
+			continue
 		}
-		return
+		next[i].Count = len(cards)
+		for _, c := range cards {
+			if c.PosterURL != "" {
+				next[i].PosterURL = c.PosterURL
+				break
+			}
+		}
 	}
-	if err := p.deps.Library.Follow(library.Follow{
-		Media: card.Ref, Title: card.Title, PosterURL: card.PosterURL,
-	}); err == nil {
-		p.invalidate()
-	}
+	p.past.Set(next)
 }
 
-// isFollowing reports whether the viewer follows ref, safe without a library.
-func (p *Page) isFollowing(ref source.Ref) bool {
-	if p.deps.Library == nil {
-		return false
+// kinds are the tabs over the results.
+func (p *Page) kinds() []source.Kind {
+	counts, out := p.counts.Get(), []source.Kind{""}
+	for _, k := range kindOrder {
+		if counts[k] > 0 || k == p.kind.Get() {
+			out = append(out, k)
+		}
 	}
-	return p.deps.Library.IsFollowing(ref)
-}
-
-// invalidate asks for another frame if a view has drawn one yet.
-func (p *Page) invalidate() {
-	if p.redraw != nil {
-		p.redraw()
-	}
+	return out
 }

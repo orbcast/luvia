@@ -2,7 +2,7 @@ package videocache
 
 import (
 	"bytes"
-	"io"
+	"context"
 	"net/url"
 	"os"
 	"regexp"
@@ -57,84 +57,84 @@ func (c *Cache) prefetchPlaylist(raw string, hops int) {
 	refs := playlistRefs(string(body))
 	headers := c.headersFor(raw)
 	for _, ref := range refs[:min(prefetchSegments, len(refs))] {
-		// A stored playlist has been rewritten to point at this proxy, so its
-		// references are proxy addresses; the transfer has to be opened
-		// upstream, or the prefetch would fetch itself and store a second copy.
-		target, err := url.Parse(c.originOf(ref))
-		if err != nil {
-			continue
-		}
-		if !target.IsAbs() {
-			target = base.ResolveReference(target)
-		}
-		if target.Scheme != "http" && target.Scheme != "https" {
+		target, ok := c.resolveRef(base, ref)
+		if !ok {
 			continue
 		}
 		// A warmed segment sits behind the same CDN the playlist came from, so
 		// it is fetched the same way the playback would fetch it.
-		c.inherit(target.String(), headers)
+		c.inherit(target, headers)
 		if c.ctx.Err() != nil {
 			return
 		}
-		if body, ok := c.prefetchObject(target.String()); ok && bytes.HasPrefix(body, playlistTag) {
-			c.prefetchPlaylist(target.String(), hops-1)
+		if body, ok := c.prefetchObject(target); ok && bytes.HasPrefix(body, playlistTag) {
+			c.prefetchPlaylist(target, hops-1)
 		}
 	}
+}
+
+// resolveRef is the upstream address of a playlist's reference. A stored
+// playlist has been rewritten to point at this proxy, and fetching those would
+// have the cache fetch itself.
+func (c *Cache) resolveRef(base *url.URL, ref string) (string, bool) {
+	target, err := url.Parse(c.originOf(ref))
+	if err != nil {
+		return "", false
+	}
+	if !target.IsAbs() {
+		target = base.ResolveReference(target)
+	}
+	return target.String(), target.Scheme == "http" || target.Scheme == "https"
 }
 
 // prefetchObject stores raw when the cache does not hold it yet, and returns the
 // bytes it holds either way so a playlist can be read without a second fetch.
 func (c *Cache) prefetchObject(raw string) ([]byte, bool) {
-	key := keyOf(raw)
-	path, part := c.pathOf(key), c.partOf(key)
+	path := c.pathOf(keyOf(raw))
 	if info, err := os.Stat(path); err == nil && info.Size() > 0 {
 		return readHead(path), true
 	}
-	c.mu.Lock()
-	if _, running := c.inflight[key]; running {
-		// A playback is already fetching this object; its own transfer is the
-		// warm-up, and a second one would only duplicate it.
-		c.mu.Unlock()
+	if c.running(path) != nil || !c.prefetchRoom() {
+		// A playback fetching this object is the warm-up already.
 		return nil, false
 	}
-	c.mu.Unlock()
-	if !c.prefetchRoom() {
+	if c.fetch(c.ctx, raw) != nil {
 		return nil, false
 	}
+	return readHead(path), true
+}
 
-	c.mu.Lock()
-	if _, running := c.inflight[key]; running {
-		c.mu.Unlock()
-		return nil, false
-	}
-	c.inflight[key] = &call{done: make(chan struct{})}
-	// The key joins the warm set before the first byte lands, not after: the
-	// transfer itself calls addSize, and that can evict. An object half written
-	// ahead of need that is not yet marked as one would be dropped as though a
-	// playback had read it, taking the room the warm-up was meant to fill.
-	c.unwatched[key] = struct{}{}
-	c.mu.Unlock()
-
-	parsed, _ := url.Parse(raw)
-	// A warm-up is fetched for an episode nobody is watching yet, so its
-	// transfer is not published: the speed a wait shows belongs to the
-	// playback that wait is on.
-	err := c.fetchRange(c.ctx, raw, parsed, path, part, 0, -1, false)
-
-	c.mu.Lock()
-	delete(c.inflight, key)
+// fetch brings a whole object ahead of need. A playback that comes for it
+// meanwhile reads along, and it goes on when ctx ends only for that one.
+func (c *Cache) fetch(ctx context.Context, raw string) error {
+	s, err := c.spoolFor(raw)
 	if err != nil {
-		// Nothing was stored, so nothing is warm.
-		delete(c.unwatched, key)
+		return err
 	}
+	defer s.leave()
+	c.ahead(s)
+	reading := s.enter(0, false, false)
+	defer s.exit(reading)
+	if err = s.wait(ctx, func() bool { return s.done || s.large() }); err != nil {
+		// Nothing whole was stored, so nothing is warm.
+		c.watched(s.key)
+	}
+	return err
+}
+
+// ahead marks an object as fetched ahead of need, unless a playback had some of
+// it. It is marked before its first byte lands: counting bytes can evict, and one
+// not marked yet would take the room of what is watched.
+func (c *Cache) ahead(s *spool) {
+	s.mu.Lock()
+	kept := s.kept
+	s.mu.Unlock()
+	if kept {
+		return
+	}
+	c.mu.Lock()
+	c.unwatched[s.key] = struct{}{}
 	c.mu.Unlock()
-	if err != nil {
-		return nil, false
-	}
-	if info, err := os.Stat(path); err == nil && info.Size() > 0 {
-		return readHead(path), true
-	}
-	return readHead(part), true
 }
 
 // originOf maps a reference back to its upstream address, undoing the proxy
@@ -155,20 +155,6 @@ func (c *Cache) originOf(ref string) string {
 		return raw
 	}
 	return ref
-}
-
-// readHead returns as much of a stored object as reading a playlist needs.
-func readHead(path string) []byte {
-	file, err := os.Open(path)
-	if err != nil {
-		return nil
-	}
-	defer file.Close()
-	body, err := io.ReadAll(io.LimitReader(file, playlistLimit))
-	if err != nil {
-		return nil
-	}
-	return body
 }
 
 // playlistRefs lists the media a playlist names, in order: a master names its
@@ -245,23 +231,4 @@ func (c *Cache) proxyRef(base *url.URL, ref string, headers map[string]string) s
 	}
 	c.inherit(absolute.String(), headers)
 	return c.ProxyURL(absolute.String())
-}
-
-// isPlaylist reports whether the downloaded bytes are an HLS playlist.
-func isPlaylist(raw, contentType, path string) bool {
-	lower := strings.ToLower(contentType)
-	if strings.Contains(lower, "mpegurl") {
-		return true
-	}
-	if strings.Contains(strings.ToLower(raw), "m3u8") {
-		return true
-	}
-	file, err := os.Open(path)
-	if err != nil {
-		return false
-	}
-	defer file.Close()
-	head := make([]byte, 7)
-	n, _ := io.ReadFull(file, head)
-	return bytes.HasPrefix(head[:n], []byte("#EXTM3U"))
 }

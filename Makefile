@@ -13,7 +13,7 @@ LOAD_ENV = set +u; \
 	pre="$$(env | grep -E '^[A-Za-z_][A-Za-z0-9_]*=' || true)"; \
 	if [ -f "$(CURDIR)/.env" ]; then set -a; . "$(CURDIR)/.env"; set +a; fi; \
 	if [ -n "$$pre" ]; then set -a; eval "$$pre"; set +a; fi;
-.PHONY: help doctor dev test test-native build vet fmt check rules rules-verify i18n cover race check-gen check-mygo-patch hooks icons icons-check brand skills
+.PHONY: help doctor dev test test-native build vet fmt check rules rules-verify i18n cover race check-gen hooks icons icons-check brand skills
 
 ## help: 列出可用命令
 help:
@@ -69,7 +69,7 @@ vet:
 fmt:
 	@gofmt -w $(APP)
 
-## check: 提交前检查（格式、静态检查、测试、仓库规则、catalogs、Solar 图标）
+## check: 提交前检查（格式、静态检查、测试、仓库规则、catalogs、Tabler 图标）
 check: vet test rules i18n icons-check
 	@unformatted="$$(gofmt -l $(APP))"; \
 	if [ -n "$$unformatted" ]; then echo "需要 gofmt: $$unformatted"; exit 1; fi
@@ -96,47 +96,29 @@ cover:
 race:
 	@cd $(APP) && CGO_ENABLED=1 go test -race ./...
 
-## check-gen: 确认生成代码与 catalogs、Solar 母版一致（会重新生成，只在干净检出上执行）
+## check-gen: 确认生成代码与 catalogs、Tabler 母版一致（会重新生成，只在干净检出上执行）
 check-gen:
 	@python3 -B scripts/generate-desktop-icons.py
 	@cd $(APP) && $(MYGO) generate > /dev/null
 	@if ! git -C $(CURDIR) diff --quiet -- $(APP); then \
-		echo "生成物与 catalogs、Solar 母版不同步：本地跑 go generate ./... 与 go tool mygo generate 后提交"; \
+		echo "生成物与 catalogs、Tabler 母版不同步：本地跑 go generate ./... 与 go tool mygo generate 后提交"; \
 		git -C $(CURDIR) --no-pager diff --stat -- $(APP); \
 		exit 1; \
 	fi
-	@echo "生成物与 catalogs、Solar 母版一致"
-
-## check-mygo-patch: 只读检查本机 mygo 模块的 Linux GStreamer 偏移量是否已修复
-check-mygo-patch:
-	@moddir="$$(cd $(APP) && go list -m -f '{{.Dir}}' github.com/egoist/mygo)"; \
-	file="$$moddir/ui/video/gst_linux.go"; \
-	if [ ! -f "$$file" ]; then \
-		echo "check-mygo-patch: 未找到 $$file"; exit 1; \
-	fi; \
-	if grep -q 'gstMessageTypeOffset = 16' "$$file" && \
-	   grep -q 'gstMessageSrcOffset = 24' "$$file" && \
-	   grep -q 'gstBufferPTSOffset = 24' "$$file"; then \
-		echo "check-mygo-patch: 偏移量已正确（$$file）"; \
-	else \
-		echo "check-mygo-patch: 检测到未修补的 Linux GStreamer 偏移量（$$file）"; \
-		echo "  chmod -R u+w \"$$moddir/ui/video\" && patch -d \"$$moddir\" -p1 < $(APP)/patches/mygo-gst-offsets.patch"; \
-		exit 1; \
-	fi
+	@echo "生成物与 catalogs、Tabler 母版一致"
 
 ## hooks: 把仓库的 .githooks 设为 Git 钩子目录（每个克隆执行一次）
 hooks:
 	@git config core.hooksPath .githooks
 	@echo "pre-commit（make check）与 commit-msg（提交信息规范）已启用"
 
-## icons-check: 校验 assets/ui-icons 下 Solar 图标的来源、风格与 currentColor（尚无图标时跳过）
+## icons-check: 校验 assets/ui-icons 下 Tabler 图标的来源、校验和与 currentColor（尚无图标时跳过）
 icons-check:
-	@if [ -d assets/ui-icons/solar ]; then \
+	@if [ -d assets/ui-icons/tabler ]; then \
 		python3 -B .agents/skills/use-iconify-skill/scripts/iconify.py check \
-			--dest assets/ui-icons/solar --prefix solar \
-			--style linear --style bold --require-current-color; \
+			--dest assets/ui-icons/tabler --prefix tabler --require-current-color; \
 	else \
-		echo "没有 assets/ui-icons/solar，跳过图标校验"; \
+		echo "没有 assets/ui-icons/tabler，跳过图标校验"; \
 	fi
 
 ## skills: 更新 .agents/skills 下随 CLI 分发的智能体技能

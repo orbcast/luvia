@@ -16,7 +16,8 @@ func (w *windowStub) Focus()                    {}
 func (w *windowStub) Invalidate()               { w.invalidated++ }
 func (w *windowStub) OnClosed(fn func()) func() { w.closed = fn; return func() { w.closed = nil } }
 func (w *windowStub) SetFullScreen(on bool)     { w.fullScreen = on }
-func (w *windowStub) IsFullScreen() bool        { return w.fullScreen }
+func (w *windowStub) SetTitle(string)           {}
+func (w *windowStub) Close()                    { w.closed() }
 
 func TestMainWindowReactivation(t *testing.T) {
 	var windows []*windowStub

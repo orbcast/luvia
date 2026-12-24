@@ -12,7 +12,7 @@
 
 ## 目录与格式
 
-目前有 [icons/](icons/README.md) 与 [brand/playintro/](brand/playintro/README.md)：前者记录品牌图标母版、生成流程和平台差异，后者记录启播动画母版与生成方式。界面图标按根目录 [AGENTS.md](../AGENTS.md) 使用 Solar，通过 [use-iconify-skill](../.agents/skills/use-iconify-skill/SKILL.md) 获取；真正使用时才建立 `ui-icons/solar/`，随 SVG 保留 `manifest.json` 来源、作者、许可与校验记录，并遵循 [DESIGN.md](../DESIGN.md) 的主题颜色。新增素材按用途放到 `assets/<name>/`，仅在确有素材时创建目录，并在对应 README 中写明用途、来源、授权、格式与生成方式。
+目前有 [icons/](icons/README.md) 与 [brand/playintro/](brand/playintro/README.md)：前者记录品牌图标母版、生成流程和平台差异，后者记录启播动画母版与生成方式。界面图标按根目录 [AGENTS.md](../AGENTS.md) 使用 Tabler，通过 [use-iconify-skill](../.agents/skills/use-iconify-skill/SKILL.md) 获取；母版放在 `ui-icons/tabler/`，随 SVG 保留 `manifest.json` 来源、作者、许可与校验记录，并遵循 [DESIGN.md](../DESIGN.md) 的主题颜色。新增素材按用途放到 `assets/<name>/`，仅在确有素材时创建目录，并在对应 README 中写明用途、来源、授权、格式与生成方式。
 
 图形源优先使用 SVG，栅格母版使用无损 WebP。应用业务代码放入 `apps/`，可复用模块放入 [packages/](../packages/README.md)，开发脚本放入 `scripts/`；测试夹具留在所属应用或模块的测试资源目录（如 Go 包的 `testdata/`），不要与品牌素材混放。
 

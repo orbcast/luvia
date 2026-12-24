@@ -44,6 +44,16 @@ type Follow struct {
 	UpdatedAt time.Time
 }
 
+// Card is what the record knows of its title.
+func (p Progress) Card() source.Card {
+	return source.Card{Ref: p.Media, Title: p.Title, PosterURL: p.PosterURL}
+}
+
+// Card is what the record knows of its title.
+func (f Follow) Card() source.Card {
+	return source.Card{Ref: f.Media, Title: f.Title, PosterURL: f.PosterURL}
+}
+
 // Snapshot is an immutable copy of the stored state, newest first.
 type Snapshot struct {
 	Continues []Progress
@@ -279,4 +289,10 @@ func (s *Store) saveLocked() error {
 		return fmt.Errorf("save library: %w", err)
 	}
 	return nil
+}
+
+// Same is the progress without its date: two that are equal show the same.
+func (p Progress) Same() Progress {
+	p.UpdatedAt = time.Time{}
+	return p
 }
