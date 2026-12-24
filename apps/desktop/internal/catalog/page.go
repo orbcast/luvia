@@ -1,361 +1,227 @@
-// Package catalog is the resource library: one browsable grid of every title
-// a source offers, narrowed by category tabs, a search box and a few filters.
-// The page keeps only view state; the catalog itself always comes from the
-// source, and the viewer's own followed set from the local library.
+// Package catalog is the Library destination: the source's own categories, page
+// after page, narrowed and ordered on this side.
 package catalog
 
 import (
 	"context"
 	"errors"
-	"sort"
 	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
-	"luvia/apps/desktop/internal/library"
 	"luvia/apps/desktop/internal/media"
-	"luvia/apps/desktop/internal/poster"
+	"luvia/apps/desktop/internal/room"
+	"luvia/apps/desktop/internal/shelf"
 	"luvia/apps/desktop/internal/source"
+	"luvia/apps/desktop/internal/titles"
 )
 
-// requestTimeout keeps a stalled upstream from pinning a load forever.
+// requestTimeout keeps a stalled source from holding a page forever.
 const requestTimeout = 30 * time.Second
 
-// errNoSource is reported when no rule directory produced a usable source.
 var errNoSource = errors.New("no source rule is configured")
 
-// Deps are the collaborators the page reads and calls. The page owns no
-// network or storage of its own.
+// Deps are what the page reads and calls.
 type Deps struct {
-	Source   source.Source
-	Library  *library.Store
-	Images   *media.Loader
-	Run      func(func())
-	OnPlay   func(source.Ref)
-	OnDetail func(source.Ref)
+	Source source.Source
+	Shelf  *shelf.Shelf
+	Images *media.Loader
+	Room   func() *room.Room
+	// Run hands an answer to the main thread, mygo.RunOnMain when nil.
+	Run    func(func())
+	Detail func(source.Ref)
 }
 
-// Category tabs, in the order the design's tints and the labels are drawn.
+// category is one kind of title, as the tabs and the type menu list them.
+type category int
+
 const (
-	catAll = iota
-	catMovie
-	catSeries
-	catAnime
-	catVariety
-	catShort
-	catCount
+	allKinds category = iota
+	movies
+	series
+	anime
+	variety
+	short
 )
 
-// Page is the resource library state. Everything here is touched on the main
-// thread: the view, the callbacks the controls run, and the goroutine answers
-// handed back through Deps.Run.
-type Page struct {
-	deps Deps
+var categories = [...]category{allKinds, movies, series, anime, variety, short}
 
-	query     string
-	category  int
-	favorites bool
-	typeMode  int
-	status    int
-	sortMode  int
-	grid      bool
-
-	// cards is the raw answer for the current category and keyword; the
-	// filters below narrow it at draw time so they cost no extra request.
-	cards []source.Card
-
-	page        int
-	hasMore     bool
-	loading     bool
-	loadingMore bool
-	moreQueued  bool
-	err         error
-	moreErr     error
-	started     bool
-	gen         uint64 // bumped per request so a late answer can be dropped
-	redraw      func()
-	scroll      ui.ScrollState
-	// poster draws every wall of titles on the page: one card shared with
-	// Discover, Following and the search results.
-	poster poster.Deps
+// kind is what the source is asked for. Short dramas are filed under series, or
+// anywhere: the whole list is asked for and narrowed here.
+func (c category) kind() source.Kind {
+	return [...]source.Kind{"", source.Movie, source.Series, source.Anime, source.Variety, ""}[c]
 }
 
-// New prepares the page with the defaults the reference lays out: the "all"
-// category in a poster grid.
+// holds reports whether a card belongs to the category.
+func (c category) holds(card source.Card) bool {
+	switch c {
+	case allKinds:
+		return true
+	case short:
+		return titles.Short(card)
+	default:
+		return card.Kind == c.kind()
+	}
+}
+
+type status int
+
+const (
+	anyStatus status = iota
+	updating
+	completed
+)
+
+type order int
+
+const (
+	bySource order = iota
+	byYear
+	// byRating keeps the source's order: no source tells a rating.
+	byRating
+)
+
+// Page is the page's state, which outlives its view.
+type Page struct {
+	deps   Deps
+	scroll *ui.ScrollState
+
+	category  *ui.Signal[category]
+	favorites *ui.Signal[bool]
+	kind      *ui.Signal[category]
+	status    *ui.Signal[status]
+	order     *ui.Signal[order]
+	grid      *ui.Signal[bool]
+
+	asked   bool
+	cards   *ui.Signal[[]source.Card]
+	loading *ui.Signal[bool]
+	err     *ui.Signal[error]
+	further *ui.Signal[bool]
+	adding  *ui.Signal[bool]
+	moreErr *ui.Signal[error]
+	page    int
+	// ground is the picture that dyes the room: the first the library showed,
+	// whatever is picked out of it since.
+	ground *ui.Signal[string]
+	// ctx ends when another request takes over, dropping a late answer.
+	ctx    context.Context
+	cancel context.CancelFunc
+}
+
+// New prepares the page: every title, as covers.
 func New(deps Deps) *Page {
 	if deps.Run == nil {
 		deps.Run = mygo.RunOnMain
 	}
-	p := &Page{deps: deps, category: catAll, grid: true, poster: poster.Deps{Images: deps.Images}}
-	p.poster.Invalidate = p.invalidate
-	if deps.Images != nil {
-		deps.Images.SetChanged(func() { p.invalidate() })
+	return &Page{
+		deps: deps, scroll: ui.NewScrollState(), cancel: func() {},
+		category: ui.NewSignal(allKinds), favorites: ui.NewSignal(false), kind: ui.NewSignal(allKinds),
+		status: ui.NewSignal(anyStatus), order: ui.NewSignal(bySource), grid: ui.NewSignal(true),
+		cards: ui.NewSignalFunc[[]source.Card](nil, nil), loading: ui.NewSignal(false),
+		err: ui.NewSignalFunc[error](nil, nil), further: ui.NewSignal(false),
+		adding: ui.NewSignal(false), ground: ui.NewSignal(""), moreErr: ui.NewSignalFunc[error](nil, nil),
 	}
-	return p
 }
 
-// Start asks the source for the first page once. Retry and every category or
-// search change load again.
+// Start asks for the first page once.
 func (p *Page) Start() {
-	if p.started {
-		return
+	if !p.asked {
+		p.asked = true
+		p.Reload()
 	}
-	p.started = true
-	p.reload()
 }
 
-// reload asks for the current category and keyword, discarding any answer that
-// belongs to an earlier request.
-func (p *Page) reload() {
+// Close drops what is still being asked.
+func (p *Page) Close() { p.cancel() }
+
+// choose switches the category, which the source answers.
+func (p *Page) choose(c category) {
+	if c != p.category.Peek() {
+		p.category.Set(c)
+		p.Reload()
+	}
+}
+
+// Reload asks for the category's first page.
+func (p *Page) Reload() {
+	p.cancel()
+	p.err.Set(nil)
+	p.moreErr.Set(nil)
+	p.further.Set(false)
+	p.adding.Set(false)
 	if p.deps.Source == nil {
-		p.err = errNoSource
-		p.loading = false
-		p.invalidate()
+		p.err.Set(errNoSource)
 		return
 	}
-	p.gen++
-	gen := p.gen
-	keyword := p.query
-	kind := categoryKind(p.category)
-	src := p.deps.Source
-	p.loading, p.err = true, nil
-	p.loadingMore, p.moreErr, p.moreQueued = false, nil, false
-	p.page, p.hasMore = 0, false
-	p.scroll.Y = 0
-	p.invalidate()
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), requestTimeout)
-		defer cancel()
-		found, err := src.List(ctx, source.ListQuery{Keyword: keyword, Kind: kind, Page: 0})
-		p.deps.Run(func() {
-			if gen != p.gen {
-				return // a newer request has taken over
-			}
-			p.loading = false
-			if err != nil {
-				p.err = err
-				p.cards = nil
-			} else {
-				p.cards = found.Cards
-				p.page = max(found.Page, 1)
-				p.hasMore = found.HasMore
-			}
-			p.invalidate()
-		})
-	}()
-}
-
-// scheduleLoadMore defers fetching the next page onto the main runner so a
-// scroll frame never starts a goroutine synchronously inside View.
-func (p *Page) scheduleLoadMore() {
-	if p.moreQueued || p.loading || p.loadingMore || !p.hasMore || p.moreErr != nil || p.deps.Source == nil {
-		return
-	}
-	p.moreQueued = true
-	p.deps.Run(func() {
-		p.loadMore()
+	p.loading.Set(true)
+	p.ctx, p.cancel = context.WithCancel(context.Background())
+	p.ask(1, func(found source.Page, err error) {
+		p.err.Set(err)
+		p.cards.Set(found.Cards)
+		if p.ground.Peek() == "" && len(found.Cards) > 0 {
+			p.ground.Set(found.Cards[0].PosterURL)
+		}
+		p.page = max(found.Page, 1)
+		p.further.Set(found.HasMore)
+		// Last, for the results are made as soon as it is known.
+		p.loading.Set(false)
 	})
 }
 
-// loadMore fetches the next page of cards for the active category and appends
-// unseen entries while preserving earlier pages if the request fails.
-func (p *Page) loadMore() {
-	p.moreQueued = false
-	if p.loading || p.loadingMore || !p.hasMore || p.deps.Source == nil {
+// More asks for the next page, keeping what is there if it fails.
+func (p *Page) More() {
+	if p.loading.Peek() || p.adding.Peek() || !p.further.Peek() {
 		return
 	}
-	gen := p.gen
-	keyword := p.query
-	kind := categoryKind(p.category)
-	nextPage := p.page + 1
-	if nextPage < 2 {
-		nextPage = 2
-	}
-	src := p.deps.Source
-	p.loadingMore, p.moreErr = true, nil
-	p.invalidate()
+	p.adding.Set(true)
+	p.moreErr.Set(nil)
+	next := p.page + 1
+	p.ask(next, func(found source.Page, err error) {
+		defer p.adding.Set(false)
+		if err != nil {
+			p.moreErr.Set(err)
+			return
+		}
+		p.cards.Set(titles.Append(p.cards.Peek(), found.Cards))
+		p.page = max(found.Page, next)
+		p.further.Set(found.HasMore)
+	})
+}
+
+func (p *Page) ask(n int, done func(source.Page, error)) {
+	src, within := p.deps.Source, p.ctx
+	query := source.ListQuery{Kind: p.category.Peek().kind(), Page: n}
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), requestTimeout)
+		ctx, cancel := context.WithTimeout(within, requestTimeout)
 		defer cancel()
-		found, err := src.List(ctx, source.ListQuery{Keyword: keyword, Kind: kind, Page: nextPage})
+		found, err := src.List(ctx, query)
 		p.deps.Run(func() {
-			if gen != p.gen {
-				return
+			if within.Err() == nil {
+				done(found, err)
 			}
-			p.loadingMore = false
-			if err != nil {
-				p.moreErr = err
-			} else {
-				p.cards = appendUniqueCards(p.cards, found.Cards)
-				if found.Page > p.page {
-					p.page = found.Page
-				} else {
-					p.page = nextPage
-				}
-				p.hasMore = found.HasMore
-			}
-			p.invalidate()
 		})
 	}()
 }
 
-func appendUniqueCards(existing, incoming []source.Card) []source.Card {
-	if len(incoming) == 0 {
-		return existing
-	}
-	seen := make(map[string]struct{}, len(existing))
-	for _, card := range existing {
-		seen[card.Ref.String()] = struct{}{}
-	}
-	out := make([]source.Card, len(existing), len(existing)+len(incoming))
-	copy(out, existing)
-	for _, card := range incoming {
-		key := card.Ref.String()
-		if _, ok := seen[key]; ok {
-			continue
-		}
-		seen[key] = struct{}{}
-		out = append(out, card)
-	}
-	return out
-}
-
-// selectCategory switches tabs and loads that category's first page.
-func (p *Page) selectCategory(index int) {
-	if index < 0 || index >= catCount || index == p.category {
-		return
-	}
-	p.category = index
-	p.reload()
-}
-
-// Retry forgets the failed answer and asks the source again.
-func (p *Page) Retry() {
-	p.reload()
-}
-
-// visible narrows the loaded cards by the client-side filters and orders them,
-// so a change of filter redraws without a round trip.
+// visible are the loaded cards the menus let through, in the order chosen.
 func (p *Page) visible() []source.Card {
-	out := make([]source.Card, 0, len(p.cards))
-	for _, card := range p.cards {
-		if p.category == catShort && !isShort(card) {
+	var out []source.Card
+	for _, card := range p.cards.Get() {
+		if !p.kind.Get().holds(card) || p.category.Get() == short && !titles.Short(card) {
 			continue
 		}
-		if p.favorites && !p.isFollowing(card.Ref) {
+		if st := p.status.Get(); st != anyStatus && titles.Updating(card) != (st == updating) {
 			continue
 		}
-		if !p.typeMatches(card) {
-			continue
-		}
-		if !p.statusMatches(card) {
+		if p.favorites.Get() && !p.deps.Shelf.Following(card.Ref) {
 			continue
 		}
 		out = append(out, card)
 	}
-	switch p.sortMode {
-	case 1: // latest first; the source's own order breaks ties
-		sort.SliceStable(out, func(i, j int) bool { return out[i].Year > out[j].Year })
-	case 2:
-		// No rating travels in a Card, so the choice stays visible and the
-		// order is left as the source returned it.
+	if p.order.Get() == byYear {
+		return titles.Newest(out)
 	}
 	return out
-}
-
-// typeMatches applies the type drop-down on top of the category tab.
-func (p *Page) typeMatches(card source.Card) bool {
-	switch p.typeMode {
-	case 1:
-		return card.Kind == source.Movie
-	case 2:
-		return card.Kind == source.Series
-	case 3:
-		return card.Kind == source.Anime
-	case 4:
-		return card.Kind == source.Variety
-	case 5:
-		return isShort(card)
-	default:
-		return true
-	}
-}
-
-// statusMatches applies the status drop-down.
-func (p *Page) statusMatches(card source.Card) bool {
-	switch p.status {
-	case 1:
-		return isUpdating(card)
-	case 2:
-		return !isUpdating(card)
-	default:
-		return true
-	}
-}
-
-// categoryKind maps a tab onto the source query. The "all" and "short" tabs
-// both list without a kind; "short" narrows by metadata at draw time because
-// the upstream folds short dramas into series.
-func categoryKind(index int) source.Kind {
-	switch index {
-	case catMovie:
-		return source.Movie
-	case catSeries:
-		return source.Series
-	case catAnime:
-		return source.Anime
-	case catVariety:
-		return source.Variety
-	default:
-		return ""
-	}
-}
-
-// detail hands the card to the detail page when one is wired.
-func (p *Page) detail(card source.Card) {
-	if p.deps.OnDetail != nil {
-		p.deps.OnDetail(card.Ref)
-	}
-}
-
-// play hands the card to the player when one is wired.
-func (p *Page) play(card source.Card) {
-	if p.deps.OnPlay != nil {
-		p.deps.OnPlay(card.Ref)
-	}
-}
-
-// toggleFollow adds or drops the card from the followed set and redraws so the
-// bookmark turns with it, as the switch on the poster runs.
-func (p *Page) toggleFollow(card source.Card) {
-	if p.deps.Library == nil {
-		return
-	}
-	if p.deps.Library.IsFollowing(card.Ref) {
-		if err := p.deps.Library.Unfollow(card.Ref); err == nil {
-			p.invalidate()
-		}
-		return
-	}
-	if err := p.deps.Library.Follow(library.Follow{
-		Media: card.Ref, Title: card.Title, PosterURL: card.PosterURL,
-	}); err == nil {
-		p.invalidate()
-	}
-}
-
-// isFollowing reports whether the viewer follows ref, safe without a library.
-func (p *Page) isFollowing(ref source.Ref) bool {
-	if p.deps.Library == nil {
-		return false
-	}
-	return p.deps.Library.IsFollowing(ref)
-}
-
-// invalidate asks for another frame if a view has drawn one yet.
-func (p *Page) invalidate() {
-	if p.redraw != nil {
-		p.redraw()
-	}
 }
