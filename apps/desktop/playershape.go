@@ -73,8 +73,11 @@ func (s *playerShape) follow(w shapedWindow, ratio float64, room func(mygo.Recta
 		return
 	}
 	s.ratio = ratio
+	if w.IsFullScreen() {
+		return
+	}
 	w.SetAspectRatio(ratio)
-	if w.IsFullScreen() || w.IsMaximized() {
+	if w.IsMaximized() {
 		return
 	}
 	now := w.ContentBounds()
@@ -140,6 +143,10 @@ func overlap(a, b mygo.Rectangle) int {
 	h := min(a.Y+a.Height, b.Y+b.Height) - max(a.Y, b.Y)
 	return max(w, 0) * max(h, 0)
 }
+
+// release lets the window have any shape, so that full screen is the whole of
+// the screen, with the controls at its edges and bars beside the picture.
+func (*playerShape) release(w shapedWindow) { w.SetAspectRatio(0) }
 
 // again shapes the window once more, after it filled the screen.
 func (s *playerShape) again(w shapedWindow, room func(mygo.Rectangle) mygo.Rectangle) {

@@ -37,6 +37,19 @@ func (w *playerWindow) follow(ratio float64) {
 	}
 }
 
+// setFullScreen takes the window in and out of full screen, free of the
+// picture's shape before it goes in.
+func (w *playerWindow) setFullScreen(on bool) {
+	at := w.Current()
+	if at == nil {
+		return
+	}
+	if on && w.native != nil {
+		w.shape.release(w.native)
+	}
+	at.SetFullScreen(on)
+}
+
 func newPlayerWindow(create func() appwindow.Window) *playerWindow {
 	return &playerWindow{Main: appwindow.New(create), plays: ui.NewSignal(0)}
 }
@@ -79,7 +92,10 @@ func (a *application) openPlayerWindow() appwindow.Window {
 		TrafficLightPosition: &mygo.Point{X: player.LightsX, Y: player.LightsY},
 		Content:              ui.View(a.playerView),
 	})
-	w.OnEnterFullScreen(func() { a.pages.player.SyncFullScreen(true) })
+	w.OnEnterFullScreen(func() {
+		a.player.shape.release(w)
+		a.pages.player.SyncFullScreen(true)
+	})
 	w.OnLeaveFullScreen(func() {
 		a.pages.player.SyncFullScreen(false)
 		titlebar.GrowLights(w.NativeHandle())

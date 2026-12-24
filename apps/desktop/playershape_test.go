@@ -68,9 +68,10 @@ func TestTheWindowHasThePicturesShape(t *testing.T) {
 	// One that fills the screen is shaped as it leaves.
 	w.filled = true
 	before := w.at
+	s.release(w)
 	s.follow(w, 2.39, room)
-	if w.at != before || w.ratio != 2.39 {
-		t.Fatalf("in full screen the window went to %v", w.at)
+	if w.at != before || w.ratio != 0 {
+		t.Fatalf("in full screen the window went to %v, held at %v", w.at, w.ratio)
 	}
 	w.filled = false
 	s.again(w, room)

@@ -70,16 +70,12 @@ func newPageSet(a *application) *pageSet {
 		// The comments a rule carries are usually reviews, which have no
 		// moment to be laid over the picture at. The lookup is what gives the
 		// layer something to draw.
-		Danmaku: danmaku.NewBilibili(nil),
-		Back:    a.player.close,
-		Buttons: drawnButtons(),
-		Window:  func() titlebar.Window { return a.player.native },
-		Shape:   a.player.follow,
-		SetFullScreen: func(on bool) {
-			if w := a.player.Current(); w != nil {
-				w.SetFullScreen(on)
-			}
-		},
+		Danmaku:       danmaku.NewBilibili(nil),
+		Back:          a.player.close,
+		Buttons:       drawnButtons(),
+		Window:        func() titlebar.Window { return a.player.native },
+		Shape:         a.player.follow,
+		SetFullScreen: a.player.setFullScreen,
 	})
 	return set
 }
