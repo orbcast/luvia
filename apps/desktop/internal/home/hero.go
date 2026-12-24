@@ -69,6 +69,8 @@ func (v *view) still() {
 				return still(card)
 			}, func(url string) {
 				art := ui.NewMemo(func() *ui.Bitmap { return v.deps.Images.Backdrop(url) })
+				// What is drawn outlives the memo while the slide fades away.
+				shown := art.Peek()
 				seen := ui.AnimateTo(func() float32 {
 					if art.Get() == nil {
 						return 0
@@ -78,12 +80,15 @@ func (v *view) still() {
 				ui.Box().Style(controls.Fill, slideFade).Children(func() {
 					pic := ui.Box().Style(controls.Fill, ui.LiveOpacity(seen))
 					pic.Draw(func(p *ui.Painter, r ui.Rect) {
-						if b := art.Peek(); b != nil {
+						if b := shown; b != nil {
 							p.ImageRegion(b, shape.Cover(b, r, 0.5, 0.5), r)
 							page.Quiet(p, v.deps.Room(), r, stillLight)
 						}
 					})
-					ui.Watch(art.Get, func(_, _ *ui.Bitmap) { pic.Repaint() })
+					ui.Watch(art.Get, func(b, _ *ui.Bitmap) {
+						shown = b
+						pic.Repaint()
+					})
 					v.deps.Room().Follow(pic)
 				})
 			})
