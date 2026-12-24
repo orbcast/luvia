@@ -280,3 +280,9 @@ func (s *Store) saveLocked() error {
 	}
 	return nil
 }
+
+// Same is the progress without its date: two that are equal show the same.
+func (p Progress) Same() Progress {
+	p.UpdatedAt = time.Time{}
+	return p
+}
