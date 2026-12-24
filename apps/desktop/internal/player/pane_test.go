@@ -266,21 +266,34 @@ func TestPaneSwitchesTheLine(t *testing.T) {
 	}
 }
 
+// TestPaneFitsTheWindow covers the pane along the whole right edge, over the
+// picture and its controls, which stay where they are.
 func TestPaneFitsTheWindow(t *testing.T) {
 	st := play(t, newFilm(t, season(12)), nil)
+	tools := map[float32]ui.Rect{}
+	for _, width := range []float32{1440, 900, 420} {
+		st.tt.Resize(width, 800)
+		st.tt.Advance(time.Second)
+		tools[width] = st.find(english.FullscreenLabel())
+	}
 	st.page.TogglePanel()
 	for _, width := range []float32{1440, 900, 420} {
 		st.tt.Resize(width, 800)
 		st.tt.Advance(time.Second)
 		pane := st.find(english.EpisodesTitle())
-		if want := min(paneWidth, width-2*paneInset); pane.W != want || pane.X+pane.W != width-paneInset {
-			t.Fatalf("at %v the pane is at %v", width, pane)
+		want := ui.Rect{W: min(paneWidth, width), H: 800}
+		if want.X = width - want.W; pane != want {
+			t.Fatalf("at %v the pane is at %v, want %v", width, pane, want)
 		}
-		if width >= 900 {
-			if tools := st.find(english.FullscreenLabel()); tools.X+tools.W > pane.X {
-				t.Fatalf("at %v the controls at %v lie under the pane", width, tools)
-			}
+		if got := st.find(english.FullscreenLabel()); got != tools[width] {
+			t.Fatalf("at %v the pane moved the controls from %v to %v", width, tools[width], got)
 		}
+	}
+	// It is the first thing Escape closes, for it covers its own button.
+	st.tt.Key(0, ui.KeyEscape)
+	st.tt.Advance(time.Second)
+	if st.page.panelOpen.Peek() || st.backs != 0 {
+		t.Fatalf("Escape left the pane open, or the player (%d)", st.backs)
 	}
 }
 

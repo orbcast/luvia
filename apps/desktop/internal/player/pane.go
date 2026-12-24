@@ -216,14 +216,13 @@ func (v *view) listName() string {
 // pane is the list of episodes, a sheet of glass over the picture.
 func (v *view) pane() {
 	sheet := ui.ScrollView().Scrollbars(false).Role(ui.RoleGroup).Label(func() string { return v.m().EpisodesTitle() }).
-		Style(s.Position(s.Absolute), s.Top(v.paneTop), s.Right(paneInset), s.Bottom(paneInset), s.Width(v.paneRoom),
-			s.Radius(34), s.TextColor(design.Ink),
-			s.Enter(s.X(460), s.Opacity(0.4)), s.Exit(s.X(460), s.Opacity(0)),
+		Style(s.Position(s.Absolute), s.Top(0), s.Right(0), s.Bottom(0), s.Width(v.paneRoom), s.TextColor(design.Ink),
+			s.Enter(s.X(paneWidth), s.Opacity(0.4)), s.Exit(s.X(paneWidth), s.Opacity(0)),
 			ui.Animate(&ui.Transition{Animation: design.Slide, Pose: true, Opacity: true}))
-	shape.Glaze(sheet, shape.Pane{Outline: shape.Round(34), Blur: design.BlurSheet, Lift: 34,
+	shape.Glaze(sheet, shape.Pane{Outline: shape.Round(0), Blur: design.BlurSheet, Lift: 34,
 		Tone: shape.Solid(design.Sheet)})
 	sheet.Children(func() {
-		ui.Column().Style(s.Padding(panePad), s.NoShrink(true)).Children(func() {
+		ui.Column().Style(s.Padding(panePad), s.PaddingTop(v.paneTop), s.NoShrink(true)).Children(func() {
 			v.paneHead()
 			ui.Show(func() bool { return len(v.lines.Get()) > 0 }, v.paneLines)
 			ui.Show(func() bool { return v.title.Get().Overview != "" }, v.paneOverview)

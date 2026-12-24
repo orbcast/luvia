@@ -513,6 +513,8 @@ func (p *Page) escape() {
 	switch {
 	case p.settingsOpen.Peek():
 		p.settingsOpen.Set(false)
+	case p.panelOpen.Peek():
+		p.panelOpen.Set(false)
 	case p.cinema.Peek():
 		p.ToggleFullScreen()
 	default:

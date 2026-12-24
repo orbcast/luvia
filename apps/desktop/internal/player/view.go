@@ -21,8 +21,6 @@ import (
 const (
 	edgeX, edgeY = 40, 36
 	paneWidth    = 416
-	paneInset    = 20
-	paneGap      = 40
 	// playScale is how much closer a playing picture stands than a paused one.
 	playScale = 1.03
 	barLine   = 52
@@ -75,18 +73,24 @@ func (v *view) buttons() (left, right float32) {
 	return titlebar.Room(v.deps.Buttons)
 }
 
-// paneTop keeps the pane clear of the window's buttons. Those at the left it
-// only meets in a narrow window.
+// paneTop is where the pane's content begins: under the window's buttons where
+// they stand over it. Those at the left it only meets in a narrow window.
 func (v *view) paneTop() float32 {
 	left, right := v.buttons()
-	if right > 0 || left > 0 && v.size.Get().Width-paneInset-v.paneRoom() < headX+left {
-		return headY + barLine + paneInset/2
+	if right > 0 || left > 0 && v.size.Get().Width-v.paneRoom() < headX+left {
+		return headY + barLine
 	}
-	return paneInset
+	return panePad
 }
 
-// paneRoom is how much of the window the pane of episodes takes.
-func (v *view) paneRoom() float32 { return min(paneWidth, v.size.Get().Width-2*paneInset) }
+// buttonsOverPane reports whether the drawn buttons stand on the pane.
+func (v *view) buttonsOverPane() bool {
+	_, right := v.buttons()
+	return right > 0 && v.panelOpen.Get()
+}
+
+// paneRoom is how wide the pane of episodes is.
+func (v *view) paneRoom() float32 { return min(paneWidth, v.size.Get().Width) }
 
 func round(f float64) float64 { return math.Round(f) }
 
@@ -137,7 +141,16 @@ func (p *Page) View() {
 			buttons := ui.Box().PassThrough(true).IgnoreInput(func() bool { return !shown() }).Style(controls.Fill)
 			v.leaving(buttons)
 			buttons.Children(func() {
-				titlebar.Buttons(p.deps.Buttons, p.deps.Window, titlebar.Look{Ink: design.OnPicture, Hover: onVeilStrong}, titlebar.Middle(headX-8, headY, barLine))
+				ui.DynamicOn(v.buttonsOverPane, func(over bool) {
+					look := titlebar.Look{Ink: design.OnPicture, Hover: onVeilStrong}
+					if over {
+						// The pane has the theme's colors, and its top moves the
+						// window as the picture's does.
+						look = titlebar.Look{Ink: design.Ink, Hover: design.VeilStrong}
+						ui.Row().DragWindow().Style(s.Position(s.Absolute), s.Right(0), s.Top(0), s.Width(v.paneRoom), s.Height(headY+barLine))
+					}
+					titlebar.Buttons(p.deps.Buttons, p.deps.Window, look, titlebar.Middle(headX-8, headY, barLine))
+				})
 			})
 		})
 	})
@@ -323,17 +336,10 @@ func (v *view) glass(el ui.Element, o shape.Outline) ui.Element {
 		Tone: shape.Solid(design.PictureGlass)})
 }
 
-// chrome is everything over the picture that leaves with the idle pointer. It
-// makes room for the pane of episodes.
+// chrome is everything over the picture that leaves with the idle pointer. The
+// pane of episodes lies over it.
 func (v *view) chrome() {
-	right := ui.AnimateTo(func() float32 {
-		if v.panelOpen.Get() && !v.narrow() {
-			return v.paneRoom() + paneInset + paneGap
-		}
-		return v.edge()
-	}, design.Slide)
 	hidden := func() bool { return !v.bars.shown.Get() }
-	// With the window's buttons at the right, the pane opens under the row.
 	headLeft := func() float32 {
 		if left, _ := v.buttons(); left > 0 {
 			return headX + left + buttonsGap
@@ -344,13 +350,13 @@ func (v *view) chrome() {
 		if _, buttons := v.buttons(); buttons > 0 {
 			return headX + buttons + buttonsGap
 		}
-		return max(right.Get()-edgeX+headX, design.NarrowGutter)
+		return min(headX, v.edge())
 	}
 	ui.Column().PassThrough(true).IgnoreInput(hidden).Style(controls.Fill, s.Justify(s.SpaceBetween), s.PaddingTop(headY), s.PaddingBottom(edgeY)).Children(func() {
 		head := ui.Row().PassThrough(true).Style(s.PaddingLeft(headLeft), s.PaddingRight(headRight), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(16))
 		v.leaving(head)
 		head.Children(v.header)
-		foot := ui.Column().Style(s.PaddingLeft(v.edge), s.PaddingRight(right.Get))
+		foot := ui.Column().Style(s.PaddingLeft(v.edge), s.PaddingRight(v.edge))
 		v.leaving(foot)
 		foot.Children(v.footer)
 	})
