@@ -537,7 +537,7 @@ func (p *Page) listRow(c *ui.Context, t *ui.Theme, m locales.Messages, card sour
 					p.posterPlaceholder(c, t)
 					if p.deps.Images != nil {
 						if bitmap := p.deps.Images.Bitmap(card.PosterURL); bitmap != nil {
-							ui.Image(c, bitmap).Fill().Fit(ui.Cover).Transition(imageIn)
+							ui.Image(c, bitmap).Fill().Fit(ui.Contain).Transition(imageIn)
 						}
 					}
 				})
