@@ -176,12 +176,7 @@ func (l *Loader) load(url string, e *entry) {
 		l.finish(e, nil, err)
 		return
 	}
-	var bitmap *ui.Bitmap
-	if l.maxSide > 0 {
-		bitmap, err = ui.DecodeBitmapScaled(data, l.maxSide)
-	} else {
-		bitmap, err = ui.DecodeBitmap(data)
-	}
+	bitmap, err := decodeTrimmedBitmap(data, l.maxSide)
 	l.mu.Lock()
 	run := l.run
 	l.mu.Unlock()
