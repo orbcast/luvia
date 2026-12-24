@@ -121,7 +121,8 @@ def git(*args: str) -> list[str]:
 
 
 def tracked() -> list[str]:
-    return git("ls-files")
+    # A file deleted but not yet staged is still listed, with nothing to read.
+    return [path for path in git("ls-files") if os.path.exists(os.path.join(ROOT, path))]
 
 
 def failures() -> list[str]:
@@ -495,7 +496,7 @@ def check_text_hygiene(files: list[str]) -> list[str]:
             problems.append(f"{path}: 使用 CRLF，统一为 LF")
         # Preserve the checksum-managed upstream SVG bytes. make check also
         # runs icons-check to enforce manifest membership and SHA-256.
-        managed_svg = re.fullmatch(r"assets/ui-icons/solar/solar--[a-z0-9-]+\.svg", path)
+        managed_svg = re.fullmatch(r"assets/ui-icons/tabler/tabler--[a-z0-9-]+\.svg", path)
         if raw and not raw.endswith(b"\n") and not managed_svg:
             problems.append(f"{path}: 缺少结尾换行")
         if path.endswith((".md", ".png", ".webp")):

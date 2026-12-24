@@ -1,0 +1,440 @@
+{
+  "icons": {
+    "tabler:adjustments-horizontal": {
+      "author": {
+        "name": "Paweł Kuna",
+        "url": "https://github.com/tabler/tabler-icons"
+      },
+      "catalog": "https://icon-sets.iconify.design/tabler/adjustments-horizontal/",
+      "file": "tabler--adjustments-horizontal.svg",
+      "license": {
+        "spdx": "MIT",
+        "title": "MIT",
+        "url": "https://github.com/tabler/tabler-icons/blob/master/LICENSE"
+      },
+      "sha256": "6871c5a5b782b4d307dd5ca95b23f9b5e8ee38dcc98ec40cd91e65d39985a53b",
+      "source": "https://api.iconify.design/tabler/adjustments-horizontal.svg"
+    },
+    "tabler:alert-circle": {
+      "author": {
+        "name": "Paweł Kuna",
+        "url": "https://github.com/tabler/tabler-icons"
+      },
+      "catalog": "https://icon-sets.iconify.design/tabler/alert-circle/",
+      "file": "tabler--alert-circle.svg",
+      "license": {
+        "spdx": "MIT",
+        "title": "MIT",
+        "url": "https://github.com/tabler/tabler-icons/blob/master/LICENSE"
+      },
+      "sha256": "3a96be3bdeed41f8ae6a760cbf012548b081b90290d58918cbbfbc2d05f8e7ce",
+      "source": "https://api.iconify.design/tabler/alert-circle.svg"
+    },
+    "tabler:arrows-maximize": {
+      "author": {
+        "name": "Paweł Kuna",
+        "url": "https://github.com/tabler/tabler-icons"
+      },
+      "catalog": "https://icon-sets.iconify.design/tabler/arrows-maximize/",
+      "file": "tabler--arrows-maximize.svg",
+      "license": {
+        "spdx": "MIT",
+        "title": "MIT",
+        "url": "https://github.com/tabler/tabler-icons/blob/master/LICENSE"
+      },
+      "sha256": "62d9eec4216fa0b7d03c5322ce41dfc58e094243fb7db58dc24e89d03a6b86c1",
+      "source": "https://api.iconify.design/tabler/arrows-maximize.svg"
+    },
+    "tabler:arrows-minimize": {
+      "author": {
+        "name": "Paweł Kuna",
+        "url": "https://github.com/tabler/tabler-icons"
+      },
+      "catalog": "https://icon-sets.iconify.design/tabler/arrows-minimize/",
+      "file": "tabler--arrows-minimize.svg",
+      "license": {
+        "spdx": "MIT",
+        "title": "MIT",
+        "url": "https://github.com/tabler/tabler-icons/blob/master/LICENSE"
+      },
+      "sha256": "bc93251c6e716283e56530c6802f547afbcfadd7ba56215536f3b58818779f86",
+      "source": "https://api.iconify.design/tabler/arrows-minimize.svg"
+    },
+    "tabler:arrows-sort": {
+      "author": {
+        "name": "Paweł Kuna",
+        "url": "https://github.com/tabler/tabler-icons"
+      },
+      "catalog": "https://icon-sets.iconify.design/tabler/arrows-sort/",
+      "file": "tabler--arrows-sort.svg",
+      "license": {
+        "spdx": "MIT",
+        "title": "MIT",
+        "url": "https://github.com/tabler/tabler-icons/blob/master/LICENSE"
+      },
+      "sha256": "b55ec4e088ab25e81ae8468e8b01f2ad304fd59cb0b00c29253c02999a9c6adc",
+      "source": "https://api.iconify.design/tabler/arrows-sort.svg"
+    },
+    "tabler:bookmark": {
+      "author": {
+        "name": "Paweł Kuna",
+        "url": "https://github.com/tabler/tabler-icons"
+      },
+      "catalog": "https://icon-sets.iconify.design/tabler/bookmark/",
+      "file": "tabler--bookmark.svg",
+      "license": {
+        "spdx": "MIT",
+        "title": "MIT",
+        "url": "https://github.com/tabler/tabler-icons/blob/master/LICENSE"
+      },
+      "sha256": "1a084736329fb183f50999f14c02ee88976285c3fd5f2b1b7dda37735714f85a",
+      "source": "https://api.iconify.design/tabler/bookmark.svg"
+    },
+    "tabler:bookmark-filled": {
+      "author": {
+        "name": "Paweł Kuna",
+        "url": "https://github.com/tabler/tabler-icons"
+      },
+      "catalog": "https://icon-sets.iconify.design/tabler/bookmark-filled/",
+      "file": "tabler--bookmark-filled.svg",
+      "license": {
+        "spdx": "MIT",
+        "title": "MIT",
+        "url": "https://github.com/tabler/tabler-icons/blob/master/LICENSE"
+      },
+      "sha256": "cac7c1cd18f56e3be3ba983001c98e8a111d03065750b0e657c6b3d9ba21f27c",
+      "source": "https://api.iconify.design/tabler/bookmark-filled.svg"
+    },
+    "tabler:check": {
+      "author": {
+        "name": "Paweł Kuna",
+        "url": "https://github.com/tabler/tabler-icons"
+      },
+      "catalog": "https://icon-sets.iconify.design/tabler/check/",
+      "file": "tabler--check.svg",
+      "license": {
+        "spdx": "MIT",
+        "title": "MIT",
+        "url": "https://github.com/tabler/tabler-icons/blob/master/LICENSE"
+      },
+      "sha256": "fd00a239d0dddd75ffdbb5b86a4dff1bfbdf6d78452950e6cfa76b1baa029b93",
+      "source": "https://api.iconify.design/tabler/check.svg"
+    },
+    "tabler:chevron-down": {
+      "author": {
+        "name": "Paweł Kuna",
+        "url": "https://github.com/tabler/tabler-icons"
+      },
+      "catalog": "https://icon-sets.iconify.design/tabler/chevron-down/",
+      "file": "tabler--chevron-down.svg",
+      "license": {
+        "spdx": "MIT",
+        "title": "MIT",
+        "url": "https://github.com/tabler/tabler-icons/blob/master/LICENSE"
+      },
+      "sha256": "8b8ec2576e349a4bd35ded2e279a6eff396cc55adf353bc58bbe52c1338a2ba6",
+      "source": "https://api.iconify.design/tabler/chevron-down.svg"
+    },
+    "tabler:chevron-left": {
+      "author": {
+        "name": "Paweł Kuna",
+        "url": "https://github.com/tabler/tabler-icons"
+      },
+      "catalog": "https://icon-sets.iconify.design/tabler/chevron-left/",
+      "file": "tabler--chevron-left.svg",
+      "license": {
+        "spdx": "MIT",
+        "title": "MIT",
+        "url": "https://github.com/tabler/tabler-icons/blob/master/LICENSE"
+      },
+      "sha256": "fe64e0270473eba60538018dbd0fa120f8a76f772c7bb77d1ff60ea5d222e9ee",
+      "source": "https://api.iconify.design/tabler/chevron-left.svg"
+    },
+    "tabler:chevron-right": {
+      "author": {
+        "name": "Paweł Kuna",
+        "url": "https://github.com/tabler/tabler-icons"
+      },
+      "catalog": "https://icon-sets.iconify.design/tabler/chevron-right/",
+      "file": "tabler--chevron-right.svg",
+      "license": {
+        "spdx": "MIT",
+        "title": "MIT",
+        "url": "https://github.com/tabler/tabler-icons/blob/master/LICENSE"
+      },
+      "sha256": "b71b8654fceff105fe5ba3b9190fba490bdc01d12d560c5ffceb284cce847a1f",
+      "source": "https://api.iconify.design/tabler/chevron-right.svg"
+    },
+    "tabler:copy": {
+      "author": {
+        "name": "Paweł Kuna",
+        "url": "https://github.com/tabler/tabler-icons"
+      },
+      "catalog": "https://icon-sets.iconify.design/tabler/copy/",
+      "file": "tabler--copy.svg",
+      "license": {
+        "spdx": "MIT",
+        "title": "MIT",
+        "url": "https://github.com/tabler/tabler-icons/blob/master/LICENSE"
+      },
+      "sha256": "3865f67e73fe4c323719a245f7e7598746a5b932761fd580fa2946475267a94b",
+      "source": "https://api.iconify.design/tabler/copy.svg"
+    },
+    "tabler:flame": {
+      "author": {
+        "name": "Paweł Kuna",
+        "url": "https://github.com/tabler/tabler-icons"
+      },
+      "catalog": "https://icon-sets.iconify.design/tabler/flame/",
+      "file": "tabler--flame.svg",
+      "license": {
+        "spdx": "MIT",
+        "title": "MIT",
+        "url": "https://github.com/tabler/tabler-icons/blob/master/LICENSE"
+      },
+      "sha256": "5bb22618276b629735de575207f539d98644f3fdd9087aa21be4261960006eb3",
+      "source": "https://api.iconify.design/tabler/flame.svg"
+    },
+    "tabler:info-circle": {
+      "author": {
+        "name": "Paweł Kuna",
+        "url": "https://github.com/tabler/tabler-icons"
+      },
+      "catalog": "https://icon-sets.iconify.design/tabler/info-circle/",
+      "file": "tabler--info-circle.svg",
+      "license": {
+        "spdx": "MIT",
+        "title": "MIT",
+        "url": "https://github.com/tabler/tabler-icons/blob/master/LICENSE"
+      },
+      "sha256": "b5c990a8def934ca5fd88e7a48ce412bda2953447ff8b95ee058dd5f60e0c5c3",
+      "source": "https://api.iconify.design/tabler/info-circle.svg"
+    },
+    "tabler:layout-grid": {
+      "author": {
+        "name": "Paweł Kuna",
+        "url": "https://github.com/tabler/tabler-icons"
+      },
+      "catalog": "https://icon-sets.iconify.design/tabler/layout-grid/",
+      "file": "tabler--layout-grid.svg",
+      "license": {
+        "spdx": "MIT",
+        "title": "MIT",
+        "url": "https://github.com/tabler/tabler-icons/blob/master/LICENSE"
+      },
+      "sha256": "a44ea30a85fdb892c48cf1e93a4d4d6bdbd837578bb899016b3f8d302e6c0e94",
+      "source": "https://api.iconify.design/tabler/layout-grid.svg"
+    },
+    "tabler:list": {
+      "author": {
+        "name": "Paweł Kuna",
+        "url": "https://github.com/tabler/tabler-icons"
+      },
+      "catalog": "https://icon-sets.iconify.design/tabler/list/",
+      "file": "tabler--list.svg",
+      "license": {
+        "spdx": "MIT",
+        "title": "MIT",
+        "url": "https://github.com/tabler/tabler-icons/blob/master/LICENSE"
+      },
+      "sha256": "f228557c1c4075247bac8420dc8f93931198ddbd328ff38bbce942d37c67f7df",
+      "source": "https://api.iconify.design/tabler/list.svg"
+    },
+    "tabler:minus": {
+      "author": {
+        "name": "Paweł Kuna",
+        "url": "https://github.com/tabler/tabler-icons"
+      },
+      "catalog": "https://icon-sets.iconify.design/tabler/minus/",
+      "file": "tabler--minus.svg",
+      "license": {
+        "spdx": "MIT",
+        "title": "MIT",
+        "url": "https://github.com/tabler/tabler-icons/blob/master/LICENSE"
+      },
+      "sha256": "bc58412a29619dbe4ac736b2eae0e7ddc3de4f54a2fb65ae9fcf36e688702e2f",
+      "source": "https://api.iconify.design/tabler/minus.svg"
+    },
+    "tabler:player-pause-filled": {
+      "author": {
+        "name": "Paweł Kuna",
+        "url": "https://github.com/tabler/tabler-icons"
+      },
+      "catalog": "https://icon-sets.iconify.design/tabler/player-pause-filled/",
+      "file": "tabler--player-pause-filled.svg",
+      "license": {
+        "spdx": "MIT",
+        "title": "MIT",
+        "url": "https://github.com/tabler/tabler-icons/blob/master/LICENSE"
+      },
+      "sha256": "b49ed8e90cb8650b40a697d76158e8826c9979a2af18ea3917f0b6d9c5937922",
+      "source": "https://api.iconify.design/tabler/player-pause-filled.svg"
+    },
+    "tabler:player-play-filled": {
+      "author": {
+        "name": "Paweł Kuna",
+        "url": "https://github.com/tabler/tabler-icons"
+      },
+      "catalog": "https://icon-sets.iconify.design/tabler/player-play-filled/",
+      "file": "tabler--player-play-filled.svg",
+      "license": {
+        "spdx": "MIT",
+        "title": "MIT",
+        "url": "https://github.com/tabler/tabler-icons/blob/master/LICENSE"
+      },
+      "sha256": "5864f39531aaddf9834506e640e1131c98b1d79ac7b4b4edb20d2848a4fa7f1a",
+      "source": "https://api.iconify.design/tabler/player-play-filled.svg"
+    },
+    "tabler:player-skip-back": {
+      "author": {
+        "name": "Paweł Kuna",
+        "url": "https://github.com/tabler/tabler-icons"
+      },
+      "catalog": "https://icon-sets.iconify.design/tabler/player-skip-back/",
+      "file": "tabler--player-skip-back.svg",
+      "license": {
+        "spdx": "MIT",
+        "title": "MIT",
+        "url": "https://github.com/tabler/tabler-icons/blob/master/LICENSE"
+      },
+      "sha256": "d1de562ca99a27a1025698918fded62df46a799ce8e4483a5137bdc4dca4cee5",
+      "source": "https://api.iconify.design/tabler/player-skip-back.svg"
+    },
+    "tabler:player-skip-forward": {
+      "author": {
+        "name": "Paweł Kuna",
+        "url": "https://github.com/tabler/tabler-icons"
+      },
+      "catalog": "https://icon-sets.iconify.design/tabler/player-skip-forward/",
+      "file": "tabler--player-skip-forward.svg",
+      "license": {
+        "spdx": "MIT",
+        "title": "MIT",
+        "url": "https://github.com/tabler/tabler-icons/blob/master/LICENSE"
+      },
+      "sha256": "f6947afb1dde988cdfff154efcf0fbdea210f75f8505271b50e0a9d39ef47b48",
+      "source": "https://api.iconify.design/tabler/player-skip-forward.svg"
+    },
+    "tabler:refresh": {
+      "author": {
+        "name": "Paweł Kuna",
+        "url": "https://github.com/tabler/tabler-icons"
+      },
+      "catalog": "https://icon-sets.iconify.design/tabler/refresh/",
+      "file": "tabler--refresh.svg",
+      "license": {
+        "spdx": "MIT",
+        "title": "MIT",
+        "url": "https://github.com/tabler/tabler-icons/blob/master/LICENSE"
+      },
+      "sha256": "2b67427760fde26c39700672edc5338a340acd9993688b23114ea0af666ddb25",
+      "source": "https://api.iconify.design/tabler/refresh.svg"
+    },
+    "tabler:rewind-backward-10": {
+      "author": {
+        "name": "Paweł Kuna",
+        "url": "https://github.com/tabler/tabler-icons"
+      },
+      "catalog": "https://icon-sets.iconify.design/tabler/rewind-backward-10/",
+      "file": "tabler--rewind-backward-10.svg",
+      "license": {
+        "spdx": "MIT",
+        "title": "MIT",
+        "url": "https://github.com/tabler/tabler-icons/blob/master/LICENSE"
+      },
+      "sha256": "aaecc1bd3e1ba598cf823c7421f589172834bd76f0136aa83101cba632620f3a",
+      "source": "https://api.iconify.design/tabler/rewind-backward-10.svg"
+    },
+    "tabler:rewind-forward-10": {
+      "author": {
+        "name": "Paweł Kuna",
+        "url": "https://github.com/tabler/tabler-icons"
+      },
+      "catalog": "https://icon-sets.iconify.design/tabler/rewind-forward-10/",
+      "file": "tabler--rewind-forward-10.svg",
+      "license": {
+        "spdx": "MIT",
+        "title": "MIT",
+        "url": "https://github.com/tabler/tabler-icons/blob/master/LICENSE"
+      },
+      "sha256": "57c47b4cd4aa38475bddebd977e737a04f1cb79ac02473fe80b933004baaec26",
+      "source": "https://api.iconify.design/tabler/rewind-forward-10.svg"
+    },
+    "tabler:search": {
+      "author": {
+        "name": "Paweł Kuna",
+        "url": "https://github.com/tabler/tabler-icons"
+      },
+      "catalog": "https://icon-sets.iconify.design/tabler/search/",
+      "file": "tabler--search.svg",
+      "license": {
+        "spdx": "MIT",
+        "title": "MIT",
+        "url": "https://github.com/tabler/tabler-icons/blob/master/LICENSE"
+      },
+      "sha256": "26977896e2914de2ce63275e363631a3b3e7d2349c094346beda5e4f749be5ec",
+      "source": "https://api.iconify.design/tabler/search.svg"
+    },
+    "tabler:square": {
+      "author": {
+        "name": "Paweł Kuna",
+        "url": "https://github.com/tabler/tabler-icons"
+      },
+      "catalog": "https://icon-sets.iconify.design/tabler/square/",
+      "file": "tabler--square.svg",
+      "license": {
+        "spdx": "MIT",
+        "title": "MIT",
+        "url": "https://github.com/tabler/tabler-icons/blob/master/LICENSE"
+      },
+      "sha256": "c202d0cf2be4746e2fcab2af239e146fd91ff711c150e09677de837fa19fd268",
+      "source": "https://api.iconify.design/tabler/square.svg"
+    },
+    "tabler:volume": {
+      "author": {
+        "name": "Paweł Kuna",
+        "url": "https://github.com/tabler/tabler-icons"
+      },
+      "catalog": "https://icon-sets.iconify.design/tabler/volume/",
+      "file": "tabler--volume.svg",
+      "license": {
+        "spdx": "MIT",
+        "title": "MIT",
+        "url": "https://github.com/tabler/tabler-icons/blob/master/LICENSE"
+      },
+      "sha256": "6802c3f779cfbe0fae617c13b851e09d69450fe6df849d47c328419578248412",
+      "source": "https://api.iconify.design/tabler/volume.svg"
+    },
+    "tabler:volume-off": {
+      "author": {
+        "name": "Paweł Kuna",
+        "url": "https://github.com/tabler/tabler-icons"
+      },
+      "catalog": "https://icon-sets.iconify.design/tabler/volume-off/",
+      "file": "tabler--volume-off.svg",
+      "license": {
+        "spdx": "MIT",
+        "title": "MIT",
+        "url": "https://github.com/tabler/tabler-icons/blob/master/LICENSE"
+      },
+      "sha256": "ef5d72c40328af447793471df2e70a7b13c47f2c646817a52eba4b65c537725c",
+      "source": "https://api.iconify.design/tabler/volume-off.svg"
+    },
+    "tabler:x": {
+      "author": {
+        "name": "Paweł Kuna",
+        "url": "https://github.com/tabler/tabler-icons"
+      },
+      "catalog": "https://icon-sets.iconify.design/tabler/x/",
+      "file": "tabler--x.svg",
+      "license": {
+        "spdx": "MIT",
+        "title": "MIT",
+        "url": "https://github.com/tabler/tabler-icons/blob/master/LICENSE"
+      },
+      "sha256": "895b97b88dbb40445f230d25fed5f150fd54bd76f5022c324ee585b456d141b7",
+      "source": "https://api.iconify.design/tabler/x.svg"
+    }
+  },
+  "version": 1
+}

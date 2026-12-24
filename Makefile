@@ -69,7 +69,7 @@ vet:
 fmt:
 	@gofmt -w $(APP)
 
-## check: 提交前检查（格式、静态检查、测试、仓库规则、catalogs、Solar 图标）
+## check: 提交前检查（格式、静态检查、测试、仓库规则、catalogs、Tabler 图标）
 check: vet test rules i18n icons-check
 	@unformatted="$$(gofmt -l $(APP))"; \
 	if [ -n "$$unformatted" ]; then echo "需要 gofmt: $$unformatted"; exit 1; fi
@@ -96,30 +96,29 @@ cover:
 race:
 	@cd $(APP) && CGO_ENABLED=1 go test -race ./...
 
-## check-gen: 确认生成代码与 catalogs、Solar 母版一致（会重新生成，只在干净检出上执行）
+## check-gen: 确认生成代码与 catalogs、Tabler 母版一致（会重新生成，只在干净检出上执行）
 check-gen:
 	@python3 -B scripts/generate-desktop-icons.py
 	@cd $(APP) && $(MYGO) generate > /dev/null
 	@if ! git -C $(CURDIR) diff --quiet -- $(APP); then \
-		echo "生成物与 catalogs、Solar 母版不同步：本地跑 go generate ./... 与 go tool mygo generate 后提交"; \
+		echo "生成物与 catalogs、Tabler 母版不同步：本地跑 go generate ./... 与 go tool mygo generate 后提交"; \
 		git -C $(CURDIR) --no-pager diff --stat -- $(APP); \
 		exit 1; \
 	fi
-	@echo "生成物与 catalogs、Solar 母版一致"
+	@echo "生成物与 catalogs、Tabler 母版一致"
 
 ## hooks: 把仓库的 .githooks 设为 Git 钩子目录（每个克隆执行一次）
 hooks:
 	@git config core.hooksPath .githooks
 	@echo "pre-commit（make check）与 commit-msg（提交信息规范）已启用"
 
-## icons-check: 校验 assets/ui-icons 下 Solar 图标的来源、风格与 currentColor（尚无图标时跳过）
+## icons-check: 校验 assets/ui-icons 下 Tabler 图标的来源、校验和与 currentColor（尚无图标时跳过）
 icons-check:
-	@if [ -d assets/ui-icons/solar ]; then \
+	@if [ -d assets/ui-icons/tabler ]; then \
 		python3 -B .agents/skills/use-iconify-skill/scripts/iconify.py check \
-			--dest assets/ui-icons/solar --prefix solar \
-			--style linear --style bold --require-current-color; \
+			--dest assets/ui-icons/tabler --prefix tabler --require-current-color; \
 	else \
-		echo "没有 assets/ui-icons/solar，跳过图标校验"; \
+		echo "没有 assets/ui-icons/tabler，跳过图标校验"; \
 	fi
 
 ## skills: 更新 .agents/skills 下随 CLI 分发的智能体技能
