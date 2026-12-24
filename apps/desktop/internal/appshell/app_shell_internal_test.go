@@ -4,7 +4,29 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo/ui"
+	"luvia/apps/desktop/internal/design"
 )
+
+func TestAppShellSurfaceTokens(t *testing.T) {
+	for _, base := range []*ui.Theme{ui.DarkTheme(), ui.LightTheme()} {
+		theme := design.Theme(base)
+		bg, border := design.AppShellSurface(&theme)
+		if bg != theme.Surface {
+			t.Fatalf("dark=%v: panel bg %v != surface %v", theme.Dark, bg, theme.Surface)
+		}
+		if border.A != 0 {
+			t.Fatalf("dark=%v: panel border must be transparent, got %v", theme.Dark, border)
+		}
+		selBg, selInk := design.AppShellSelected(&theme, false)
+		if selBg != theme.SurfaceHover || selInk != theme.Text {
+			t.Fatalf("dark=%v: selected (%v, %v) != (%v, %v)", theme.Dark, selBg, selInk, theme.SurfaceHover, theme.Text)
+		}
+		pressBg, pressInk := design.AppShellSelected(&theme, true)
+		if pressBg != theme.SurfacePressed || pressInk != theme.Text {
+			t.Fatalf("dark=%v: interactive selected (%v, %v) != (%v, %v)", theme.Dark, pressBg, pressInk, theme.SurfacePressed, theme.Text)
+		}
+	}
+}
 
 // TestWindowControlSquareFrames covers the maximize figure a title bar turns
 // over: one square while the window is unmaximized, the pair the window's

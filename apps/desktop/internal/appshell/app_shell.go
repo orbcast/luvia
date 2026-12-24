@@ -5,7 +5,6 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
-	mglass "github.com/egoist/mygo/plugins/glass"
 	"github.com/egoist/mygo/ui"
 	"luvia/apps/desktop/internal/design"
 	"luvia/apps/desktop/internal/icons"
@@ -241,11 +240,15 @@ func (s *Shell) View(c *ui.Context) {
 		if s.navHidden {
 			panels = nil
 		}
+		panelBg, panelBorder := design.AppShellSurface(&theme)
 		for _, panel := range panels {
-			ui.Box(c).Key(panel.key).Absolute().Left(panel.left).Top(panel.top).
+			box := ui.Box(c).Key(panel.key).Absolute().Left(panel.left).Top(panel.top).
 				Width(panel.width).Height(panel.height).Radius(design.ShellRadius).
 				Role(ui.RoleNavigation).Label(m.Navigation()).
-				Material(mglass.Glass{}).ZIndex(10).Transition(navigationMotion)
+				Background(panelBg).ZIndex(10).Transition(navigationMotion)
+			if panelBorder.A > 0 {
+				box.Border(1, panelBorder)
+			}
 		}
 		for _, panel := range panels {
 			for i, p := range panel.pages {
@@ -567,13 +570,10 @@ func (s *Shell) navigationButton(c *ui.Context, theme *ui.Theme, m locales.Messa
 		Label(label).Tooltip(label).TextColor(theme.TextMuted).Center().
 		ZIndex(11).Transition(navigationMotion)
 	if p == s.selected {
-		// The selected destination wears transparent grey glass, and its
-		// filled figure takes the theme's text color: white in dark, black
-		// in light.
-		button.Material(mglass.Glass{Tint: design.NavigationTint()}).TextColor(theme.Text).Current(ui.CurrentPage)
-		if button.Hovered() || button.Pressed() {
-			button.Material(mglass.Glass{Tint: design.NavigationTint(), Interactive: true})
-		}
+		// The selected destination sits on a quiet lifted surface with the
+		// theme's primary ink and filled icon.
+		selBg, selInk := design.AppShellSelected(theme, button.Hovered() || button.Pressed())
+		button.Background(selBg).TextColor(selInk).Current(ui.CurrentPage)
 	} else if button.Pressed() {
 		button.Background(theme.SurfacePressed).TextColor(theme.Text)
 	} else if button.Hovered() {

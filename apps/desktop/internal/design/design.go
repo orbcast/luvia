@@ -58,8 +58,24 @@ const (
 	PageTop = 20
 )
 
-// NavigationTint is the grey wash the selected AppShell destination sits on.
+// NavigationTint is the grey wash used by selected menu items in dropdowns.
 func NavigationTint() ui.Color { return ui.RGBA(128, 128, 128, 0.22) }
+
+// AppShellSurface returns the fill and border for the floating navigation
+// capsules (side rail and bottom dock): a quiet flat surface with no harsh
+// specular glass rim.
+func AppShellSurface(t *ui.Theme) (bg, border ui.Color) {
+	return t.Surface, ui.Transparent
+}
+
+// AppShellSelected returns the fill and icon ink for the active navigation
+// button inside an AppShell capsule.
+func AppShellSelected(t *ui.Theme, interactive bool) (bg, ink ui.Color) {
+	if interactive {
+		return t.SurfacePressed, t.Text
+	}
+	return t.SurfaceHover, t.Text
+}
 
 // PlayIntroBackground is the dark backdrop the play-intro (启播) animation sits
 // on. The intro is always dark, whatever the desktop appearance, so its blue
