@@ -2234,11 +2234,11 @@ func (msgs Messages) ListSeparator() string {
 	return Catalog.Format(msgs.locale, "listSeparator", nil)
 }
 
-// SearchPlaceholder says "Search titles, cast"
+// SearchPlaceholder says "Search series, movies"
 // in the language the app shows.
 func SearchPlaceholder() string { return In(i18n.Locale()).SearchPlaceholder() }
 
-// SearchPlaceholder says "Search titles, cast"
+// SearchPlaceholder says "Search series, movies"
 // in the language of msgs.
 func (msgs Messages) SearchPlaceholder() string {
 	return Catalog.Format(msgs.locale, "searchPlaceholder", nil)
@@ -2254,18 +2254,62 @@ func (msgs Messages) SearchIdle() string {
 	return Catalog.Format(msgs.locale, "searchIdle", nil)
 }
 
-// SearchRecent says "Recently"
+// SearchRecent says "Recent"
 // in the language the app shows.
 //
 // Label of the keywords searched this session, beside the search box
 func SearchRecent() string { return In(i18n.Locale()).SearchRecent() }
 
-// SearchRecent says "Recently"
+// SearchRecent says "Recent"
 // in the language of msgs.
 //
 // Label of the keywords searched this session, beside the search box
 func (msgs Messages) SearchRecent() string {
 	return Catalog.Format(msgs.locale, "searchRecent", nil)
+}
+
+// SearchRecentlySearched says "Recently searched"
+// in the language the app shows.
+//
+// Heading of the recently searched keywords section on Search
+func SearchRecentlySearched() string { return In(i18n.Locale()).SearchRecentlySearched() }
+
+// SearchRecentlySearched says "Recently searched"
+// in the language of msgs.
+//
+// Heading of the recently searched keywords section on Search
+func (msgs Messages) SearchRecentlySearched() string {
+	return Catalog.Format(msgs.locale, "searchRecentlySearched", nil)
+}
+
+// SearchFollowing says "Following"
+// in the language the app shows.
+//
+// Heading of the followed shows section on the Search idle state
+func SearchFollowing() string { return In(i18n.Locale()).SearchFollowing() }
+
+// SearchFollowing says "Following"
+// in the language of msgs.
+//
+// Heading of the followed shows section on the Search idle state
+func (msgs Messages) SearchFollowing() string {
+	return Catalog.Format(msgs.locale, "searchFollowing", nil)
+}
+
+// SearchYearArea says "{year} · {area}"
+// in the language the app shows.
+//
+// Year and area footnote shown under a movie or undated search card
+func SearchYearArea(year string, area string) string {
+	return In(i18n.Locale()).SearchYearArea(year, area)
+}
+
+// SearchYearArea says "{year} · {area}"
+// in the language of msgs.
+//
+// Year and area footnote shown under a movie or undated search card
+func (msgs Messages) SearchYearArea(year string, area string) string {
+	return Catalog.Format(msgs.locale, "searchYearArea", map[string]any{"year": year, "area": area})
 }
 
 // SearchIdleHint says "Search titles, people and tags from the source."
@@ -2310,13 +2354,13 @@ func (msgs Messages) SearchRecentSession() string {
 	return Catalog.Format(msgs.locale, "searchRecentSession", nil)
 }
 
-// SearchNoResults says "“{keyword}” has no match"
+// SearchNoResults says "No results for “{keyword}”"
 // in the language the app shows.
 //
 // Heading of a search that answered no titles
 func SearchNoResults(keyword string) string { return In(i18n.Locale()).SearchNoResults(keyword) }
 
-// SearchNoResults says "“{keyword}” has no match"
+// SearchNoResults says "No results for “{keyword}”"
 // in the language of msgs.
 //
 // Heading of a search that answered no titles
@@ -2404,14 +2448,14 @@ func (msgs Messages) SearchSearchAgain() string {
 	return Catalog.Format(msgs.locale, "searchSearchAgain", nil)
 }
 
-// SearchNoResultsHintAgain says "Try another spelling, or a cast member's name."
+// SearchNoResultsHintAgain says "Try a shorter title, or browse the library by category."
 // in the language the app shows.
 //
 // Says how to search again after a keyword answered nothing, without naming
 // keywords.
 func SearchNoResultsHintAgain() string { return In(i18n.Locale()).SearchNoResultsHintAgain() }
 
-// SearchNoResultsHintAgain says "Try another spelling, or a cast member's name."
+// SearchNoResultsHintAgain says "Try a shorter title, or browse the library by category."
 // in the language of msgs.
 //
 // Says how to search again after a keyword answered nothing, without naming
@@ -2434,13 +2478,13 @@ func (msgs Messages) SearchBrowseLibrary() string {
 	return Catalog.Format(msgs.locale, "searchBrowseLibrary", nil)
 }
 
-// SearchBrowseLibraryAction says "Browse Library"
+// SearchBrowseLibraryAction says "Go to Library"
 // in the language the app shows.
 //
 // Primary button on empty search state that navigates to the library page
 func SearchBrowseLibraryAction() string { return In(i18n.Locale()).SearchBrowseLibraryAction() }
 
-// SearchBrowseLibraryAction says "Browse Library"
+// SearchBrowseLibraryAction says "Go to Library"
 // in the language of msgs.
 //
 // Primary button on empty search state that navigates to the library page

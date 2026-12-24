@@ -78,8 +78,11 @@ func TestSearchDestinationReplacesThePlaceholder(t *testing.T) {
 	}
 	tt.Frame()
 	m := locales.In("en")
-	if !tt.HasText(m.SearchIdle()) {
-		t.Fatalf("search destination did not draw its page: %v", tt.Texts())
+	if tt.HasText("OTHER") {
+		t.Fatalf("search destination did not replace placeholder: %v", tt.Texts())
+	}
+	if _, ok := tt.Find(m.Search()); !ok {
+		t.Fatalf("search destination did not draw its input: %v", tt.Texts())
 	}
 
 	page.Search("dune")

@@ -199,11 +199,23 @@
   "collapsePanel": "收起侧栏",
   "expandPanel": "展开侧栏",
   "listSeparator": "、",
-  "searchPlaceholder": "搜索片名、演员",
+  "searchPlaceholder": "搜剧集、电影",
   "searchIdle": "搜索资源库",
   "searchRecent": "最近",
   "@searchRecent": {
     "description": "Label of the keywords searched this session, beside the search box"
+  },
+  "searchRecentlySearched": "最近搜过",
+  "@searchRecentlySearched": {
+    "description": "Heading of the recently searched keywords section on Search"
+  },
+  "searchFollowing": "在追",
+  "@searchFollowing": {
+    "description": "Heading of the followed shows section on the Search idle state"
+  },
+  "searchYearArea": "{year} · {area}",
+  "@searchYearArea": {
+    "description": "Year and area footnote shown under a movie or undated search card"
   },
   "searchIdleHint": "按片名、演员和标签搜索数据源。",
   "@searchIdleHint": {
@@ -217,7 +229,7 @@
   "@searchRecentSession": {
     "description": "Note that the recent keywords last only for this session"
   },
-  "searchNoResults": "“{keyword}”没有结果",
+  "searchNoResults": "没有找到「{keyword}」",
   "@searchNoResults": {
     "description": "Heading of a search that answered no titles"
   },
@@ -241,7 +253,7 @@
   "@searchSearchAgain": {
     "description": "再搜一次上次关键词的按钮。"
   },
-  "searchNoResultsHintAgain": "换个写法，或者试试演员的名字。",
+  "searchNoResultsHintAgain": "试试更短的片名，或者到资源库按分类找。",
   "@searchNoResultsHintAgain": {
     "description": "关键词没有结果时提示如何再搜，不点名任何关键词。"
   },
@@ -249,7 +261,7 @@
   "@searchBrowseLibrary": {
     "description": "Line that points to the resource library under an empty search"
   },
-  "searchBrowseLibraryAction": "浏览资源库",
+  "searchBrowseLibraryAction": "去资源库",
   "@searchBrowseLibraryAction": {
     "description": "Primary button on empty search state that navigates to the library page"
   },

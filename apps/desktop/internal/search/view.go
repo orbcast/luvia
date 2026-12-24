@@ -9,37 +9,36 @@ import (
 
 	"luvia/apps/desktop/internal/design"
 	"luvia/apps/desktop/internal/icons"
+	"luvia/apps/desktop/internal/library"
 	"luvia/apps/desktop/internal/poster"
 	"luvia/apps/desktop/internal/source"
 	"luvia/apps/desktop/locales"
 )
 
 const (
-	// posterGap separates a row's posters. Columns fill the content width:
-	// the count follows from the width, the posters take what is left, so a
-	// full row ends on the page's right edge instead of short of it.
-	posterGap = 20
-	// narrowPoster is the narrowest a poster is allowed to get; the column
-	// count is chosen so no poster falls below it. maxColumns caps a shelf in
-	// a very wide window: two rows of posters are a search result, not a wall
-	// of them.
+	// posterGap separates a row's posters. Columns fill the content width so a
+	// full row aligns with the page's left and right edges.
+	posterGap = 16
+	// narrowPoster is the narrowest a poster is allowed to get on compact
+	// windows.
 	narrowPoster = 128
-	maxColumns   = 8
-	// searchBoxWidth caps the search field so it reads as a focused input
-	// instead of stretching from edge to edge and leaving the clear button far
-	// from the query.
-	searchBoxWidth = 560
-	// searchBoxHeight matches the comfortable tap/click height of a primary
-	// search input on desktop and narrow docked windows.
-	searchBoxHeight       = 46
+	// targetColumns matches the 6-column desktop layout of the search design.
+	targetColumns = 6
+	maxColumns    = 6
+	// searchFontSize keeps the large borderless query heading crisp and legible.
+	searchFontSize       = 36
+	narrowSearchFontSize = 26
+	// searchBoxHeight fits the large query heading comfortably.
+	searchBoxHeight       = 50
 	narrowSearchBoxHeight = 40
-	// searchBoxRadius matches the rounded card/control language in DESIGN.md.
-	searchBoxRadius = 14
-	// searchFontSize keeps the typed query crisp and proportionate to the box.
-	searchFontSize       = 15
-	narrowSearchFontSize = 14
+	// recentLandscapeRatio is the height/width ratio of the idle "Recently
+	// searched" thumbnail cards.
+	recentLandscapeRatio = 0.62
+	// recentPortraitRatio is the 2:3 ratio of the empty-state "Recently
+	// searched" cards and the idle "Following" cards.
+	recentPortraitRatio = poster.Ratio
 	// windowControlsReserve is the width the floating window-controls capsule
-	// occupies at the top-right of the window plus breathing room.
+	// occupies at the top-right corner of the window plus breathing room.
 	windowControlsReserve = design.WindowControlInset +
 		3*design.WindowControlWidth +
 		2*design.WindowControlGap +
@@ -50,14 +49,11 @@ const (
 )
 
 var (
-	// imageIn fades a poster in as its cached bitmap arrives, so a placeholder
-	// shows at once and the artwork eases in rather than popping.
+	// imageIn fades artwork in as its cached bitmap arrives.
 	imageIn = ui.ElementTransition{Duration: 220 * time.Millisecond, Enter: &ui.Motion{}}
-	// wordMotion carries a remembered keyword between its resting and hovered
-	// color.
+	// wordMotion smoothly transitions resting and hovered ink colours.
 	wordMotion = ui.ElementTransition{Duration: 140 * time.Millisecond, Colors: true}
-	// bodyIn fades the body into its place when a search replaces the idle
-	// state or another keyword's titles.
+	// bodyIn eases the page body between idle, empty and result states.
 	bodyIn = ui.ElementTransition{
 		Duration: 200 * time.Millisecond,
 		Enter:    &ui.Motion{Opacity: 0, Y: 8},
@@ -65,9 +61,7 @@ var (
 	}
 )
 
-// margins are the page's left and right gutters. The left one clears the
-// floating AppShell; the right one is a normal page gutter, so a wide window
-// does not leave a dead strip of empty space along its edge.
+// margins are the page's left and right gutters.
 func margins(width float32) (left, right float32) {
 	if design.Docked(width) {
 		return design.NarrowGutter, design.NarrowGutter
@@ -75,9 +69,8 @@ func margins(width float32) (left, right float32) {
 	return design.Inset(width), design.PageGutter
 }
 
-// searchTopInset clears the floating window-controls capsule when a narrow
-// window cannot fit the search box beside it. On wider windows the search page
-// keeps the same PageTopInset rhythm as every other navigation page.
+// searchTopInset clears the floating window-controls capsule on narrow windows
+// and otherwise aligns with the shared desktop top rhythm.
 func searchTopInset(barBottom, width float32) float32 {
 	top := design.PageTopInset(barBottom)
 	if design.Docked(width) {
@@ -86,9 +79,8 @@ func searchTopInset(barBottom, width float32) float32 {
 	return top
 }
 
-// searchBoxWidthFor returns the width of the search container so it stays
-// centered on wide windows while remaining clear of the top-right window
-// controls capsule on medium windows.
+// searchBoxWidthFor returns the maximum width available to the query heading
+// while remaining clear of the top-right window controls.
 func searchBoxWidthFor(width float32) float32 {
 	left, right := margins(width)
 	content := width - left - right
@@ -96,25 +88,13 @@ func searchBoxWidthFor(width float32) float32 {
 		return max(content, 0)
 	}
 	safe := width - left - windowControlsReserve
-	return max(min(float32(searchBoxWidth), min(content, safe)), 0)
+	return max(min(content, safe), 0)
 }
 
-// searchBoxOffset shifts the box horizontally within the content area: centered
-// when it fits clear of the top-right window controls capsule, otherwise pinned
-// to the left edge of the safe zone so it never overlaps them.
+// searchBoxOffset keeps the large query heading flush-left with the content
+// column below it.
 func searchBoxOffset(width float32) float32 {
-	left, right := margins(width)
-	if design.Docked(width) {
-		return 0
-	}
-	content := width - left - right
-	boxW := searchBoxWidthFor(width)
-	centered := (content - boxW) / 2
-	maxLeft := (width - windowControlsReserve) - left - boxW
-	if maxLeft < 0 {
-		return 0
-	}
-	return max(min(centered, maxLeft), 0)
+	return 0
 }
 
 // View builds the search page inside the AppShell's content area.
@@ -125,13 +105,11 @@ func (p *Page) View(c *ui.Context) ui.Element {
 	width, _ := c.Size()
 	left, right := margins(width)
 
-	// The page's top margin sits above the scrolling column, so a scrolled
-	// result slides under the top inset cleanly.
 	scroll := ui.Scroll(c).Fill().Background(t.Background).ScrollbarAxes(false, true).TrackScroll(&p.scroll)
 	scroll.Children(func() {
 		ui.Column(c).FillWidth().
 			Padding(searchTopInset(c.TitleBar().Bottom, width), right, 64+design.BottomClearance(width), left).
-			Gap(20).Children(func() {
+			Gap(16).Children(func() {
 			p.queryLine(c, t, m, width)
 			p.body(c, t, m, width)
 		})
@@ -139,50 +117,44 @@ func (p *Page) View(c *ui.Context) ui.Element {
 	return scroll
 }
 
-// queryLine is the focused search container and, directly below it, the
-// session's recent keywords as compact pill chips. Keeping history on its own
-// row prevents it from colliding with the floating window controls at the
-// top-right corner.
+// queryLine is the large borderless search heading at the top of the page.
 func (p *Page) queryLine(c *ui.Context, t *ui.Theme, m locales.Messages, width float32) {
-	boxW := searchBoxWidthFor(width)
-	offset := searchBoxOffset(width)
-	ui.Column(c).FillWidth().Padding(0, 0, 0, offset).Gap(12).Children(func() {
-		ui.Box(c).Width(boxW).Children(func() {
-			p.field(c, t, m, width)
-		})
-		if len(p.history) > 0 {
-			ui.Box(c).Width(boxW).Children(func() {
-				p.recent(c, t, m, width)
-			})
-		}
-	})
+	maxW := searchBoxWidthFor(width)
+	p.field(c, t, m, width, maxW)
 }
 
-// field is the rounded search container built with the project's Solar icons
-// and ControlSurface tokens: magnifier on the left, borderless TextInputBase
-// in the middle, and a compact clear button right next to the text when non-empty.
-func (p *Page) field(c *ui.Context, t *ui.Theme, m locales.Messages, width float32) {
-	size, height := float32(searchFontSize), float32(searchBoxHeight)
+// field draws the magnifier icon, borderless large text input sized to the
+// current text, and a close button sitting directly next to the query.
+func (p *Page) field(c *ui.Context, t *ui.Theme, m locales.Messages, width, maxW float32) {
+	size, height, iconSize := float32(searchFontSize), float32(searchBoxHeight), float32(22)
 	if design.Docked(width) {
-		size, height = narrowSearchFontSize, narrowSearchBoxHeight
+		size, height, iconSize = narrowSearchFontSize, narrowSearchBoxHeight, 18
 	}
-	bg, border := design.ControlSurface(t)
-	container := ui.Row(c).Key("search-box").FillWidth().Height(height).
-		Radius(searchBoxRadius).PaddingX(14).Gap(10).AlignItems(ui.Center).
-		Background(bg).Border(1, border)
+	clearReserve := float32(0)
+	if p.keyword != "" {
+		clearReserve = 42
+	}
+	availInput := max(maxW-iconSize-14-clearReserve, 80)
+	measuredText := p.keyword
+	if measuredText == "" {
+		measuredText = m.SearchPlaceholder()
+	}
+	tw, _ := c.MeasureText(0, ui.Span{Text: measuredText, Size: size, Weight: 700})
+	// Keep a comfortable caret pad so characters never clip during typing.
+	inputW := min(max(tw+16, 48), availInput)
 
+	container := ui.Row(c).Key("search-box").Width(maxW).Height(height).
+		Gap(14).AlignItems(ui.Center)
 	var focused bool
 	container.Children(func() {
-		iconColor := t.TextMuted
-		if p.focused {
-			iconColor = t.Accent
-		}
-		ui.Icon(c, icons.Parse("magnifer-linear")).Size(18, 18).TextColor(iconColor).Shrink(0)
+		ui.Icon(c, icons.Parse("magnifer-linear")).Size(iconSize, iconSize).
+			TextColor(t.TextMuted).Shrink(0)
 		c.Key("search-input")
-		input := ui.TextInputBase(c, &p.keyword).Grow(1).FillHeight().
-			Label(m.Search()).Placeholder(m.SearchPlaceholder()).FontSize(size).
+		input := ui.TextInputBase(c, &p.keyword).Width(inputW).FillHeight().
+			Label(m.Search()).Placeholder(m.SearchPlaceholder()).
+			FontSize(size).FontWeight(700).
 			TextColor(t.Text).PlaceholderColor(t.TextMuted).
-			Background(ui.Transparent).Border(0, ui.Transparent)
+			Background(ui.Transparent).Border(0, ui.Transparent).Padding(0)
 		p.mu.Lock()
 		wantFocus := p.focusPending
 		p.focusPending = false
@@ -198,7 +170,7 @@ func (p *Page) field(c *ui.Context, t *ui.Theme, m locales.Messages, width float
 			p.Search(p.keyword)
 		}
 		if p.keyword != "" {
-			clearBtn := ui.ButtonBase(c).Key("search-input-clear").Size(26, 26).Radius(999).
+			clearBtn := ui.ButtonBase(c).Key("search-input-clear").Size(28, 28).Radius(999).
 				Shrink(0).Center().Label(m.SearchClearInput()).Tooltip(m.SearchClearInput()).
 				Background(ui.Transparent).Transition(wordMotion)
 			clearInk := t.TextMuted
@@ -207,101 +179,42 @@ func (p *Page) field(c *ui.Context, t *ui.Theme, m locales.Messages, width float
 				clearBtn.Background(t.SurfaceHover)
 			}
 			clearBtn.Children(func() {
-				ui.Icon(c, icons.Parse("close-circle-linear")).Size(18, 18).TextColor(clearInk)
+				ui.Icon(c, icons.Parse("close-linear")).Size(18, 18).TextColor(clearInk)
 			})
 			if clearBtn.Clicked() {
 				p.stopDebounce()
 				p.keyword = ""
+				p.activeKind = ""
 				p.invalidate()
 			}
 		}
 	})
 	p.focused = focused
-	if focused {
-		container.Border(1.5, t.Accent)
-	}
 }
 
-// recent lists the keywords searched this session as compact pill chips below
-// the search container, so they stay clear of window controls and remain easy
-// to scan and tap.
-func (p *Page) recent(c *ui.Context, t *ui.Theme, m locales.Messages, width float32) {
-	justify := ui.Center
-	if design.Docked(width) {
-		justify = ui.Start
-	}
-	ui.Row(c).FillWidth().Wrap().Justify(justify).AlignItems(ui.Center).Gap(8).
-		Children(func() {
-			ui.Row(c).Shrink(0).AlignItems(ui.Center).Gap(4).Padding(0, 4, 0, 0).Children(func() {
-				ui.Icon(c, icons.Parse("clock-circle-linear")).Size(12, 12).TextColor(t.TextMuted)
-				ui.Text(c, m.SearchRecent()).FontSize(11).TextColor(t.TextMuted)
-			})
-			for i, keyword := range p.history {
-				p.recentWord(c, t, keyword, i == 0)
-			}
-		})
-}
-
-// recentWord is one remembered keyword chip: subtle surface with hairline,
-// highlighting on hover. The newest search uses primary text ink.
-func (p *Page) recentWord(c *ui.Context, t *ui.Theme, keyword string, latest bool) {
-	bg, border := design.ControlSurface(t)
-	ink := t.TextMuted
-	if latest {
-		ink = t.Text
-	}
-	button := ui.ButtonBase(c).Key("history:"+keyword).Height(28).
-		Radius(999).PaddingX(12).Center().Label(keyword).Tooltip(keyword).
-		Background(bg).Border(1, border).Transition(wordMotion)
-	if button.Hovered() {
-		ink = t.Text
-		button.Background(t.SurfaceHover)
-	}
-	button.Children(func() {
-		ui.Text(c, keyword).FontSize(12).TextColor(ink).MaxLines(1)
-	})
-	if button.Clicked() {
-		p.Search(keyword)
-	}
-}
-
-// body draws the idle, loading, error or result state under the keyword. A
-// search in flight keeps the titles already answered on screen, with the
-// spinner above them, so the page never blanks out between keywords.
+// body selects the idle, loading, error, last-search, results or empty state.
 func (p *Page) body(c *ui.Context, t *ui.Theme, m locales.Messages, width float32) {
 	key := "search-body:" + strconv.FormatUint(p.gen, 10)
 	if p.loading {
-		// The body keeps its identity while the spinner joins it.
 		key = "search-body:" + p.submitted
 	}
-	ui.Box(c).Key(key).FillWidth().Padding(26, 0, 0, 0).Transition(bodyIn).Children(func() {
-		ui.Column(c).FillWidth().Gap(18).Children(func() {
+	ui.Box(c).Key(key).FillWidth().Transition(bodyIn).Children(func() {
+		ui.Column(c).FillWidth().Gap(22).Children(func() {
 			if p.loading {
 				p.loadingRow(c, t, m)
 			}
 			switch {
 			case p.err != nil:
-				// A failure keeps the titles already answered under the
-				// message, so a retry does not start from an empty page. The
-				// rows keep their head here too: without it the page offers a
-				// retry over an unlabelled wall of posters.
 				p.errorView(c, t, m)
 				if len(p.cards) > 0 {
 					p.lastShelf(c, t, m, width)
 				}
 			case p.loading && !p.searched:
-				// The first keyword is on its way; the spinner above says so.
 				return
 			case p.lastSearch():
-				// The box was cleared: what the last keyword answered stays,
-				// under a head that says which keyword it was and how to run
-				// it again. This ranks above the idle state, so the page says
-				// one thing, not two contradicting ones.
 				p.lastShelf(c, t, m, width)
 			case len(p.cards) > 0:
-				// Answered titles stay while another keyword is in flight,
-				// instead of blanking out.
-				p.shelves(c, t, m, width, p.cards)
+				p.resultsView(c, t, m, width)
 			case p.submitted == "":
 				p.idle(c, t, m, width)
 			case p.searched:
@@ -311,8 +224,7 @@ func (p *Page) body(c *ui.Context, t *ui.Theme, m locales.Messages, width float3
 	})
 }
 
-// loadingRow is the spinner and its message, drawn under the keyword while a
-// search is on its way.
+// loadingRow shows the spinner while a search request is in flight.
 func (p *Page) loadingRow(c *ui.Context, t *ui.Theme, m locales.Messages) {
 	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(10).Children(func() {
 		ui.Spinner(c).Size(16, 16).TextColor(t.TextMuted)
@@ -320,95 +232,132 @@ func (p *Page) loadingRow(c *ui.Context, t *ui.Theme, m locales.Messages) {
 	})
 }
 
-// lastSearch reports whether the page is showing what the last keyword
-// answered while the box holds nothing: the state that offers the way back
-// instead of a flat sentence.
+// lastSearch reports whether the box was cleared while the previous answer is
+// still available to show.
 func (p *Page) lastSearch() bool {
 	return p.submitted != "" && strings.TrimSpace(p.keyword) == "" && len(p.cards) > 0
 }
 
-// lastShelf is the last keyword's titles under one head: the page's rule, the
-// keyword, and the way to search it again. The head says "last search", not
-// "results", because the box already holds a newer keyword (or none): the
-// rows below answer the keyword named in the head, and no other.
+// lastShelf renders the previous answer with a quiet label and a rerun action.
 func (p *Page) lastShelf(c *ui.Context, t *ui.Theme, m locales.Messages, width float32) {
-	p.headLine(c, t, m.SearchLastQuery(), p.submitted, m.SearchSearchAgain(),
-		"search-again", func() { p.Search(p.submitted) })
+	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(10).Children(func() {
+		ui.Text(c, m.SearchLastQuery()).FontSize(13).FontWeight(600).TextColor(t.Text)
+		ui.Text(c, p.submitted).FontSize(13).TextColor(t.TextMuted)
+		ui.Box(c).Grow(1)
+		p.quietTextAction(c, t, m.SearchSearchAgain(), "search-again", func() { p.Search(p.submitted) })
+	})
 	p.grid(c, t, m, width, p.cards)
 }
 
-// shelves groups the answered titles by kind, each shelf a rule with its name
-// and count above its posters. A kind that answered nothing gets no shelf, so
-// a search for films shows one, not four empty ones.
-func (p *Page) shelves(c *ui.Context, t *ui.Theme, m locales.Messages, width float32, cards []source.Card) {
-	ui.Column(c).FillWidth().Gap(28).Children(func() {
-		for _, group := range groupByKind(cards) {
-			p.shelf(c, t, m, width, group.kind, group.cards)
+// resultsView draws the filter/recent bar and the unified 6-column poster wall.
+func (p *Page) resultsView(c *ui.Context, t *ui.Theme, m locales.Messages, width float32) {
+	p.filterAndRecentBar(c, t, m, width)
+	p.grid(c, t, m, width, p.filteredCards())
+}
+
+// filterAndRecentBar shows plain-text kind tabs with counts on the left and
+// recent keywords (excluding the active query) on the right.
+func (p *Page) filterAndRecentBar(c *ui.Context, t *ui.Theme, m locales.Messages, width float32) {
+	groups := groupByKind(p.cards)
+	ui.Row(c).FillWidth().Wrap().AlignItems(ui.Center).Gap(18).Children(func() {
+		ui.Row(c).Wrap().AlignItems(ui.Center).Gap(18).Children(func() {
+			p.kindTab(c, t, m.CategoryAll(), len(p.cards), "", p.activeKind == "")
+			for _, g := range groups {
+				p.kindTab(c, t, kindLabel(m, g.kind), len(g.cards), g.kind, p.activeKind == g.kind)
+			}
+		})
+		ui.Box(c).Grow(1)
+		if !design.Docked(width) {
+			p.recentInline(c, t, m)
 		}
 	})
 }
 
-// shelf is one kind's posters under the page's axis.
-func (p *Page) shelf(c *ui.Context, t *ui.Theme, m locales.Messages, width float32, kind source.Kind, cards []source.Card) {
-	ui.Column(c).FillWidth().Children(func() {
-		p.shelfHead(c, t, m, kind, len(cards))
-		p.grid(c, t, m, width, cards)
-	})
-}
-
-// shelfHead is the rule, the kind's name and how many it holds. It is not a
-// card or a frame: the rule is the page's own, and the posters hang under it.
-func (p *Page) shelfHead(c *ui.Context, t *ui.Theme, m locales.Messages, kind source.Kind, count int) {
-	p.headLine(c, t, kindLabel(m, kind), m.SearchTitles(count), "", "", nil)
-}
-
-// headLine is every shelf head: the page's rule, a name, a quiet note after
-// it, and an optional action at the far right. Shelves, the last answer and
-// the empty state all use it, so their heads sit on the same line and read as
-// one list instead of three different widgets.
-func (p *Page) headLine(c *ui.Context, t *ui.Theme, name, note, action, key string, run func()) {
-	ui.Column(c).FillWidth().Children(func() {
-		ui.Box(c).FillWidth().Height(1).Background(t.Border)
-		ui.Row(c).FillWidth().Padding(10, 0, 12, 0).AlignItems(ui.Center).Gap(10).
-			Children(func() {
-				ui.Text(c, name).FontSize(15).FontWeight(600).TextColor(t.Text)
-				if note != "" {
-					ui.Text(c, note).FontSize(12).TextColor(t.TextMuted).MaxLines(1)
-				}
-				if action == "" {
-					return
-				}
-				ui.Box(c).Grow(1)
-				p.quietAction(c, t, action, key, run)
-			})
-	})
-}
-
-// quietAction is the muted, small action a shelf head carries, such as running
-// the last keyword again: text until the pointer finds it, then page ink.
-func (p *Page) quietAction(c *ui.Context, t *ui.Theme, label, key string, run func()) {
+// kindTab is one plain-text filter tab with its count beside it.
+func (p *Page) kindTab(c *ui.Context, t *ui.Theme, label string, count int, kind source.Kind, active bool) {
 	ink := t.TextMuted
-	button := ui.ButtonBase(c).Key(key).Shrink(0).Height(26).Radius(4).
-		PaddingX(0).Gap(6).Label(label).Background(ui.Transparent).
-		Transition(wordMotion)
+	weight := 400
+	if active {
+		ink = t.Text
+		weight = 600
+	}
+	key := "filter:all"
+	if kind != "" {
+		key = "filter:" + string(kind)
+	}
+	btn := ui.ButtonBase(c).Key(key).Height(28).Padding(0).Gap(5).
+		Background(ui.Transparent).Label(label).Transition(wordMotion)
+	if btn.Hovered() {
+		ink = t.Text
+	}
+	btn.Children(func() {
+		ui.Text(c, label).FontSize(13).FontWeight(weight).TextColor(ink)
+		ui.Text(c, strconv.Itoa(count)).FontSize(12).TextColor(t.TextMuted)
+	})
+	if btn.Clicked() {
+		p.setKind(kind)
+	}
+}
+
+// recentInline lists session keywords (other than the active query) on the
+// right end of the filter bar.
+func (p *Page) recentInline(c *ui.Context, t *ui.Theme, m locales.Messages) {
+	var items []HistoryEntry
+	for _, entry := range p.history {
+		if entry.Keyword != p.submitted {
+			items = append(items, entry)
+			if len(items) >= 5 {
+				break
+			}
+		}
+	}
+	if len(items) == 0 {
+		return
+	}
+	ui.Row(c).Shrink(0).AlignItems(ui.Center).Gap(14).Children(func() {
+		ui.Text(c, m.SearchRecent()).FontSize(12).TextColor(t.TextMuted)
+		for _, entry := range items {
+			p.recentInlineWord(c, t, entry.Keyword)
+		}
+	})
+}
+
+func (p *Page) recentInlineWord(c *ui.Context, t *ui.Theme, keyword string) {
+	ink := t.TextMuted
+	btn := ui.ButtonBase(c).Key("history:" + keyword).Height(26).Padding(0).
+		Background(ui.Transparent).Label(keyword).Tooltip(keyword).Transition(wordMotion)
+	if btn.Hovered() {
+		ink = t.Text
+	}
+	btn.Children(func() {
+		ui.Text(c, keyword).FontSize(12).TextColor(ink).MaxLines(1)
+	})
+	if btn.Clicked() {
+		p.Search(keyword)
+	}
+}
+
+// quietTextAction is a plain text button without background or border.
+func (p *Page) quietTextAction(c *ui.Context, t *ui.Theme, label, key string, run func()) {
+	ink := t.TextMuted
+	button := ui.ButtonBase(c).Key(key).Shrink(0).Height(36).Radius(999).
+		PaddingX(6).Label(label).Background(ui.Transparent).Transition(wordMotion)
 	if button.Hovered() {
 		ink = t.Text
 	}
 	button.Children(func() {
-		ui.Icon(c, icons.Parse("refresh-linear")).Size(13, 13).TextColor(ink)
-		ui.Text(c, label).FontSize(12).TextColor(ink)
+		ui.Text(c, label).FontSize(13).TextColor(ink)
 	})
 	if button.Clicked() {
 		run()
 	}
 }
 
-// grid lays a shelf's posters out in the columns the page holds, two rows at
-// most: what the source answered first is what the user is looking for. The
-// rows span the content width, so the last column shares its edge with the
-// shelf's head and the accent run above it.
+// grid lays posters out in a 6-column grid on desktop (2 rows max).
 func (p *Page) grid(c *ui.Context, t *ui.Theme, m locales.Messages, width float32, cards []source.Card) {
-	w, gap, columns := gridFor(width)
+	left, right := margins(width)
+	content := width - left - right
+	w, gap, columns := gridFor(content)
 	shown := cards
 	if len(shown) > columns*2 {
 		shown = shown[:columns*2]
@@ -420,31 +369,23 @@ func (p *Page) grid(c *ui.Context, t *ui.Theme, m locales.Messages, width float3
 	})
 }
 
-// gridFor splits the content width into poster columns. It fills the width
-// rather than leaving a strip at the right: the column count follows the
-// width, the gap keeps to posterGap, and the posters take the rest, so a full
-// row runs from the page's left edge to its right one. A window narrower than
-// the docked poster's column falls back to one column.
+// gridFor splits content width into poster columns, targeting 6 columns on
+// desktop to match the design while staying legible on narrower windows.
 func gridFor(content float32) (w, gap float32, columns int) {
 	gap = posterGap
 	count := int((content + gap) / (narrowPoster + gap))
 	count = min(max(count, 1), maxColumns)
+	if content >= 760 && count < targetColumns {
+		count = targetColumns
+	}
 	w = (content - gap*float32(count-1)) / float32(count)
-	// A hair under the exact share keeps rounding from pushing a full row's
-	// last column onto the next line.
 	return w - 0.5, gap, count
 }
 
-// posterCard is one 2:3 poster from the shared card: the artwork, the source's
-// badge and the follow switch on it, and the two lines under it — the title with
-// the words the viewer typed in the accent, and the show's state or the title's
-// facts.
+// posterCard renders one search result using the shared poster component,
+// omitting corner quality chips and showing the bookmark badge only when the
+// title is followed or hovered.
 func (p *Page) posterCard(c *ui.Context, t *ui.Theme, m locales.Messages, card source.Card, w float32, index int) {
-	bg, fg := design.PosterBadge()
-	label := m.QualityHdShort()
-	if has4K(card) {
-		label = m.Quality4kShort()
-	}
 	following := p.isFollowing(card.Ref)
 	followLabel := m.Follow()
 	if following {
@@ -456,177 +397,202 @@ func (p *Page) posterCard(c *ui.Context, t *ui.Theme, m locales.Messages, card s
 		Year:      card.Year,
 		Area:      card.Area,
 		PosterURL: card.PosterURL,
-		Badges:    []poster.Badge{{Label: label, Background: bg, Ink: fg}},
 		Keywords:  highlight(card.Title, p.submitted),
 		Subtitle:  p.subtitle(m, card),
 	}, w, index, poster.Actions{
 		Open: func() { p.detail(card) },
 		Follow: &poster.Follow{
-			Ref:    card.Ref,
-			Label:  followLabel,
-			On:     following,
-			Toggle: func() { p.toggleFollow(card) },
+			Ref:                 card.Ref,
+			Label:               followLabel,
+			On:                  following,
+			OnlyWhenOnOrHovered: true,
+			Toggle:              func() { p.toggleFollow(card) },
 		},
 	})
 }
 
-// subtitle is the card's second line: for a show, the episodes it has reached
-// or holds, in the accent; otherwise the year and area.
+// subtitle is the card's second line: episode progress for series/anime, or
+// "year · area" for movies and titles without episode counts.
 func (p *Page) subtitle(m locales.Messages, card source.Card) string {
-	if !isShow(card) {
-		return strings.Join(captionParts(card), m.ListSeparator())
+	if isShow(card) {
+		if episodes, ok := seasonLine(m, card); ok {
+			return episodes
+		}
+		if isUpdating(card) {
+			return m.StatusUpdating()
+		}
+		return m.StatusCompleted()
 	}
-	// A show says where it stands, even when the source's remarks name no
-	// episode count, so the line under a season never goes missing.
-	status := m.StatusCompleted()
-	if isUpdating(card) {
-		status = m.StatusUpdating()
+	if card.Year > 0 && card.Area != "" {
+		return m.SearchYearArea(strconv.Itoa(card.Year), card.Area)
 	}
-	if episodes, ok := seasonLine(m, card); ok {
-		return m.SearchStatus(status, episodes)
-	}
-	return status
+	return strings.Join(captionParts(card), m.ListSeparator())
 }
 
-// stateIcon renders the shared rounded visual anchor used by idle, empty, and
-// error states so all three share one visual language.
-func (p *Page) stateIcon(c *ui.Context, t *ui.Theme, name string) {
-	ui.Box(c).Size(64, 64).Radius(18).Background(t.Surface).Border(1, t.Border).
-		Center().Children(func() {
-		ui.Icon(c, icons.Parse(name)).Size(28, 28).TextColor(t.TextMuted)
-	})
-}
-
-// idle is what the page says before a search. Recent keywords already sit
-// right beneath the search box, so the idle block stays focused and uncluttered.
+// idle draws the empty-keyword state: landscape "Recently searched" cards
+// followed by portrait "Following" cards from the local library.
 func (p *Page) idle(c *ui.Context, t *ui.Theme, m locales.Messages, width float32) {
-	ui.Column(c).FillWidth().Padding(40, 0, 24, 0).AlignItems(ui.Center).Gap(14).Children(func() {
-		p.stateIcon(c, t, "magnifer-linear")
-		ui.Column(c).MaxWidth(float32(520)).AlignItems(ui.Center).Gap(8).Children(func() {
-			ui.Text(c, m.SearchIdle()).FontSize(22).FontWeight(600).TextColor(t.Text).TextAlign(ui.Center)
-			ui.Text(c, m.SearchIdleHint()).FontSize(13.5).TextColor(t.TextMuted).
-				LineHeight(1.6).TextAlign(ui.Center)
-			if len(p.history) == 0 {
-				ui.Text(c, m.SearchIdleExample()).FontSize(12.5).
-					TextColor(t.TextMuted).Padding(4, 0, 0, 0).TextAlign(ui.Center)
-			}
-		})
+	follows := p.follows()
+	if len(p.history) == 0 && len(follows) == 0 {
+		return
+	}
+	ui.Column(c).FillWidth().Gap(32).Children(func() {
+		if len(p.history) > 0 {
+			p.recentSection(c, t, m, width, recentLandscapeRatio)
+		}
+		if len(follows) > 0 {
+			p.followingSection(c, t, m, width, follows)
+		}
 	})
 }
 
-// empty is what a search that answered nothing says: a visual anchor, the
-// keyword, a word on why it may have answered nothing, a clear action to browse
-// the library, plus retry and clear-keyword controls.
+// empty draws the left-aligned no-results message, the pill primary action,
+// the quiet retry action, and portrait "Recently searched" cards below.
 func (p *Page) empty(c *ui.Context, t *ui.Theme, m locales.Messages, width float32) {
-	maxWidth := float32(560)
-	if design.Docked(width) {
-		maxWidth = width - design.NarrowGutter*2
-	}
-	titleSize := float32(28)
-	if design.Docked(width) {
-		titleSize = 22
-	}
-	ui.Column(c).FillWidth().Padding(48, 0, 32, 0).AlignItems(ui.Center).Gap(18).Children(func() {
-		p.stateIcon(c, t, "clapperboard-linear")
-		ui.Column(c).MaxWidth(maxWidth).AlignItems(ui.Center).Gap(8).Children(func() {
-			ui.Text(c, m.SearchNoResults(p.submitted)).FontSize(titleSize).FontWeight(600).
-				LetterSpacing(-0.02).TextColor(t.Text).TextAlign(ui.Center)
-			ui.Text(c, m.SearchNoResultsHint(p.sourceName(m))).FontSize(14).
-				LineHeight(1.6).TextColor(t.TextMuted).TextAlign(ui.Center)
-			p.searchHint(c, t, m)
-		})
-		ui.Row(c).Wrap().Justify(ui.Center).AlignItems(ui.Center).Gap(10).Children(func() {
-			if p.deps.OnBrowseLibrary != nil {
-				browse := ui.ButtonBase(c).Key("search-browse-library").Height(38).Radius(11).
-					PaddingX(18).Gap(6).Label(m.SearchBrowseLibraryAction()).
-					Background(t.Inverse).TextColor(t.InverseText)
-				if browse.Hovered() {
-					browse.Background(t.Inverse.Mix(t.InverseText, 0.08))
+	ui.Column(c).FillWidth().Gap(36).Children(func() {
+		ui.Column(c).FillWidth().Padding(10, 0, 0, 0).Gap(10).Children(func() {
+			ui.Text(c, m.SearchNoResults(p.submitted)).FontSize(22).FontWeight(600).
+				TextColor(t.Text)
+			ui.Text(c, m.SearchNoResultsHintAgain()).FontSize(14).
+				TextColor(t.TextMuted)
+			ui.Row(c).Padding(8, 0, 0, 0).AlignItems(ui.Center).Gap(16).Children(func() {
+				if p.deps.OnBrowseLibrary != nil {
+					browse := ui.ButtonBase(c).Key("search-browse-library").Height(36).Radius(999).
+						PaddingX(18).Center().Label(m.SearchBrowseLibraryAction()).
+						Background(t.Inverse).TextColor(t.InverseText)
+					if browse.Hovered() {
+						browse.Background(t.Inverse.Mix(t.InverseText, 0.08))
+					}
+					browse.Children(func() {
+						ui.Text(c, m.SearchBrowseLibraryAction()).FontSize(13).FontWeight(600).
+							TextColor(t.InverseText)
+					})
+					if browse.Clicked() {
+						p.browseLibrary()
+					}
 				}
-				browse.Children(func() {
-					ui.Text(c, m.SearchBrowseLibraryAction()).FontSize(13).FontWeight(600).
-						TextColor(t.InverseText)
-				})
-				if browse.Clicked() {
-					p.browseLibrary()
-				}
-			}
-			p.retryButton(c, t, m, false)
-			clear := ui.ButtonBase(c).Key("search-clear").Height(38).Radius(11).
-				PaddingX(14).Label(m.SearchClearQuery()).Background(ui.Transparent).
-				Transition(wordMotion)
-			clearInk := t.TextMuted
-			if clear.Hovered() {
-				clearInk = t.Text
-				clear.Background(t.SurfaceHover)
-			}
-			clear.Children(func() {
-				ui.Text(c, m.SearchClearQuery()).FontSize(13).TextColor(clearInk)
+				p.quietTextAction(c, t, m.SearchSearchAgain(), "search-retry", p.Retry)
 			})
-			if clear.Clicked() {
-				p.Search("")
+		})
+		if len(p.history) > 0 {
+			p.recentSection(c, t, m, width, recentPortraitRatio)
+		}
+	})
+}
+
+// recentSection draws the "Recently searched" heading and its card row in
+// either landscape (idle) or portrait (empty) aspect ratio.
+func (p *Page) recentSection(c *ui.Context, t *ui.Theme, m locales.Messages, width, ratio float32) {
+	left, right := margins(width)
+	content := width - left - right
+	w, gap, columns := gridFor(content)
+	shown := p.history
+	if len(shown) > columns {
+		shown = shown[:columns]
+	}
+	ui.Column(c).FillWidth().Gap(14).Children(func() {
+		ui.Text(c, m.SearchRecentlySearched()).FontSize(13).TextColor(t.TextMuted)
+		ui.Row(c).FillWidth().Wrap().Gap(gap).AlignItems(ui.Start).Children(func() {
+			for _, entry := range shown {
+				p.recentCard(c, t, m, entry, w, ratio)
 			}
 		})
 	})
 }
 
-// searchHint says how to search again without naming any keyword: the source
-// answered nothing for this one, and no remembered word is promised to answer
-// either.
-func (p *Page) searchHint(c *ui.Context, t *ui.Theme, m locales.Messages) {
-	ui.Text(c, m.SearchNoResultsHintAgain()).FontSize(13).TextColor(t.TextMuted).TextAlign(ui.Center)
-}
-
-// retryButton renders the retry action either as the primary inverse button
-// (for errorView) or as a secondary bordered button (for empty).
-func (p *Page) retryButton(c *ui.Context, t *ui.Theme, m locales.Messages, primary bool) {
-	button := ui.ButtonBase(c).Key("search-retry").Shrink(0).Height(38).Radius(11).
-		PaddingX(16).Gap(6).Label(m.Retry())
-	ink := t.Text
-	if primary {
-		button.Background(t.Inverse)
-		ink = t.InverseText
-		if button.Hovered() {
-			button.Background(t.Inverse.Mix(t.InverseText, 0.08))
-		}
-	} else {
-		bg, border := design.ControlSurface(t)
-		button.Background(bg).Border(1, border)
-		if button.Hovered() {
-			button.Background(t.SurfaceHover)
-		}
+func (p *Page) recentCard(c *ui.Context, t *ui.Theme, m locales.Messages, entry HistoryEntry, w, ratio float32) {
+	radius := float32(12)
+	if ratio < 1 {
+		radius = 10
 	}
-	button.Children(func() {
-		ui.Icon(c, icons.Parse("refresh-linear")).Size(14, 14).TextColor(ink)
-		text := ui.Text(c, m.Retry()).FontSize(13).TextColor(ink)
-		if primary {
-			text.FontWeight(600)
-		}
-	})
-	if button.Clicked() {
-		p.Retry()
-	}
-}
-
-// errorView says what failed and offers the retry, sharing the same visual
-// language as idle and empty.
-func (p *Page) errorView(c *ui.Context, t *ui.Theme, m locales.Messages) {
-	ui.Column(c).FillWidth().Padding(36, 0, 20, 0).AlignItems(ui.Center).Gap(14).Children(func() {
-		p.stateIcon(c, t, "info-circle-linear")
-		ui.Column(c).MaxWidth(float32(520)).AlignItems(ui.Center).Gap(6).Children(func() {
-			ui.Text(c, m.LibraryError()).FontSize(20).FontWeight(600).TextColor(t.Text).TextAlign(ui.Center)
-			ui.Text(c, p.err.Error()).FontSize(12.5).TextColor(t.TextMuted).MaxLines(3).TextAlign(ui.Center)
+	col := ui.Column(c).Key("recent-card:" + entry.Keyword).Width(w).Gap(8)
+	col.Children(func() {
+		btn := ui.ButtonBase(c).Width(w).Height(w * ratio).Radius(radius).Clip().
+			Background(t.Surface).Label(entry.Keyword)
+		btn.Children(func() {
+			p.artworkOrPlaceholder(c, t, entry.PosterURL)
 		})
-		p.retryButton(c, t, m, true)
+		if btn.Clicked() {
+			p.Search(entry.Keyword)
+		}
+		ui.Column(c).FillWidth().Gap(2).Children(func() {
+			ui.Text(c, entry.Keyword).FontSize(14).FontWeight(600).TextColor(t.Text).MaxLines(1)
+			ui.Text(c, m.SearchTitles(entry.Count)).FontSize(12).TextColor(t.TextMuted).MaxLines(1)
+		})
 	})
 }
 
-// sourceName is the source's own name, for copy that says who answered.
-func (p *Page) sourceName(m locales.Messages) string {
-	if p.deps.Source == nil {
-		return m.SourcesLabel()
+// followingSection draws the idle "Following" row from the local library.
+func (p *Page) followingSection(c *ui.Context, t *ui.Theme, m locales.Messages, width float32, follows []library.Follow) {
+	left, right := margins(width)
+	content := width - left - right
+	w, gap, columns := gridFor(content)
+	shown := follows
+	if len(shown) > columns*2 {
+		shown = shown[:columns*2]
 	}
-	return p.deps.Source.Name()
+	ui.Column(c).FillWidth().Gap(14).Children(func() {
+		ui.Text(c, m.SearchFollowing()).FontSize(13).TextColor(t.TextMuted)
+		ui.Row(c).FillWidth().Wrap().Gap(gap).AlignItems(ui.Start).Children(func() {
+			for _, f := range shown {
+				p.followCard(c, t, f, w)
+			}
+		})
+	})
+}
+
+func (p *Page) followCard(c *ui.Context, t *ui.Theme, f library.Follow, w float32) {
+	col := ui.Column(c).Key("follow-card:" + f.Media.String()).Width(w).Gap(8)
+	col.Children(func() {
+		btn := ui.ButtonBase(c).Width(w).Height(w * poster.Ratio).Radius(12).Clip().
+			Background(t.Surface).Label(f.Title)
+		btn.Children(func() {
+			p.artworkOrPlaceholder(c, t, f.PosterURL)
+		})
+		if btn.Clicked() && p.deps.OnDetail != nil {
+			p.deps.OnDetail(f.Media)
+		}
+		ui.Text(c, f.Title).FontSize(14).FontWeight(600).TextColor(t.Text).MaxLines(1)
+	})
+}
+
+func (p *Page) artworkOrPlaceholder(c *ui.Context, t *ui.Theme, posterURL string) {
+	if posterURL != "" && p.deps.Images != nil {
+		if bitmap := p.deps.Images.Bitmap(posterURL); bitmap != nil {
+			ui.Image(c, bitmap).Absolute().Left(0).Right(0).Top(0).Bottom(0).
+				Fit(ui.Cover).Transition(imageIn)
+			return
+		}
+		p.invalidate()
+	}
+	ui.Column(c).Absolute().Left(0).Right(0).Top(0).Bottom(0).
+		Justify(ui.Center).AlignItems(ui.Center).Children(func() {
+		ui.Icon(c, icons.Parse("clapperboard-linear")).Size(28, 28).
+			TextColor(t.TextMuted).Opacity(0.45)
+	})
+}
+
+// errorView shows the error message and a pill retry button, left-aligned with
+// the rest of the search page.
+func (p *Page) errorView(c *ui.Context, t *ui.Theme, m locales.Messages) {
+	ui.Column(c).FillWidth().Padding(10, 0, 8, 0).Gap(10).Children(func() {
+		ui.Text(c, m.LibraryError()).FontSize(22).FontWeight(600).TextColor(t.Text)
+		ui.Text(c, p.err.Error()).FontSize(13).TextColor(t.TextMuted).MaxLines(3)
+		ui.Row(c).Padding(6, 0, 0, 0).Children(func() {
+			button := ui.ButtonBase(c).Key("search-retry").Height(36).Radius(999).
+				PaddingX(18).Center().Label(m.Retry()).
+				Background(t.Inverse).TextColor(t.InverseText)
+			if button.Hovered() {
+				button.Background(t.Inverse.Mix(t.InverseText, 0.08))
+			}
+			button.Children(func() {
+				ui.Text(c, m.Retry()).FontSize(13).FontWeight(600).TextColor(t.InverseText)
+			})
+			if button.Clicked() {
+				p.Retry()
+			}
+		})
+	})
 }
 
 // group is one kind of title and the cards of that kind.
@@ -635,11 +601,10 @@ type group struct {
 	cards []source.Card
 }
 
-// kindOrder is the order the shelves appear in, whatever order the source
-// answered in.
+// kindOrder is the order the filter tabs appear in.
 var kindOrder = []source.Kind{source.Series, source.Movie, source.Anime, source.Variety}
 
-// groupByKind sorts the cards into shelves, one per kind that answered, in
+// groupByKind sorts the cards into groups, one per kind that answered, in
 // kindOrder.
 func groupByKind(cards []source.Card) []group {
 	var groups []group
@@ -654,7 +619,6 @@ func groupByKind(cards []source.Card) []group {
 			groups = append(groups, group{kind: kind, cards: of})
 		}
 	}
-	// A kind outside the order is still titles the source answered.
 	var rest []source.Card
 	for _, card := range cards {
 		known := false
@@ -674,10 +638,8 @@ func groupByKind(cards []source.Card) []group {
 	return groups
 }
 
-// run is a run of a title, matched when it is the keyword the user typed.
-
 // highlight splits title at every plain occurrence of keyword, so the words
-// the user typed show in the accent. An empty keyword matches nothing.
+// the user typed show in the accent.
 func highlight(title, keyword string) []poster.Run {
 	keyword = strings.TrimSpace(keyword)
 	if keyword == "" || title == "" {
@@ -701,29 +663,24 @@ func highlight(title, keyword string) []poster.Run {
 	}
 }
 
-// captionParts are the poster foot's facts: the area and the year, so a
-// yearless title shows only its area.
+// captionParts are the poster foot's facts: the year and area.
 func captionParts(card source.Card) []string {
 	var parts []string
-	if card.Area != "" {
-		parts = append(parts, card.Area)
-	}
 	if card.Year > 0 {
 		parts = append(parts, strconv.Itoa(card.Year))
+	}
+	if card.Area != "" {
+		parts = append(parts, card.Area)
 	}
 	return parts
 }
 
-// isShow reports whether a card is an episodic series or animation, the kinds
-// whose second line says where the show stands.
+// isShow reports whether a card is an episodic series or animation.
 func isShow(card source.Card) bool {
 	return card.Kind == source.Series || card.Kind == source.Anime
 }
 
-// seasonLine is the episodes a show has reached, when its source's remarks
-// name a count: the ones it has aired while it still updates, or how many it
-// holds as a whole. A source that names none has no such phrase, and the
-// card shows the status alone.
+// seasonLine is the episodes a show has reached, when its remarks name a count.
 func seasonLine(m locales.Messages, card source.Card) (string, bool) {
 	n, ok := episodeCount(card.Remarks)
 	if !ok {
@@ -736,8 +693,7 @@ func seasonLine(m locales.Messages, card source.Card) (string, bool) {
 	return m.EpisodesComplete(n), true
 }
 
-// episodeCount reads the episodes a source wrote in its remarks, as the
-// number before epUnit.
+// episodeCount reads the number before epUnit.
 func episodeCount(remarks string) (int, bool) {
 	runes := []rune(remarks)
 	end := -1
@@ -764,10 +720,8 @@ func episodeCount(remarks string) (int, bool) {
 	return n, true
 }
 
-// isDigit reports whether r is a digit.
 func isDigit(r rune) bool { return r >= '0' && r <= '9' }
 
-// kindLabel names a kind for a shelf head.
 func kindLabel(m locales.Messages, kind source.Kind) string {
 	switch kind {
 	case source.Movie:

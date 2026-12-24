@@ -192,9 +192,6 @@ func TestSubmittingKeywordSearches(t *testing.T) {
 	page, finished := newPage(t, Deps{Source: src})
 	tt := render(page, 1100, 720, false)
 	tt.Frame()
-	if !tt.HasText("Search the catalog") {
-		t.Fatalf("idle state missing in %v", tt.Texts())
-	}
 
 	page.Search("dune")
 	tt.Frame()
@@ -207,9 +204,9 @@ func TestSubmittingKeywordSearches(t *testing.T) {
 	if query := src.lastQuery(); query.Keyword != "dune" || query.Page != 1 {
 		t.Fatalf("query was %+v, want keyword dune on page 1", query)
 	}
-	// Each kind gets its own shelf, named and counted, and a show's second
-	// line says where it stands.
-	for _, want := range []string{"Dune", "Severance", "4K", "1080P", "Series", "Movies", "Updating"} {
+	// The unified result grid carries the plain-text filter tabs and the
+	// titles without corner HD/4K chips.
+	for _, want := range []string{"Dune", "Severance", "All", "Series", "Movies", "Updating"} {
 		if !tt.HasText(want) {
 			t.Fatalf("missing %q in %v", want, tt.Texts())
 		}
@@ -265,8 +262,8 @@ func TestEmptySubmitAsksNothing(t *testing.T) {
 	if page.submitted != "" || page.loading {
 		t.Fatalf("empty submit left search %q loading %v", page.submitted, page.loading)
 	}
-	if !tt.HasText("Search the catalog") {
-		t.Fatalf("idle state missing in %v", tt.Texts())
+	if _, ok := tt.Find("Search"); !ok {
+		t.Fatalf("search input missing in %v", tt.Texts())
 	}
 }
 
@@ -357,14 +354,15 @@ func TestHistoryChipRerunsKeyword(t *testing.T) {
 	wait(t, finished)
 	tt.Frame()
 
-	if len(page.history) != 2 || page.history[0] != "severance" || page.history[1] != "dune" {
+	if len(page.history) != 2 || page.history[0].Keyword != "severance" || page.history[1].Keyword != "dune" {
 		t.Fatalf("history is %v, want the newest keyword first", page.history)
 	}
-	// Both chips show while the newest keyword's titles are on screen.
-	for _, chip := range []string{"dune", "severance"} {
-		if _, ok := tt.Find(chip); !ok {
-			t.Fatalf("history chip %q missing in %v", chip, tt.Texts())
-		}
+	if page.history[1].Count != 1 {
+		t.Fatalf("history entry count for dune is %d, want 1", page.history[1].Count)
+	}
+	// Previous keyword appears inline on the right of the filter bar.
+	if _, ok := tt.Find("dune"); !ok {
+		t.Fatalf("history word %q missing in %v", "dune", tt.Texts())
 	}
 
 	before := len(src.queries())
@@ -396,15 +394,15 @@ func TestHistoryKeepsEightKeywords(t *testing.T) {
 	if len(page.history) != historyLimit {
 		t.Fatalf("history holds %d keywords, want %d", len(page.history), historyLimit)
 	}
-	if page.history[0] != "word 11" {
-		t.Fatalf("history head is %q, want the newest keyword", page.history[0])
+	if page.history[0].Keyword != "word 11" {
+		t.Fatalf("history head is %q, want the newest keyword", page.history[0].Keyword)
 	}
 	// A repeated keyword moves to the head instead of appearing twice.
 	page.Search("word 11")
 	wait(t, queued)
 	seen := map[string]int{}
-	for _, keyword := range page.history {
-		seen[keyword]++
+	for _, entry := range page.history {
+		seen[entry.Keyword]++
 	}
 	if seen["word 11"] != 1 || len(page.history) != historyLimit {
 		t.Fatalf("history is %v, want one head entry of the repeated keyword", page.history)
@@ -424,6 +422,16 @@ func TestBookmarkFollowsResult(t *testing.T) {
 	if page.isFollowing(ref) {
 		t.Fatal("result starts followed")
 	}
+	// Unfollowed bookmark button stays hidden until the poster is hovered.
+	if _, ok := tt.Find("Follow"); ok {
+		t.Fatal("unfollowed bookmark button should be hidden before hover")
+	}
+	rect, ok := tt.Find("Dune")
+	if !ok {
+		t.Fatal("poster Dune not found")
+	}
+	tt.Move(rect.X+rect.W/2, rect.Y+rect.H/2)
+	tt.Frame()
 	if err := tt.Click("Follow"); err != nil {
 		t.Fatalf("click bookmark: %v", err)
 	}
@@ -431,6 +439,9 @@ func TestBookmarkFollowsResult(t *testing.T) {
 	if !page.isFollowing(ref) {
 		t.Fatal("bookmark did not follow the result")
 	}
+	// Once followed, the bookmark stays visible even after the pointer leaves.
+	tt.Move(0, 0)
+	tt.Frame()
 	if err := tt.Click("Following"); err != nil {
 		t.Fatalf("click bookmark again: %v", err)
 	}
@@ -538,12 +549,11 @@ func TestIdleKeepsRememberedKeywords(t *testing.T) {
 	page.Search("")
 	tt.Frame()
 
-	// The box is empty again, so the page offers what it searched instead of
-	// claiming the source had no match.
-	if !tt.HasText("Search the catalog") || !tt.HasText("dune") {
+	// The box is empty again, so the page shows the recently searched section.
+	if !tt.HasText("Recently searched") || !tt.HasText("dune") {
 		t.Fatalf("idle state lost its remembered keyword in %v", tt.Texts())
 	}
-	if tt.HasText("has no match") {
+	if tt.HasText("No results for") {
 		t.Fatalf("an empty box reported no results: %v", tt.Texts())
 	}
 }
@@ -580,11 +590,11 @@ func TestEmptyStateRetryAsksAgain(t *testing.T) {
 	wait(t, finished)
 	tt.Frame()
 
-	if !tt.HasText("has no match") || !tt.HasText("nothing") {
+	if !tt.HasText("No results for") || !tt.HasText("nothing") {
 		t.Fatalf("empty state missing in %v", tt.Texts())
 	}
 	before := len(src.queries())
-	if err := tt.Click("Retry"); err != nil {
+	if err := tt.Click("Search again"); err != nil {
 		t.Fatalf("clicking retry: %v", err)
 	}
 	wait(t, finished)
@@ -612,7 +622,9 @@ func TestShelvesFollowTheKindOrder(t *testing.T) {
 	for _, text := range tt.Texts() {
 		switch text {
 		case "Series", "Movies", "Anime":
-			order = append(order, text)
+			if len(order) == 0 || order[len(order)-1] != text {
+				order = append(order, text)
+			}
 		}
 	}
 	if strings.Join(order, ">") != "Series>Movies>Anime" {
@@ -709,13 +721,10 @@ func TestEmptyStateNamesNoUnverifiedKeyword(t *testing.T) {
 	wait(t, finished)
 	tt.Frame()
 
-	if !tt.HasText("has no match") {
+	if !tt.HasText("No results for") {
 		t.Fatalf("empty state missing in %v", tt.Texts())
 	}
-	// "dune" answered, but the empty state may not offer it as something that
-	// will answer: the historical words stay on the keyword line, and the
-	// page's own copy only tells the user how to search again.
-	if !tt.HasText("Try another spelling") {
+	if !tt.HasText("Try a shorter title") {
 		t.Fatalf("empty state has no hint: %v", tt.Texts())
 	}
 	for _, text := range tt.Texts() {
@@ -727,31 +736,76 @@ func TestEmptyStateNamesNoUnverifiedKeyword(t *testing.T) {
 	}
 }
 
-func TestEmptyStateBrowseAndClearActions(t *testing.T) {
+func TestEmptyStateBrowseActionAndHistoryCards(t *testing.T) {
 	browsed := 0
-	src := &fakeSource{answers: map[string][]source.Card{}}
+	src := &fakeSource{answers: map[string][]source.Card{
+		"dune": {movie("dune", "Dune")},
+	}}
 	page, finished := newPage(t, Deps{
 		Source:          src,
 		OnBrowseLibrary: func() { browsed++ },
 	})
 	tt := render(page, 1100, 720, true)
 	tt.Frame()
+	page.Search("dune")
+	wait(t, finished)
 	page.Search("missing")
 	wait(t, finished)
 	tt.Frame()
 
-	if err := tt.Click("Browse Library"); err != nil {
-		t.Fatalf("click Browse Library: %v", err)
+	if !tt.HasText("Recently searched") {
+		t.Fatalf("empty state missing recently searched section in %v", tt.Texts())
+	}
+	if err := tt.Click("Go to Library"); err != nil {
+		t.Fatalf("click Go to Library: %v", err)
 	}
 	if browsed != 1 {
 		t.Fatalf("expected OnBrowseLibrary called once, got %d", browsed)
 	}
-	if err := tt.Click("Clear keyword"); err != nil {
-		t.Fatalf("click Clear keyword: %v", err)
+}
+
+func TestFilterTabsNarrowResults(t *testing.T) {
+	src := &fakeSource{answers: map[string][]source.Card{
+		"dune": {
+			movie("movie-1", "Dune Movie"),
+			series("series-1", "Dune Series"),
+		},
+	}}
+	page, finished := newPage(t, Deps{Source: src})
+	tt := render(page, 1100, 720, true)
+	tt.Frame()
+	page.Search("dune")
+	wait(t, finished)
+	tt.Frame()
+
+	if !tt.HasText("Dune Movie") || !tt.HasText("Dune Series") {
+		t.Fatalf("expected both results under All, got %v", tt.Texts())
+	}
+	if err := tt.Click("Series"); err != nil {
+		t.Fatalf("click Series filter tab: %v", err)
 	}
 	tt.Frame()
-	if page.keyword != "" || page.submitted != "" {
-		t.Fatalf("expected cleared keyword, got keyword=%q submitted=%q", page.keyword, page.submitted)
+	if !tt.HasText("Dune Series") || tt.HasText("Dune Movie") {
+		t.Fatalf("expected only series result under Series tab, got %v", tt.Texts())
+	}
+}
+
+func TestIdleShowsFollowingFromLibrary(t *testing.T) {
+	store, err := library.Open("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Follow(library.Follow{
+		Media: source.Ref{Source: "fake", ID: "followed-1"},
+		Title: "Severance",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	page, _ := newPage(t, Deps{Source: &fakeSource{}, Library: store})
+	tt := render(page, 1100, 720, true)
+	tt.Frame()
+	if !tt.HasText("Following") || !tt.HasText("Severance") {
+		t.Fatalf("idle state missing followed show in %v", tt.Texts())
 	}
 }
 

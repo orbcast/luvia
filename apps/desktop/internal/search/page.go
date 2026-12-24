@@ -47,6 +47,14 @@ type Deps struct {
 	OnBrowseLibrary func()
 }
 
+// HistoryEntry records one keyword searched during this session along with
+// the result count and representative poster returned by the source.
+type HistoryEntry struct {
+	Keyword   string
+	Count     int
+	PosterURL string
+}
+
 // Page is the search state. Everything here is touched on the main thread:
 // the view, the callbacks the controls run, and the goroutine answers handed
 // back through Deps.Run.
@@ -55,9 +63,10 @@ type Page struct {
 
 	// keyword is what the box holds, the field the input binds; submitted is
 	// the keyword the results on screen answer, which a Retry repeats.
-	keyword   string
-	submitted string
-	history   []string
+	keyword    string
+	submitted  string
+	activeKind source.Kind
+	history    []HistoryEntry
 
 	cards []source.Card
 	// searched reports whether a keyword was answered at least once, so the
@@ -119,6 +128,7 @@ func (p *Page) Search(keyword string) {
 		// Emptying the box drops the request in flight with its answer.
 		p.mu.Lock()
 		p.keyword = ""
+		p.activeKind = ""
 		p.gen++
 		p.loading, p.err = false, nil
 		p.submitted = ""
@@ -128,6 +138,7 @@ func (p *Page) Search(keyword string) {
 	}
 	p.mu.Lock()
 	p.keyword = keyword
+	p.activeKind = ""
 	p.mu.Unlock()
 	p.remember(keyword)
 	p.request(keyword)
@@ -195,6 +206,7 @@ func (p *Page) request(keyword string) {
 			if err == nil {
 				p.cards = found.Cards
 				p.searched = true
+				p.updateHistory(keyword, found.Cards)
 			}
 			p.mu.Unlock()
 			p.invalidate()
@@ -203,16 +215,71 @@ func (p *Page) request(keyword string) {
 }
 
 // remember puts keyword at the head of the session history, once, keeping the
-// list to its limit.
+// list to its limit and preserving any metadata already known for it.
 func (p *Page) remember(keyword string) {
-	next := make([]string, 0, len(p.history)+1)
-	next = append(next, keyword)
+	existing := HistoryEntry{Keyword: keyword}
 	for _, seen := range p.history {
-		if seen != keyword && len(next) < historyLimit {
+		if seen.Keyword == keyword {
+			existing = seen
+			break
+		}
+	}
+	next := make([]HistoryEntry, 0, len(p.history)+1)
+	next = append(next, existing)
+	for _, seen := range p.history {
+		if seen.Keyword != keyword && len(next) < historyLimit {
 			next = append(next, seen)
 		}
 	}
 	p.history = next
+}
+
+// updateHistory records the result count and first poster URL for keyword.
+func (p *Page) updateHistory(keyword string, cards []source.Card) {
+	posterURL := ""
+	for _, card := range cards {
+		if card.PosterURL != "" {
+			posterURL = card.PosterURL
+			break
+		}
+	}
+	for i := range p.history {
+		if p.history[i].Keyword == keyword {
+			p.history[i].Count = len(cards)
+			if posterURL != "" {
+				p.history[i].PosterURL = posterURL
+			}
+			return
+		}
+	}
+}
+
+// setKind narrows the displayed result grid to one content kind, or "" for all.
+func (p *Page) setKind(kind source.Kind) {
+	p.activeKind = kind
+	p.invalidate()
+}
+
+// filteredCards returns the subset of p.cards matching p.activeKind.
+func (p *Page) filteredCards() []source.Card {
+	if p.activeKind == "" {
+		return p.cards
+	}
+	out := make([]source.Card, 0, len(p.cards))
+	for _, card := range p.cards {
+		if card.Kind == p.activeKind {
+			out = append(out, card)
+		}
+	}
+	return out
+}
+
+// follows returns the viewer's locally followed titles, safe without a library.
+func (p *Page) follows() []library.Follow {
+	if p.deps.Library == nil {
+		return nil
+	}
+	return p.deps.Library.Snapshot().Follows
 }
 
 // browseLibrary navigates to the library page when wired.
