@@ -26,9 +26,37 @@ const (
 // the desktop puts in its title bars.
 func Native(goos string) bool { return goos == "darwin" }
 
-// Bottom is how much of a window's top the drawn buttons take, with their
-// margin.
-const Bottom = buttonInset + buttonHeight + buttonInset
+// LightSize is how large the player's lights are on macOS.
+const LightSize = 16
+
+// Corner is the distance of the buttons from the window's corner.
+type Corner struct{ X, Y float32 }
+
+// Edge is the corner of a window with nothing else along its top.
+var Edge = Corner{buttonInset, buttonInset}
+
+// Middle is the corner that centers the buttons on a row from top on, height
+// high.
+func Middle(x, top, height float32) Corner { return Corner{x, top + (height-buttonHeight)/2} }
+
+// Room is how wide the buttons of layout are, at the left and at the right.
+func Room(layout mygo.WindowButtons) (left, right float32) {
+	wide := func(names []string) float32 {
+		n := len(drawn(names))
+		if n == 0 {
+			return 0
+		}
+		return float32(n*(buttonWidth+buttonGap) - buttonGap)
+	}
+	if left = wide(layout.Start); left > 0 {
+		return left, 0
+	}
+	return 0, wide(layout.End)
+}
+
+func drawn(names []string) []string {
+	return slices.DeleteFunc(slices.Clone(names), func(n string) bool { _, ok := known[n]; return !ok })
+}
 
 // Window is what the buttons act on. *mygo.Window is one.
 type Window interface {
@@ -57,12 +85,11 @@ type Look struct{ Ink, Hover s.Color }
 // Buttons are the minimize, maximize and close buttons, in the corner and the
 // order the desktop has them: none where layout names none. window may report
 // nil while there is none.
-func Buttons(layout mygo.WindowButtons, window func() Window, look Look) {
-	names, side := layout.End, s.Right(buttonInset)
+func Buttons(layout mygo.WindowButtons, window func() Window, look Look, at Corner) {
+	names, side := drawn(layout.End), s.Right(s.Length(at.X))
 	if len(layout.Start) > 0 {
-		names, side = layout.Start, s.Left(buttonInset)
+		names, side = drawn(layout.Start), s.Left(s.Length(at.X))
 	}
-	names = slices.DeleteFunc(slices.Clone(names), func(n string) bool { _, ok := known[n]; return !ok })
 	if len(names) == 0 {
 		return
 	}
@@ -73,7 +100,7 @@ func Buttons(layout mygo.WindowButtons, window func() Window, look Look) {
 		w := window()
 		return w != nil && w.IsMaximized()
 	}
-	ui.Row().Style(s.Position(s.Absolute), side, s.Top(buttonInset), s.Gap(buttonGap)).Children(func() {
+	ui.Row().Style(s.Position(s.Absolute), side, s.Top(s.Length(at.Y)), s.Gap(buttonGap)).Children(func() {
 		for _, name := range names {
 			k := known[name]
 			label := func() string { return k.label(locales.In(c.Locale())) }

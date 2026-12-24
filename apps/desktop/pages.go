@@ -13,6 +13,7 @@ import (
 	"luvia/apps/desktop/internal/search"
 	"luvia/apps/desktop/internal/settings"
 	"luvia/apps/desktop/internal/source"
+	"luvia/apps/desktop/internal/titlebar"
 )
 
 // slideTime is how long the Discover page stays on a title.
@@ -67,7 +68,8 @@ func newPageSet(a *application) *pageSet {
 		// layer something to draw.
 		Danmaku: danmaku.NewBilibili(nil),
 		Back:    a.player.close,
-		Buttons: a.player.buttons(drawnButtons()),
+		Buttons: drawnButtons(),
+		Window:  func() titlebar.Window { return a.player.native },
 		SetFullScreen: func(on bool) {
 			if w := a.player.Current(); w != nil {
 				w.SetFullScreen(on)

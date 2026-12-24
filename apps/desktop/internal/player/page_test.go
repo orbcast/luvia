@@ -8,7 +8,6 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
-	"luvia/apps/desktop/internal/design"
 	"luvia/apps/desktop/internal/source"
 	"luvia/apps/desktop/internal/titlebar"
 )
@@ -62,15 +61,15 @@ func TestPlayersFirstRow(t *testing.T) {
 	st := set(t, src, nil)
 	st.page.Open(source.Detail{Ref: filmRef, Title: "Edgerunners"}, src.list, 0, "")
 	st.show(1280, 900, true)
-	lights := ui.TitleBar{Height: 32, Left: 100, Bottom: LightsY + lightSize, ControlsLeft: LightsX}
+	lights := ui.TitleBar{Height: 32, Left: 100, Bottom: LightsY + titlebar.LightSize, ControlsLeft: LightsX}
 	st.tt.SetTitleBar(lights)
 	st.tt.Advance(time.Second)
 	st.wantNot(english.ClosePlayer())
 	name, episode, tools := st.find("Edgerunners"), st.find("Episode 1"), st.find(english.MuteLabel())
-	if name.X != lights.Left+lightsGap || episode.X <= name.X+name.W {
+	if name.X != lights.Left+buttonsGap || episode.X <= name.X+name.W {
 		t.Fatalf("the title is at %v and the episode at %v, want them after the lights", name, episode)
 	}
-	line := float32(LightsY + lightSize/2)
+	line := float32(LightsY + titlebar.LightSize/2)
 	for _, at := range []ui.Rect{name, episode, tools} {
 		if d := middle(at).Y - line; d < -1 || d > 1 {
 			t.Fatalf("%v is %v off the line of the lights", at, d)
@@ -84,24 +83,28 @@ func TestPlayersFirstRow(t *testing.T) {
 }
 
 // TestPlayersDrawnButtons covers the windows whose buttons the app draws: the
-// player's rows and its pane keep clear of them, they leave with the controls,
-// and full screen has none.
+// first row holds them at its end, on one line with the words and the tools, the
+// pane keeps clear of them, and full screen has none.
 func TestPlayersDrawnButtons(t *testing.T) {
 	src := newFilm(t, season(2))
 	st := set(t, src, func(d *Deps) {
-		d.Buttons = func() {
-			titlebar.Buttons(mygo.WindowButtons{End: []string{"minimize", "maximize", "close"}}, func() titlebar.Window { return nil },
-				titlebar.Look{Ink: design.OnPicture, Hover: design.OnPicture})
-		}
+		d.Buttons = mygo.WindowButtons{End: []string{"minimize", "maximize", "close"}}
+		d.Window = func() titlebar.Window { return nil }
 	})
 	st.page.Open(source.Detail{Ref: filmRef, Title: "Edgerunners"}, src.list, 0, "")
 	st.show(1280, 900, true)
-	last := st.find(english.CloseWindow())
-	if last.X+last.W < 1270 || last.Y > 10 {
+	first, last := st.find(english.MinimizeWindow()), st.find(english.CloseWindow())
+	if last.X+last.W < 1280-headX || last.Y > headY+barLine/2 {
 		t.Fatalf("the close button is at %v, want the top right corner", last)
 	}
-	if tools := st.find(english.MuteLabel()); tools.Y < last.Y+last.H {
-		t.Fatalf("the tools at %v meet the buttons at %v", tools, last)
+	tools := st.find(english.ExpandPanel())
+	if tools.X+tools.W > first.X {
+		t.Fatalf("the tools at %v meet the buttons at %v", tools, first)
+	}
+	for _, at := range []ui.Rect{st.find("Edgerunners"), tools} {
+		if d := middle(at).Y - middle(last).Y; d < -1 || d > 1 {
+			t.Fatalf("%v is %v off the line of the buttons", at, d)
+		}
 	}
 	st.click(english.ExpandPanel())
 	st.tt.Advance(time.Second)

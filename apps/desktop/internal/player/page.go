@@ -16,6 +16,7 @@ import (
 	"luvia/apps/desktop/internal/library"
 	"luvia/apps/desktop/internal/shelf"
 	"luvia/apps/desktop/internal/source"
+	"luvia/apps/desktop/internal/titlebar"
 	"luvia/apps/desktop/internal/videocache"
 	"luvia/apps/desktop/internal/watchlog"
 )
@@ -110,9 +111,10 @@ type Deps struct {
 	OpenVideo func(string) (*ui.VideoPlayer, error)
 	// SetFullScreen takes the window in and out of full screen.
 	SetFullScreen func(bool)
-	// Buttons draws the window's buttons along its top, nil where the system
-	// has its own.
-	Buttons func()
+	// Buttons are the window's buttons the player draws in its first row, none
+	// where the system has its own, and Window what they act on.
+	Buttons mygo.WindowButtons
+	Window  func() titlebar.Window
 }
 
 // Page is the player's state. Everything here runs on the main thread.

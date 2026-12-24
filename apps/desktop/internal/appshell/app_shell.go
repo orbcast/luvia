@@ -182,7 +182,7 @@ func (sh *Shell) View() {
 				return nil
 			}
 			return sh.window
-		}, titlebar.Look{Ink: design.Ink, Hover: design.VeilStrong})
+		}, titlebar.Look{Ink: design.Ink, Hover: design.VeilStrong}, titlebar.Edge)
 	})
 }
 

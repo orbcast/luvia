@@ -10,6 +10,7 @@ import (
 
 	"luvia/apps/desktop/internal/appshell"
 	"luvia/apps/desktop/internal/appwindow"
+	"luvia/apps/desktop/internal/design"
 	"luvia/apps/desktop/internal/library"
 	"luvia/apps/desktop/internal/media"
 	"luvia/apps/desktop/internal/player"
@@ -17,6 +18,7 @@ import (
 	"luvia/apps/desktop/internal/settings"
 	"luvia/apps/desktop/internal/shelf"
 	"luvia/apps/desktop/internal/source"
+	"luvia/apps/desktop/internal/titlebar"
 	"luvia/apps/desktop/internal/watchlog"
 )
 
@@ -230,13 +232,11 @@ func TestPagesAtRestDrawNothing(t *testing.T) {
 // TestThePlayersDrawnButtonsActOnItsWindow covers Windows and Linux, where both
 // windows have the same buttons and each set moves its own.
 func TestThePlayersDrawnButtonsActOnItsWindow(t *testing.T) {
-	w := newPlayerWindow(func() appwindow.Window { return &fakeWindow{} })
-	if w.buttons(mygo.WindowButtons{}) != nil {
-		t.Fatal("a desktop that asks for no buttons gets some")
-	}
 	native := &fakeButtons{}
-	w.native = native
-	tt := ui.NewTester(w.buttons(mygo.WindowButtons{End: []string{"minimize", "maximize", "close"}}), 800, 600)
+	tt := ui.NewTester(func() {
+		titlebar.Buttons(mygo.WindowButtons{End: []string{"minimize", "maximize", "close"}}, func() titlebar.Window { return native },
+			titlebar.Look{Ink: design.Ink, Hover: design.VeilStrong}, titlebar.Edge)
+	}, 800, 600)
 	defer tt.Close()
 	tt.SetLocale("en")
 	tt.Frame()
