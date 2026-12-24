@@ -1,6 +1,6 @@
 // Package media loads remote artwork once and caches it: the bytes on disk and
-// the decoded bitmap in memory. Pages ask for a bitmap by URL and redraw when
-// the loader reports a new one.
+// the decoded bitmap in memory. A page asks for a picture by URL inside a
+// binding, which runs again when the loader has a new one.
 package media
 
 import (
@@ -35,18 +35,33 @@ const (
 	// The mip levels made for drawing them smaller and the copies a GPU
 	// renderer uploads are not counted, so the real footprint is a multiple of
 	// this: a poster decodes to a few megabytes and this holds dozens of them.
-	defaultMemoryBytes = 96 << 20
+	defaultMemoryBytes = 128 << 20
 	// defaultMaxSide caps the longest edge of a decoded bitmap so multi-megapixel
 	// upstream posters do not blow through the memory budget or stall the UI.
 	defaultMaxSide = 960
+	// backdropSide caps a picture that fills the window: the design's width at
+	// two pixels a point.
+	backdropSide = 2880
+	// maxBackdrops is how many of those stay decoded: the one showing, the one
+	// leaving and the next. Each takes the room of ten covers, and a turn of
+	// slides would push the covers out over and over.
+	maxBackdrops = 3
 
 	// cacheSuffix names the artwork files. Only these take part in the disk
 	// budget: the temporary file a write goes through is renamed away.
 	cacheSuffix = ".img"
 )
 
+// picture names one decoding of an artwork: a cover and a full-window still of
+// the same URL are decoded apart, each no larger than it shows.
+type picture struct {
+	url  string
+	side int
+}
+
 type entry struct {
 	bitmap  *ui.Bitmap
+	room    Room
 	err     error
 	loading bool
 	// used is when a page last asked for this artwork, for the memory budget.
@@ -78,9 +93,9 @@ type Loader struct {
 	dir         string
 	run         func(func())
 	mu          sync.Mutex
-	entries     map[string]*entry
+	entries     map[picture]*entry
 	sem         chan struct{}
-	changed     func()
+	version     *ui.Signal[int]
 	maxBytes    int64
 	memoryBytes int64
 	maxSide     int
@@ -109,7 +124,8 @@ func New(dir string, opts Options) *Loader {
 	}
 	l := &Loader{
 		client: client, dir: dir, run: mygo.RunOnMain,
-		entries: map[string]*entry{}, sem: make(chan struct{}, parallelism),
+		entries: map[picture]*entry{}, sem: make(chan struct{}, parallelism),
+		version:  ui.NewSignal(0),
 		maxBytes: maxBytes, memoryBytes: memoryBytes, maxSide: maxSide,
 	}
 	if dir != "" && maxBytes > 0 {
@@ -128,65 +144,76 @@ func (l *Loader) SetRunner(run func(func())) {
 	l.run = run
 }
 
-// SetChanged registers the redraw that runs after a load finishes.
-func (l *Loader) SetChanged(fn func()) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	l.changed = fn
+// Cover returns the artwork at url at a card's size once it is decoded, and
+// starts loading it otherwise. It returns nil for an empty URL or one that
+// failed to load. A binding calling it runs again as pictures arrive.
+func (l *Loader) Cover(url string) *ui.Bitmap {
+	l.version.Get()
+	return l.look(picture{url, l.maxSide}).bitmap
 }
 
-// Bitmap returns the artwork at url once it is decoded, and starts loading it
-// otherwise. It returns nil for an empty URL or one that failed to load.
-func (l *Loader) Bitmap(url string) *ui.Bitmap {
-	if url == "" {
-		return nil
+// Backdrop is Cover for a picture filling the window.
+func (l *Loader) Backdrop(url string) *ui.Bitmap {
+	l.version.Get()
+	return l.look(picture{url, backdropSide}).bitmap
+}
+
+// Room returns the page color drawn from the artwork at url, the zero Room until
+// the artwork is decoded.
+func (l *Loader) Room(url string) Room {
+	l.version.Get()
+	return l.look(picture{url, l.maxSide}).room
+}
+
+// look returns what is known of a picture, and starts loading one not asked for
+// before.
+func (l *Loader) look(key picture) entry {
+	if key.url == "" {
+		return entry{}
 	}
 	l.mu.Lock()
-	if e, ok := l.entries[url]; ok {
-		bitmap := e.bitmap
+	defer l.mu.Unlock()
+	if e, ok := l.entries[key]; ok {
 		e.used = time.Now()
-		l.mu.Unlock()
-		return bitmap
+		return *e
 	}
 	e := &entry{loading: true, used: time.Now()}
-	l.entries[url] = e
-	l.mu.Unlock()
-	go l.load(url, e)
-	return nil
+	l.entries[key] = e
+	go l.load(key, e)
+	return entry{}
 }
 
-// Prefetch starts loading url without asking for its bitmap.
-func (l *Loader) Prefetch(url string) {
-	l.Bitmap(url)
-}
-
-// Failed reports whether url could not be loaded.
+// Failed reports whether the cover at url could not be loaded.
 func (l *Loader) Failed(url string) bool {
+	l.version.Get()
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	e, ok := l.entries[url]
+	e, ok := l.entries[picture{url, l.maxSide}]
 	return ok && e.err != nil
 }
 
-func (l *Loader) load(url string, e *entry) {
+func (l *Loader) load(key picture, e *entry) {
 	l.sem <- struct{}{}
-	data, err := l.bytes(url)
+	data, err := l.bytes(key.url)
 	<-l.sem
 	if err != nil {
-		l.finish(e, nil, err)
+		l.publish(func() { l.finish(e, decoded{}, err) })
 		return
 	}
-	bitmap, err := decodeTrimmedBitmap(data, l.maxSide)
+	art, err := decode(data, key.side)
+	l.publish(func() { l.finish(e, art, err) })
+}
+
+// publish hands a finished load to the main thread, where signals change.
+func (l *Loader) publish(done func()) {
 	l.mu.Lock()
 	run := l.run
 	l.mu.Unlock()
 	if run == nil {
-		l.finish(e, bitmap, err)
+		done()
 		return
 	}
-	run(func() {
-		l.finish(e, bitmap, err)
-	})
+	run(done)
 }
 
 func (l *Loader) bytes(url string) ([]byte, error) {
@@ -330,9 +357,10 @@ func (l *Loader) evict(keep string) {
 	}
 }
 
-func (l *Loader) finish(e *entry, bitmap *ui.Bitmap, err error) {
+func (l *Loader) finish(e *entry, art decoded, err error) {
+	bitmap := art.bitmap
 	l.mu.Lock()
-	e.bitmap, e.err, e.loading = bitmap, err, false
+	e.bitmap, e.room, e.err, e.loading = bitmap, art.room, err, false
 	e.used = time.Now()
 	if bitmap != nil {
 		width, height := bitmap.Size()
@@ -340,38 +368,39 @@ func (l *Loader) finish(e *entry, bitmap *ui.Bitmap, err error) {
 		l.held += e.size
 		l.trim(e)
 	}
-	changed := l.changed
 	l.mu.Unlock()
-	if changed != nil {
-		changed()
-	}
+	l.version.Update(func(n int) int { return n + 1 })
 }
 
 // trim drops the decoded bitmaps nobody looked at for longest until the memory
-// budget holds. Failed loads stay: they cost nothing and remember that the URL
+// budget holds and no more than a few fill a window. Failed loads stay: they cost nothing and remember that the URL
 // is broken. A page that asks for a dropped artwork again reads it from the
 // disk cache and decodes it once more.
 func (l *Loader) trim(keep *entry) {
-	if l.memoryBytes <= 0 || l.held <= l.memoryBytes {
-		return
-	}
 	type bitmap struct {
-		url string
+		key picture
 		e   *entry
 	}
 	var bitmaps []bitmap
-	for url, e := range l.entries {
+	backdrops := 0
+	for key, e := range l.entries {
+		if e.bitmap != nil && key.side == backdropSide {
+			backdrops++
+		}
 		if e.bitmap != nil && e != keep {
-			bitmaps = append(bitmaps, bitmap{url: url, e: e})
+			bitmaps = append(bitmaps, bitmap{key: key, e: e})
 		}
 	}
 	sort.Slice(bitmaps, func(i, j int) bool { return bitmaps[i].e.used.Before(bitmaps[j].e.used) })
 	for _, item := range bitmaps {
-		if l.held <= l.memoryBytes {
-			return
+		over := l.memoryBytes > 0 && l.held > l.memoryBytes
+		if item.key.side == backdropSide && backdrops > maxBackdrops {
+			backdrops--
+		} else if !over {
+			continue
 		}
 		l.held -= item.e.size
-		delete(l.entries, item.url)
+		delete(l.entries, item.key)
 	}
 }
 

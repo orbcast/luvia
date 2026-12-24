@@ -33,20 +33,35 @@ const (
 	maxBarPercent = 25
 )
 
-// decodeTrimmedBitmap decodes artwork bytes and trims symmetric baked-in black
-// pillarbox/letterbox bars when present. It falls back to MyGo's decoder when
-// no bars are detected or when the format is handled only by MyGo (such as WebP
-// or BMP).
-func decodeTrimmedBitmap(data []byte, maxSide int) (*ui.Bitmap, error) {
-	if img, _, err := image.Decode(bytes.NewReader(data)); err == nil {
-		if cropped, ok := cropSolidBlackBars(img); ok {
-			return ui.NewBitmap(shrinkImage(cropped, maxSide)), nil
+// decoded is an artwork ready to draw, with the page color it asks for.
+type decoded struct {
+	bitmap *ui.Bitmap
+	room   Room
+}
+
+// decode decodes artwork bytes no larger than maxSide, trims symmetric baked-in
+// black pillarbox/letterbox bars when present, and reads the page color. A
+// format only MyGo decodes (such as AVIF) keeps its bars and has no color.
+func decode(data []byte, maxSide int) (decoded, error) {
+	img, _, err := image.Decode(bytes.NewReader(data))
+	if err != nil {
+		if maxSide > 0 {
+			b, err := ui.DecodeBitmapScaled(data, maxSide)
+			return decoded{bitmap: b}, err
 		}
+		b, err := ui.DecodeBitmap(data)
+		return decoded{bitmap: b}, err
 	}
+	if cropped, ok := cropSolidBlackBars(img); ok {
+		img = shrinkImage(cropped, maxSide)
+		return decoded{ui.NewBitmap(img), RoomOf(img)}, nil
+	}
+	room := RoomOf(img)
 	if maxSide > 0 {
-		return ui.DecodeBitmapScaled(data, maxSide)
+		b, err := ui.DecodeBitmapScaled(data, maxSide)
+		return decoded{b, room}, err
 	}
-	return ui.DecodeBitmap(data)
+	return decoded{ui.NewBitmap(img), room}, nil
 }
 
 // cropSolidBlackBars trims matching near-black outer bars on opposite edges

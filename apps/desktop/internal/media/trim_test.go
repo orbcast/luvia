@@ -112,8 +112,8 @@ func TestLoaderTrimsBakedInPillarbox(t *testing.T) {
 
 	done := make(chan struct{}, 1)
 	loader := New(t.TempDir(), Options{Client: srv.Client()})
-	loader.SetRunner(func(fn func()) { fn() })
-	loader.SetChanged(func() {
+	loader.SetRunner(func(fn func()) {
+		fn()
 		select {
 		case done <- struct{}{}:
 		default:
@@ -121,7 +121,7 @@ func TestLoaderTrimsBakedInPillarbox(t *testing.T) {
 	})
 
 	url := srv.URL + "/carre-blanc.png"
-	if bmp := loader.Bitmap(url); bmp != nil {
+	if bmp := loader.Cover(url); bmp != nil {
 		t.Fatal("expected nil bitmap before download completes")
 	}
 	select {
@@ -129,7 +129,7 @@ func TestLoaderTrimsBakedInPillarbox(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("timed out waiting for artwork decode")
 	}
-	bmp := loader.Bitmap(url)
+	bmp := loader.Cover(url)
 	if bmp == nil {
 		t.Fatal("expected decoded bitmap after download")
 	}
