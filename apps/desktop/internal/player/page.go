@@ -111,6 +111,9 @@ type Deps struct {
 	OpenVideo func(string) (*ui.VideoPlayer, error)
 	// SetFullScreen takes the window in and out of full screen.
 	SetFullScreen func(bool)
+	// Shape is told the picture's width over its height, for the window to
+	// follow.
+	Shape func(ratio float64)
 	// Buttons are the window's buttons the player draws in its first row, none
 	// where the system has its own, and Window what they act on.
 	Buttons mygo.WindowButtons

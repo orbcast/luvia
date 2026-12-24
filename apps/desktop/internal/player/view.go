@@ -92,6 +92,27 @@ func (v *view) buttonsOverPane() bool {
 // paneRoom is how wide the pane of episodes is.
 func (v *view) paneRoom() float32 { return min(paneWidth, v.size.Get().Width) }
 
+// shape is the picture's width over its height, 0 before it is known.
+func (v *view) shape() float64 {
+	if p := v.player.Get(); p != nil && p.Ready() {
+		if w, h := p.Size(); w > 0 && h > 0 {
+			return float64(w) / float64(h)
+		}
+	}
+	return 0
+}
+
+// fit fills a window of the picture's shape, where a contained picture could
+// leave a line of a pixel at its edge, and shows it whole in any other.
+func (v *view) fit() ui.Fit { return fitIn(v.size.Get(), v.shape()) }
+
+func fitIn(size ui.Size, shape float64) ui.Fit {
+	if shape > 0 && size.Height > 0 && math.Abs(float64(size.Width)-float64(size.Height)*shape) < 4 {
+		return ui.Cover
+	}
+	return ui.Contain
+}
+
 func round(f float64) float64 { return math.Round(f) }
 
 // View shows the player.
@@ -103,6 +124,11 @@ func (p *Page) View() {
 	ui.Watch(func() bool { e := p.player.Get(); return e != nil && e.Ready() }, func(on, _ bool) {
 		if on {
 			p.look()
+		}
+	})
+	ui.Watch(v.shape, func(ratio, _ float64) {
+		if ratio > 0 && p.deps.Shape != nil {
+			p.deps.Shape(ratio)
 		}
 	})
 	p.bars.attach(p, c, func(on bool) string {
@@ -220,7 +246,7 @@ func (v *view) picture() {
 	ui.Box().PassThrough(true).Style(controls.Fill, ui.LivePose(ui.AnimatedPose{Scale: near})).Children(func() {
 		ui.DynamicOn(v.player.Get, func(p *ui.VideoPlayer) {
 			if p != nil {
-				ui.Video(p).Fit(ui.Contain).Style(s.Width(s.Fill), s.Height(s.Fill))
+				ui.DynamicOn(v.fit, func(fit ui.Fit) { ui.Video(p).Fit(fit).Style(s.Width(s.Fill), s.Height(s.Fill)) })
 			}
 		})
 	})

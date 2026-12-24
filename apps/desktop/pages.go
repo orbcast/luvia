@@ -74,6 +74,7 @@ func newPageSet(a *application) *pageSet {
 		Back:    a.player.close,
 		Buttons: drawnButtons(),
 		Window:  func() titlebar.Window { return a.player.native },
+		Shape:   a.player.follow,
 		SetFullScreen: func(on bool) {
 			if w := a.player.Current(); w != nil {
 				w.SetFullScreen(on)

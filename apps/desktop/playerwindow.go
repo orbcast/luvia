@@ -18,9 +18,23 @@ import (
 type playerWindow struct {
 	*appwindow.Main
 	// native is what the drawn buttons act on, nil while there is none.
-	native titlebar.Window
+	native playerNative
+	shape  playerShape
 	// plays counts the titles opened, each shown by a view of its own.
 	plays *ui.Signal[int]
+}
+
+// playerNative is the native window behavior the player needs of its own.
+type playerNative interface {
+	titlebar.Window
+	shapedWindow
+}
+
+// follow gives the window the shape of the picture that plays.
+func (w *playerWindow) follow(ratio float64) {
+	if w.native != nil {
+		w.shape.follow(w.native, ratio, roomOnScreen)
+	}
 }
 
 func newPlayerWindow(create func() appwindow.Window) *playerWindow {
@@ -56,10 +70,11 @@ func drawnButtons() mygo.WindowButtons {
 // openPlayerWindow makes the native window. macOS's lights stand in the player's
 // first row, with the words after them.
 func (a *application) openPlayerWindow() appwindow.Window {
+	width, height := newPlayerSize(mygo.Screen.PrimaryDisplay().WorkArea)
 	w := mygo.NewWindow(mygo.WindowOptions{
-		Title: "Luvia", Width: design.WindowWidth, Height: design.WindowHeight,
-		MinWidth: design.MinWidth, MinHeight: design.MinHeight,
-		StateKey: "player", TitleBarStyle: mygo.TitleBarHidden,
+		// The key is not the one of the window before it had the picture's
+		// shape, whose size says nothing for this one.
+		Title: "Luvia", Width: width, Height: height, StateKey: "picture", TitleBarStyle: mygo.TitleBarHidden,
 		HideWindowButtons: !titlebar.Native(runtime.GOOS), AutoHideMenuBar: true,
 		TrafficLightPosition: &mygo.Point{X: player.LightsX, Y: player.LightsY},
 		Content:              ui.View(a.playerView),
@@ -68,10 +83,19 @@ func (a *application) openPlayerWindow() appwindow.Window {
 	w.OnLeaveFullScreen(func() {
 		a.pages.player.SyncFullScreen(false)
 		titlebar.GrowLights(w.NativeHandle())
+		a.player.shape.again(w, roomOnScreen)
 	})
+	w.OnUnmaximize(func() { a.player.shape.again(w, roomOnScreen) })
 	titlebar.GrowLights(w.NativeHandle())
 	w.OnClosed(a.playerClosed)
-	a.player.native = w
+	a.player.native, a.player.shape = w, playerShape{}
+	a.player.follow(16.0 / 9)
+	if main, ok := a.window.Current().(interface {
+		Bounds() mygo.Rectangle
+		IsMinimized() bool
+	}); ok && !main.IsMinimized() {
+		a.player.shape.aside(w, main.Bounds(), roomOnScreen)
+	}
 	return w
 }
 

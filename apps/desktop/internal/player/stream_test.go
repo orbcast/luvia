@@ -449,7 +449,31 @@ func TestPlayerMarksWhatWasWatched(t *testing.T) {
 	}
 }
 
-// TestPicturesBandsAreDark covers a portrait picture: whole, and nothing lit on
+// TestPictureFillsAWindowOfItsShape covers what keeps the window free of bars: it
+// is told the picture's shape once that is known, and in a window that has it the
+// picture reaches every edge, though the sizes are not whole multiples.
+func TestPictureFillsAWindowOfItsShape(t *testing.T) {
+	src := newFilm(t, season(1))
+	var told []float64
+	st := set(t, src, func(d *Deps) {
+		d.OpenVideo = func(string) (*ui.VideoPlayer, error) { return clip(t, 64, 36), nil }
+		d.Shape = func(ratio float64) { told = append(told, ratio) }
+	})
+	st.page.Open(source.Detail{Ref: filmRef}, src.list, 0, "")
+	st.show(1279, 720, true)
+	st.settle()
+	if len(told) != 1 || told[0] != 64.0/36 {
+		t.Fatalf("the window was told %v, want the picture's shape once", told)
+	}
+	for size, want := range map[ui.Size]ui.Fit{{Width: 1279, Height: 720}: ui.Cover, {Width: 1124, Height: 632}: ui.Cover, {Width: 1280, Height: 900}: ui.Contain} {
+		if got := fitIn(size, told[0]); got != want {
+			t.Fatalf("in %v the picture is fitted as %v, want %v", size, got, want)
+		}
+	}
+}
+
+// TestPicturesBandsAreDark covers a portrait picture on a screen of another
+// shape: whole, and nothing lit on
 // either side of it, in both themes.
 func TestPicturesBandsAreDark(t *testing.T) {
 	for _, dark := range []bool{true, false} {
