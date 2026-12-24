@@ -2,6 +2,7 @@ package videocache
 
 import (
 	"bytes"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -10,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -563,7 +565,7 @@ func TestProxyServesLaterRangeWhileTheTransferGrows(t *testing.T) {
 // file forever. Those bytes must count against the budget and must be evictable,
 // or a cache of parts grows without limit while eviction finds nothing to remove.
 func TestPartsCountAgainstTheBudgetAndAreEvicted(t *testing.T) {
-	big := []byte(strings.Repeat("p", 64))
+	big := []byte(strings.Repeat("p", 96)) // 64 of them are read
 	server, _ := newMediaServer(t, map[string][]byte{"/a.mp4": big, "/b.mp4": big})
 	dir := t.TempDir()
 	cache := newCache(t, dir, Options{Client: server.Client(), MaxBytes: 100})
@@ -603,21 +605,18 @@ func TestPartsAreCountedAtStartup(t *testing.T) {
 // part file would leave the player asking for bytes the cache can no longer
 // serve.
 func TestEvictionLeavesTheOpenTransferAlone(t *testing.T) {
-	big := []byte(strings.Repeat("t", 64))
+	big := []byte(strings.Repeat("t", 96)) // 64 of them are read
 	server, _ := newMediaServer(t, map[string][]byte{"/a.mp4": big, "/b.mp4": big})
 	dir := t.TempDir()
 	cache := newCache(t, dir, Options{Client: server.Client(), MaxBytes: 100})
 
 	readRange(t, cache.ProxyURL(server.URL+"/a.mp4"), "bytes=32-")
 	open := cache.partOf(keyOf(server.URL + "/a.mp4"))
-	cache.mu.Lock()
-	cache.inflight[keyOf(server.URL+"/a.mp4")] = &call{done: make(chan struct{})}
-	cache.mu.Unlock()
-	defer func() {
-		cache.mu.Lock()
-		delete(cache.inflight, keyOf(server.URL+"/a.mp4"))
-		cache.mu.Unlock()
-	}()
+	held, err := cache.spoolFor(server.URL + "/a.mp4")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer held.leave()
 
 	readRange(t, cache.ProxyURL(server.URL+"/b.mp4"), "bytes=32-")
 	if _, err := os.Stat(open); err != nil {
@@ -703,15 +702,11 @@ func TestPrefetchLeavesARunningTransferAlone(t *testing.T) {
 		"/v/index.m3u8": []byte("#EXTM3U\n#EXT-X-ENDLIST\n"),
 	})
 	cache := newCache(t, t.TempDir(), Options{Client: server.Client()})
-	key := keyOf(server.URL + "/v/index.m3u8")
-	cache.mu.Lock()
-	cache.inflight[key] = &call{done: make(chan struct{})}
-	cache.mu.Unlock()
-	defer func() {
-		cache.mu.Lock()
-		delete(cache.inflight, key)
-		cache.mu.Unlock()
-	}()
+	held, err := cache.spoolFor(server.URL + "/v/index.m3u8")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer held.leave()
 
 	cache.Prefetch(server.URL + "/v/index.m3u8")
 	time.Sleep(200 * time.Millisecond)
@@ -861,19 +856,18 @@ func TestFetchPartRewritesWhenUpstreamIgnoresRange(t *testing.T) {
 	if err := os.WriteFile(part, []byte("012345"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	parsed, err := http.NewRequest(http.MethodGet, raw, nil)
-	if err != nil {
-		t.Fatal(err)
+	if err := cache.fetch(t.Context(), raw); err != nil {
+		t.Fatalf("fetch: %v", err)
 	}
-	if err := cache.fetchPart(t.Context(), raw, parsed.URL, part, cache.begin(6, true)); err != nil {
-		t.Fatalf("fetchPart: %v", err)
-	}
-	got, err := os.ReadFile(part)
+	got, err := os.ReadFile(cache.pathOf(keyOf(raw)))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if string(got) != full {
-		t.Fatalf("part = %q, want %q", got, full)
+		t.Fatalf("stored = %q, want %q", got, full)
+	}
+	if left := partialSize(part) + partialSize(noteOf(part)); left != 0 {
+		t.Fatalf("%d bytes of the part stayed beside the finished object", left)
 	}
 }
 
@@ -892,12 +886,8 @@ func TestFetchPartRejectsMismatchedContentRange(t *testing.T) {
 	if err := os.WriteFile(part, []byte("012345"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	req, err := http.NewRequest(http.MethodGet, raw, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := cache.fetchPart(t.Context(), raw, req.URL, part, cache.begin(6, true)); err == nil {
-		t.Fatal("expected error for mismatched Content-Range start")
+	if err := cache.fetch(t.Context(), raw); !errors.Is(err, errRange) {
+		t.Fatalf("fetch: %v, want a mismatched Content-Range start", err)
 	}
 	got, err := os.ReadFile(part)
 	if err != nil {
@@ -908,48 +898,56 @@ func TestFetchPartRejectsMismatchedContentRange(t *testing.T) {
 	}
 }
 
-type failingReader struct {
-	prefix []byte
-	sent   bool
-}
+// A body that breaks off is never stored as the whole object. What arrived is
+// kept, and the next read asks only for the rest.
+func TestABrokenBodyIsKeptAsAPartAndResumed(t *testing.T) {
+	const full = "0123456789abcdef"
+	var broken atomic.Bool
+	broken.Store(true)
+	var mu sync.Mutex
+	var asked []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		asked = append(asked, r.Header.Get("Range"))
+		mu.Unlock()
+		if broken.Load() {
+			if asks := r.Header.Get("Range"); asks != "" && !strings.HasPrefix(asks, "bytes=0-") {
+				panic(http.ErrAbortHandler)
+			}
+			w.Header().Set("Content-Length", strconv.Itoa(len(full)))
+			_, _ = io.WriteString(w, full[:6])
+			w.(http.Flusher).Flush()
+			panic(http.ErrAbortHandler)
+		}
+		http.ServeContent(w, r, "clip.mp4", time.Unix(0, 0), strings.NewReader(full))
+	}))
+	t.Cleanup(server.Close)
 
-func (f *failingReader) Read(p []byte) (int, error) {
-	if !f.sent {
-		f.sent = true
-		n := copy(p, f.prefix)
-		return n, nil
-	}
-	return 0, io.ErrUnexpectedEOF
-}
-
-func (f *failingReader) Close() error { return nil }
-
-func TestStoreLeavesNoPartialCacheFileOnReadError(t *testing.T) {
-	dir := t.TempDir()
-	cache := newCache(t, dir, Options{})
-	raw := "https://cdn.example/clip.mp4"
-	parsed, err := http.NewRequest(http.MethodGet, raw, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	target := cache.pathOf(keyOf(raw))
-	resp := &http.Response{
-		StatusCode: http.StatusOK,
-		Header:     http.Header{"Content-Type": []string{"video/mp4"}},
-		Body:       &failingReader{prefix: []byte("partial-data")},
-	}
-	if err := cache.store(resp, parsed.URL, raw, target, 0, cache.begin(0, true)); err == nil {
+	cache := newCache(t, t.TempDir(), Options{Client: server.Client()})
+	raw := server.URL + "/clip.mp4"
+	if err := cache.fetch(t.Context(), raw); err == nil {
 		t.Fatal("expected error from truncated upstream body")
 	}
-	if _, err := os.Stat(target); !os.IsNotExist(err) {
-		t.Fatalf("partial cache file left behind: %v", err)
+	key := keyOf(raw)
+	if _, err := os.Stat(cache.pathOf(key)); !os.IsNotExist(err) {
+		t.Fatalf("a broken body was stored as the whole object: %v", err)
 	}
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		t.Fatal(err)
+	waitFor(t, func() bool { return cache.running(cache.pathOf(key)) == nil })
+	if have := readNote(cache.partOf(key)).Have; len(have) != 1 || have[0] != (span{0, 6}) {
+		t.Fatalf("the part holds %v, want the 6 bytes that arrived", have)
 	}
-	if len(entries) != 0 {
-		t.Fatalf("temporary files left behind: %v", entries)
+
+	broken.Store(false)
+	mu.Lock()
+	asked = nil
+	mu.Unlock()
+	if _, _, got := get(t, cache.ProxyURL(raw)); string(got) != full {
+		t.Fatalf("read %q, want %q", got, full)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(asked) != 1 || !strings.HasPrefix(asked[0], "bytes=6-") {
+		t.Fatalf("upstream was asked for %q, want the rest alone", asked)
 	}
 }
 
