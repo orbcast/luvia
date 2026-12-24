@@ -17,8 +17,8 @@ type MenuActions struct {
 }
 
 // SyncMenu keeps native radio items consistent with navigation from other inputs.
-func (s *Shell) SyncMenu(menu *mygo.Menu) {
-	if item := menu.ItemByID(fmt.Sprintf("nav-%d", s.selected)); item != nil {
+func (sh *Shell) SyncMenu(menu *mygo.Menu) {
+	if item := menu.ItemByID(fmt.Sprintf("nav-%d", sh.Selected())); item != nil {
 		item.SetChecked(true)
 	}
 }
@@ -26,14 +26,14 @@ func (s *Shell) SyncMenu(menu *mygo.Menu) {
 // Menu builds the application menu. The language items name their language
 // in the language of the menu being built, so a reader who cannot read the
 // language shown still finds the one they want.
-func (s *Shell) Menu(m locales.Messages, actions MenuActions) *mygo.Menu {
+func (sh *Shell) Menu(m locales.Messages, actions MenuActions) *mygo.Menu {
 	navigate := func(p Page) func(*mygo.MenuItem, *mygo.Window) {
-		return func(_ *mygo.MenuItem, _ *mygo.Window) { s.Navigate(p) }
+		return func(_ *mygo.MenuItem, _ *mygo.Window) { sh.Navigate(p) }
 	}
 	navigation := make([]*mygo.MenuItem, 0, 5)
 	for i, p := range pages {
 		navigation = append(navigation, &mygo.MenuItem{ID: fmt.Sprintf("nav-%d", p), Label: p.Label(m),
-			Type: mygo.MenuItemRadio, Checked: s.selected == p, Accelerator: fmt.Sprintf("CmdOrCtrl+%d", i+1), Click: navigate(p)})
+			Type: mygo.MenuItemRadio, Checked: sh.Selected() == p, Accelerator: fmt.Sprintf("CmdOrCtrl+%d", i+1), Click: navigate(p)})
 	}
 	appearance := make([]*mygo.MenuItem, 0, 3)
 	for i, source := range []mygo.ThemeSource{mygo.ThemeSystem, mygo.ThemeLight, mygo.ThemeDark} {
