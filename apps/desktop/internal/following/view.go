@@ -33,8 +33,8 @@ type Deps struct {
 	Shelf  *shelf.Shelf
 	Images *media.Loader
 	Room   func() *room.Room
-	Play   func(source.Ref)
-	Detail func(source.Ref)
+	Play   func(source.Card)
+	Detail func(source.Card)
 }
 
 // Page is the page's state.
@@ -78,7 +78,7 @@ func (p *Page) View() {
 				poster.Wall{Images: p.deps.Images, Shelf: shelf, Open: p.deps.Detail}.Grid(func() []poster.Entry {
 					var out []poster.Entry
 					for _, f := range shelf.Follows() {
-						e := poster.Entry{Ref: f.Media, Title: f.Title, PosterURL: f.PosterURL}
+						e := poster.Entry{Card: f.Card()}
 						if !f.UpdatedAt.IsZero() {
 							e.Note, e.Updated = i18n.FormatDate(c.Locale(), f.UpdatedAt, i18n.DateOptions{Skeleton: "MMMd"}), true
 						}

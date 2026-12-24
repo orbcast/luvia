@@ -58,7 +58,9 @@ type Page struct {
 	deps   Deps
 	scroll *ui.ScrollState
 
-	ref      source.Ref
+	ref source.Ref
+	// known is what the list the title was opened from said of it.
+	known    source.Card
 	source   *ui.Signal[source.Source]
 	loading  *ui.Signal[bool]
 	err      *ui.Signal[error]
@@ -115,9 +117,11 @@ func (p *Page) byID(id string) source.Source {
 	return nil
 }
 
-// Open shows ref from its first line, asking its source for it.
-func (p *Page) Open(ref source.Ref) {
-	src := p.byID(ref.Source)
+// Open shows a title from its first line: what the card says at once, and the
+// rest as its source answers.
+func (p *Page) Open(card source.Card) {
+	p.known = card
+	src := p.byID(card.Source)
 	if src == nil {
 		src = p.deps.Source
 	}
@@ -126,7 +130,7 @@ func (p *Page) Open(ref source.Ref) {
 	p.tab.Set(overview)
 	p.expanded.Set(false)
 	p.flipped.Set(false)
-	p.load(ref)
+	p.load(card.Ref)
 }
 
 // choose asks another source for the same title.
@@ -154,7 +158,7 @@ func (p *Page) load(ref source.Ref) {
 	src := p.source.Peek()
 	p.loading.Set(src != nil)
 	p.err.Set(nil)
-	p.detail.Set(source.Detail{})
+	p.detail.Set(told(p.known))
 	p.setEpisodes(nil)
 	p.RefreshWatch()
 	if src == nil {
@@ -187,6 +191,12 @@ func (p *Page) load(ref source.Ref) {
 			p.probe(within)
 		})
 	}()
+}
+
+// told is a card as far as it goes for a detail.
+func told(c source.Card) source.Detail {
+	return source.Detail{Ref: c.Ref, Title: c.Title, Kind: c.Kind, Year: c.Year, Area: c.Area, Tags: c.Tags, Remarks: c.Remarks,
+		Overview: c.Overview, PosterURL: c.PosterURL, BackdropURL: c.BackdropURL}
 }
 
 func (p *Page) setEpisodes(list []source.Episode) {

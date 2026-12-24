@@ -30,7 +30,7 @@ type Deps struct {
 	Room   func() *room.Room
 	// Run hands an answer to the main thread, mygo.RunOnMain when nil.
 	Run    func(func())
-	Detail func(source.Ref)
+	Detail func(source.Card)
 }
 
 // category is one kind of title, as the tabs and the type menu list them.

@@ -42,7 +42,7 @@ func homeOf(cards ...source.Card) func() (source.Home, error) {
 func discover(st *stand, src source.Source, change func(*home.Deps), width, height int) *ui.Tester {
 	st.t.Helper()
 	deps := home.Deps{Source: src, Shelf: st.shelf, Images: st.images, Room: st.Room, Run: st.Run,
-		Now: func() time.Time { return aSunday }, Play: func(source.Ref) {}, Detail: func(source.Ref) {}, All: func() {}}
+		Now: func() time.Time { return aSunday }, Play: func(source.Card) {}, Detail: func(source.Card) {}, All: func() {}}
 	if change != nil {
 		change(&deps)
 	}
@@ -62,8 +62,8 @@ func TestDiscoverShowsTheFeaturedTitle(t *testing.T) {
 	all := 0
 	src := &stub{home: homeOf(dune(), severance())}
 	tt := discover(st, src, func(d *home.Deps) {
-		d.Play = func(r source.Ref) { played = append(played, r) }
-		d.Detail = func(r source.Ref) { opened = append(opened, r) }
+		d.Play = func(c source.Card) { played = append(played, c.Ref) }
+		d.Detail = func(c source.Card) { opened = append(opened, c.Ref) }
 		d.All = func() { all++ }
 	}, 1440, 900)
 	want(t, tt, "2021", "Sci-Fi", english.QualityHd(), english.ContinueWatching(), english.EmptyContinue(),
@@ -219,7 +219,7 @@ func TestDiscoverContinuesWhatWasLeft(t *testing.T) {
 	st := newStand(t, halfway(library.Progress{Media: fakeRef("andor"), Title: "Andor", Episode: source.Episode{Number: 3},
 		Position: 12 * time.Minute, Duration: 48 * time.Minute, UpdatedAt: aSunday}))
 	var played source.Ref
-	tt := discover(st, &stub{home: homeOf(dune())}, func(d *home.Deps) { d.Play = func(r source.Ref) { played = r } }, 1440, 900)
+	tt := discover(st, &stub{home: homeOf(dune())}, func(d *home.Deps) { d.Play = func(c source.Card) { played = c.Ref } }, 1440, 900)
 	want(t, tt, "Andor", "36")
 	click(t, tt, english.PlayAction()+" Andor")
 	if played != fakeRef("andor") {
@@ -280,7 +280,7 @@ func TestWeekListsTheSourcesDays(t *testing.T) {
 	var opened source.Ref
 	tt := discover(st, src, func(d *home.Deps) {
 		withUpdates(d)
-		d.Detail = func(r source.Ref) { opened = r }
+		d.Detail = func(c source.Card) { opened = c.Ref }
 	}, 1440, 2400)
 	days := src.askedDays()
 	slices.Sort(days)

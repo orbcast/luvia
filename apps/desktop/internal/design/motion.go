@@ -59,6 +59,11 @@ const (
 	RoomChange    = 900 * time.Millisecond
 	SlideFade     = 900 * time.Millisecond
 	BreathTime    = 5500 * time.Millisecond
+	// A wait shows after GhostAfter, comes in over GhostIn, and its light
+	// passes once in TideTime.
+	GhostAfter = 120 * time.Millisecond
+	GhostIn    = 300 * time.Millisecond
+	TideTime   = 2200 * time.Millisecond
 )
 
 // SlowRate is how many frames a second the drop's breath and the slide's time

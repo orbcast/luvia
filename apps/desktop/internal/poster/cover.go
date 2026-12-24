@@ -83,7 +83,7 @@ type Still struct {
 	// it nil, where the page sets them underneath.
 	Caption func() string
 	Large   bool
-	Play    func(source.Ref)
+	Play    func(source.Card)
 }
 
 // View makes the still, filling its parent's box.
@@ -104,7 +104,7 @@ func (c Still) View() ui.Element {
 	over := ui.NewSignal(false)
 	b := ui.ButtonBase().Label(func() string {
 		return locales.In(ui.Current().Locale()).PlayAction() + " " + pr.Title
-	}).OnClick(func() { c.Play(pr.Media) }).OnHover(over.Set).FocusRing(false).
+	}).OnClick(func() { c.Play(pr.Card()) }).OnHover(over.Set).FocusRing(false).
 		Style(s.Width(s.Fill), s.Height(s.Fill), s.TextColor(design.OnPicture))
 	return b.Children(func() {
 		Cover{Images: c.Images, URL: pr.PosterURL, Light: func() float32 {

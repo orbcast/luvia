@@ -6,6 +6,7 @@ import (
 
 	"luvia/apps/desktop/internal/controls"
 	"luvia/apps/desktop/internal/design"
+	"luvia/apps/desktop/internal/ghost"
 	"luvia/apps/desktop/internal/page"
 	"luvia/apps/desktop/internal/poster"
 	"luvia/apps/desktop/internal/shape"
@@ -40,6 +41,13 @@ type body struct {
 	grid      bool
 	state     state
 }
+
+const (
+	rowHeight = 112
+	// waitingRows of covers, or waitingTitles in the list, stand for an answer
+	// still to come.
+	waitingRows, waitingTitles = 2, 6
+)
 
 type state int
 
@@ -131,10 +139,30 @@ func (v *view) filters() {
 	})
 }
 
+// owed is the wall or the list before its titles come.
+func (v *view) owed(grid bool) {
+	label := func() string { return v.m().LibraryLoading() }
+	if grid {
+		poster.Ghosts(waitingRows, label)
+		return
+	}
+	ghost.Wait(label, func(t *ghost.Tide) {
+		for range waitingTitles {
+			ui.Row().Style(s.Height(rowHeight), s.Gap(24), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+				t.Shape(shape.Round(12)).Style(s.Size(66, 88))
+				ui.Column().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
+					t.Words(220, 27)
+					t.Words(340, 21).Style(s.MarginTop(4))
+				})
+			})
+		}
+	})
+}
+
 func (v *view) results(b body) {
 	switch b.state {
 	case waiting:
-		page.Waiting(func() string { return v.m().LibraryLoading() }).Style(s.PaddingY(48))
+		v.owed(b.grid)
 		return
 	case failed:
 		page.Failure(v.m, func() string { return v.m().LibraryError() }, func() string {
@@ -160,7 +188,7 @@ func (v *view) results(b body) {
 		var out []poster.Entry
 		for _, card := range cards.Get() {
 			airing := titles.Updating(card)
-			out = append(out, poster.Entry{Ref: card.Ref, Title: card.Title, PosterURL: card.PosterURL,
+			out = append(out, poster.Entry{Card: card,
 				Note: titles.Meta(m, card), Badge: titles.Badge(m, card, airing), Airing: airing})
 		}
 		return out
@@ -170,7 +198,7 @@ func (v *view) results(b body) {
 // row is one title of the list.
 func (v *view) row(card source.Card) {
 	over := ui.NewSignal(false)
-	slot := ui.Row().Role(ui.RoleListItem).OnHover(over.Set).Style(s.Height(112), s.PaddingX(16), s.Gap(24), s.Align(s.Center), s.NoShrink(true))
+	slot := ui.Row().Role(ui.RoleListItem).OnHover(over.Set).Style(s.Height(rowHeight), s.PaddingX(16), s.Gap(24), s.Align(s.Center), s.NoShrink(true))
 	shape.Paint(slot, shape.Round(22), shape.NewTone(func() s.Color {
 		if over.Get() {
 			return design.Veil
@@ -184,7 +212,7 @@ func (v *view) row(card source.Card) {
 				poster.Cover{Images: v.deps.Images, URL: card.PosterURL, Radius: 12}.View()
 			})
 			// The name opens the title, and so does all of the row around it.
-			press := ui.ButtonBase().Label(card.Title).OnClick(func() { v.deps.Detail(card.Ref) }).
+			press := ui.ButtonBase().Label(card.Title).OnClick(func() { v.deps.Detail(card) }).
 				Style(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Right(0), s.Bottom(0))
 			controls.Focused(press, shape.Round(22))
 			ui.Column().PassThrough(true).Style(s.Grow(1), s.MinWidth(0)).Children(func() {

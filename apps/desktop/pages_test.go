@@ -115,7 +115,7 @@ func TestThePlayerHasItsOwnWindow(t *testing.T) {
 		list, _ := oneTitle{}.Episodes(context.Background(), ref)
 		a.pages.play(oneTitle{}, source.Detail{Ref: ref, Title: title}, list, 0, "")
 	}
-	a.pages.openTitle(source.Ref{Source: "fake", ID: "film"})
+	a.pages.openTitle(source.Card{Ref: source.Ref{Source: "fake", ID: "film"}})
 	tt.Advance(time.Second)
 	if a.shell.Screen() != appshell.ScreenTitle || playing() != nil {
 		t.Fatal("a title opened a window")
@@ -195,7 +195,7 @@ func TestScreensTakeHaste(t *testing.T) {
 			a.shell.Navigate(page)
 			tt.Advance(40 * time.Millisecond)
 		}
-		a.pages.openTitle(ref)
+		a.pages.openTitle(source.Card{Ref: ref})
 		tt.Advance(40 * time.Millisecond)
 		a.pages.play(oneTitle{}, source.Detail{Ref: ref, Title: "A Film"}, list, 0, "")
 		tt.Advance(40 * time.Millisecond)

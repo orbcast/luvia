@@ -80,8 +80,8 @@ func newPageSet(a *application) *pageSet {
 	return set
 }
 
-func (s *pageSet) openTitle(ref source.Ref) {
-	s.detail.Open(ref)
+func (s *pageSet) openTitle(card source.Card) {
+	s.detail.Open(card)
 	s.app.shell.Show(appshell.ScreenTitle)
 }
 

@@ -35,7 +35,7 @@ type searching struct {
 func newSearch(st *stand, src source.Source, change func(*search.Deps), width, height int) *searching {
 	st.t.Helper()
 	deps := search.Deps{Source: src, Shelf: st.shelf, Images: st.images, Room: st.Room, Run: st.Run,
-		Detail: func(source.Ref) {}, Library: func() {}}
+		Detail: func(source.Card) {}, Library: func() {}}
 	if change != nil {
 		change(&deps)
 	}
@@ -69,7 +69,7 @@ func TestSearchAsksAndShowsWhatItFound(t *testing.T) {
 	src := &stub{list: finds(map[string][]source.Card{"dune": {film("dune", "Dune"),
 		show("severance", "Severance", "更新至第 9 集"), show("andor", "Andor", "全12集")}})}
 	var opened source.Ref
-	p := newSearch(newStand(t), src, func(d *search.Deps) { d.Detail = func(r source.Ref) { opened = r } }, 1440, 900)
+	p := newSearch(newStand(t), src, func(d *search.Deps) { d.Detail = func(c source.Card) { opened = c.Ref } }, 1440, 900)
 	p.page.Search("dune")
 	p.tt.Frame()
 	want(t, p.tt, english.LibraryLoading())

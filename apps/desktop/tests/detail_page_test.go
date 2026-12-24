@@ -69,7 +69,7 @@ func openTitle(st *stand, src source.Source, ref source.Ref, width, height int, 
 	}
 	p.page = detail.New(deps)
 	st.t.Cleanup(p.page.Close)
-	p.page.Open(ref)
+	p.page.Open(source.Card{Ref: ref})
 	p.tt = st.open(p.page.View, width, height)
 	p.arrive()
 	return p

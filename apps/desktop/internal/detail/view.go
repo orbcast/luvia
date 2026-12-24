@@ -1,6 +1,7 @@
 package detail
 
 import (
+	"cmp"
 	"strconv"
 	"strings"
 
@@ -9,6 +10,7 @@ import (
 
 	"luvia/apps/desktop/internal/controls"
 	"luvia/apps/desktop/internal/design"
+	"luvia/apps/desktop/internal/ghost"
 	"luvia/apps/desktop/internal/page"
 	"luvia/apps/desktop/internal/poster"
 	"luvia/apps/desktop/internal/shape"
@@ -33,6 +35,8 @@ const (
 	// titleRise puts the title's baseline where the design has it: MyGo rounds
 	// that of a line this tall a pixel further down.
 	titleRise = -1
+	// arriveRise is how far below its place an answer comes in.
+	arriveRise = 14
 )
 
 type view struct {
@@ -85,8 +89,12 @@ func (v *view) sheet() {
 		}, func(st state) {
 			switch st {
 			case waiting:
-				page.Waiting(func() string { return v.m().DetailLoading() }).Style(s.PaddingY(48))
+				v.owed(ui.Untrack(v.detail.Get))
 			case failed:
+				if d := ui.Untrack(v.detail.Get); d.Title != "" {
+					v.still(d.BackdropURL)
+					v.head(d, false)
+				}
 				page.Failure(v.m, func() string { return v.m().DetailError() }, func() string {
 					if err := v.err.Get(); err != nil {
 						return err.Error()
@@ -95,19 +103,23 @@ func (v *view) sheet() {
 				}, v.Retry).Style(s.PaddingY(48))
 			default:
 				d := ui.Untrack(v.detail.Get)
-				v.still(d)
-				v.head(d)
-				v.watch()
-				v.about(d)
+				v.still(cmp.Or(d.BackdropURL, d.PosterURL))
+				v.head(d, true)
+				ui.Column().Style(s.NoShrink(true), s.Enter(s.Opacity(0), s.Y(arriveRise)),
+					ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: design.DetailIn, Ease: design.EaseOut}, Opacity: true, Pose: true})).Children(func() {
+					v.watch()
+					v.about(d)
+				})
 			}
 		})
 	})
 }
 
-func (v *view) still(d source.Detail) {
-	url := d.BackdropURL
+// still is the picture behind the head. Before the source has answered only a
+// backdrop shows, as the poster would give way to one.
+func (v *view) still(url string) {
 	if url == "" {
-		url = d.PosterURL
+		return
 	}
 	r := v.deps.Room()
 	art := ui.NewMemo(func() *ui.Bitmap { return v.deps.Images.Backdrop(url) })
@@ -135,7 +147,8 @@ func (v *view) still(d source.Detail) {
 	r.Follow(box)
 }
 
-func (v *view) head(d source.Detail) {
+// head is what the title is. Until it is ready nothing plays yet.
+func (v *view) head(d source.Detail, ready bool) {
 	ui.Box().Style(s.Gap(headGap), s.NoShrink(true), s.Dynamic(func() s.Attr {
 		if v.narrow() {
 			return s.Of(s.Direction(s.Vertical), s.Gap(24))
@@ -154,17 +167,17 @@ func (v *view) head(d source.Detail) {
 			Style(s.NoShrink(true), s.Width(width), s.Height(func() float32 { return width() * 4 / 3 }))
 		b.Children(func() {
 			poster.Cover{Images: v.deps.Images, URL: d.PosterURL, Light: func() float32 {
-				if over.Get() || b.FocusVisible() {
+				if ready && over.Get() || b.FocusVisible() {
 					return 1.1
 				}
 				return 1
 			}}.View()
 		})
-		ui.Column().Style(s.MinWidth(0), s.MaxWidth(wordsWidth), s.Shrink(1), s.Align(s.Start)).Children(func() { v.words(d, width) })
+		ui.Column().Style(s.MinWidth(0), s.MaxWidth(wordsWidth), s.Shrink(1), s.Align(s.Start)).Children(func() { v.words(d, width, ready) })
 	})
 }
 
-func (v *view) words(d source.Detail, cover func() float32) {
+func (v *view) words(d source.Detail, cover func() float32, ready bool) {
 	c := ui.Current()
 	natural := c.ShapeText(d.Title, s.Of(design.Title(titleSize, titleSize*1.1, design.Bold), design.Tight(titleSize), s.NoWrap(true)), 0).Width
 	size := ui.NewMemo(func() float32 {
@@ -178,8 +191,25 @@ func (v *view) words(d source.Detail, cover func() float32) {
 		px := size.Get()
 		return s.Of(design.Title(px, px*1.1, design.Bold), design.Tight(px))
 	}), s.Translate(0, titleRise))
-	ui.Text(func() string { return facts(v.m(), d) }).Style(design.Body(16, 24, design.Medium), s.TextColor(design.Ink), s.MarginTop(12))
-	if d.Overview != "" {
+	owed := func(lines ...float32) {
+		if !ready && ui.Untrack(v.loading.Get) {
+			t := &ghost.Tide{}
+			ui.Column().Style(s.MarginTop(12), s.Width(s.Fill), s.Gap(2)).Children(func() {
+				for _, width := range lines {
+					t.Words(width, 26)
+				}
+			})
+		}
+	}
+	line := func() string { return facts(v.m(), d) }
+	if ui.Untrack(line) == "" {
+		owed(320)
+	} else {
+		ui.Text(line).Style(design.Body(16, 24, design.Medium), s.TextColor(design.Ink), s.MarginTop(12))
+	}
+	if d.Overview == "" {
+		owed(640, 480)
+	} else {
 		ui.Text(d.Overview).Style(design.Body(16, 26, design.Regular), s.TextColor(design.Ink.Alpha(0.85)), s.MarginTop(12),
 			s.Dynamic(func() s.Attr {
 				if v.expanded.Get() {
@@ -199,7 +229,10 @@ func (v *view) words(d source.Detail, cover func() float32) {
 		controls.Focused(b, shape.Round(8)).Children(func() { ui.Text(more) })
 	}
 	ui.Row().Style(s.MarginTop(21), s.Gap(12), s.Align(s.Center), s.Wrap(true)).Children(func() {
-		controls.Play(func() string { return v.m().PlayNow() }, v.PlaySelected)
+		play := controls.Play(func() string { return v.m().PlayNow() }, v.PlaySelected)
+		if !ready {
+			play.Disabled(true).Style(s.Opacity(0.45))
+		}
 		page.FollowButton(v.m, func() bool { return v.deps.Shelf.Following(v.ref) }, false,
 			func() { v.deps.Shelf.Toggle(v.ref, d.Title, d.PosterURL) })
 	})

@@ -43,8 +43,8 @@ type Deps struct {
 	Now      func() time.Time
 	// Run hands an answer to the main thread, mygo.RunOnMain when nil.
 	Run    func(func())
-	Play   func(source.Ref)
-	Detail func(source.Ref)
+	Play   func(source.Card)
+	Detail func(source.Card)
 	All    func()
 }
 

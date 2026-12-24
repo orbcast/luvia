@@ -228,7 +228,7 @@ func TestShellShowsItsPages(t *testing.T) {
 	st := newStand(t)
 	sh := appshell.New(st.images)
 	src := &stub{home: homeOf(dune()), list: listOf(catalogCards()...)}
-	open := func(source.Ref) {}
+	open := func(source.Card) {}
 	discover := home.New(home.Deps{Source: src, Shelf: st.shelf, Images: st.images, Room: sh.Room, Run: st.Run, Play: open, Detail: open})
 	library := catalog.New(catalog.Deps{Source: src, Shelf: st.shelf, Images: st.images, Room: sh.Room, Run: st.Run, Detail: open})
 	follows := following.New(following.Deps{Shelf: st.shelf, Images: st.images, Room: sh.Room, Play: open, Detail: open})

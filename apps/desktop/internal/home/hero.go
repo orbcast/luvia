@@ -217,10 +217,10 @@ func (v *view) actions() {
 		card, _ := v.card()
 		return v.deps.Shelf.Following(card.Ref)
 	}
-	act := func(fn func(source.Ref)) func() {
+	act := func(fn func(source.Card)) func() {
 		return func() {
 			if card, ok := v.showing(); ok {
-				fn(card.Ref)
+				fn(card)
 			}
 		}
 	}

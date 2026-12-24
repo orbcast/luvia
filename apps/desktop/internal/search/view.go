@@ -92,7 +92,7 @@ func (p *Page) View() {
 					v.recent()
 					v.following()
 				case waiting:
-					page.Waiting(func() string { return v.m().LibraryLoading() })
+					poster.Ghosts(2, func() string { return v.m().LibraryLoading() }).Style(s.MarginTop(64)) // under the row of kinds
 				case results:
 					v.found()
 				case nothing:
@@ -203,7 +203,7 @@ func (v *view) found() {
 		m := v.m()
 		var out []poster.Entry
 		for _, card := range v.cards.Get() {
-			out = append(out, poster.Entry{Ref: card.Ref, Title: card.Title, PosterURL: card.PosterURL, Note: titles.Found(m, card)})
+			out = append(out, poster.Entry{Card: card, Note: titles.Found(m, card)})
 		}
 		return out
 	}, v.answered.Get)
@@ -282,5 +282,5 @@ func (v *view) following() {
 }
 
 func entry(f library.Follow) poster.Entry {
-	return poster.Entry{Ref: f.Media, Title: f.Title, PosterURL: f.PosterURL}
+	return poster.Entry{Card: f.Card()}
 }

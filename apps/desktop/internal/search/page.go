@@ -38,7 +38,7 @@ type Deps struct {
 	Room   func() *room.Room
 	// Run hands an answer to the main thread, mygo.RunOnMain when nil.
 	Run     func(func())
-	Detail  func(source.Ref)
+	Detail  func(source.Card)
 	Library func()
 }
 

@@ -30,10 +30,10 @@ func listOf(cards ...source.Card) func(source.ListQuery) (source.Page, error) {
 	}
 }
 
-func catalogPage(st *stand, src source.Source, open func(source.Ref), width, height int) *ui.Tester {
+func catalogPage(st *stand, src source.Source, open func(source.Card), width, height int) *ui.Tester {
 	st.t.Helper()
 	if open == nil {
-		open = func(source.Ref) {}
+		open = func(source.Card) {}
 	}
 	page := catalog.New(catalog.Deps{Source: src, Shelf: st.shelf, Images: st.images, Room: st.Room, Run: st.Run, Detail: open})
 	st.t.Cleanup(page.Close)
@@ -46,7 +46,7 @@ func catalogPage(st *stand, src source.Source, open func(source.Ref), width, hei
 func TestCatalogShowsTheLibrary(t *testing.T) {
 	src := &stub{list: listOf(catalogCards()...)}
 	var opened source.Ref
-	tt := catalogPage(newStand(t), src, func(r source.Ref) { opened = r }, 1440, 900)
+	tt := catalogPage(newStand(t), src, func(c source.Card) { opened = c.Ref }, 1440, 900)
 	want(t, tt, english.Library(), english.CategoryAll(), english.CategoryMovie(), english.CategorySeries(), english.CategoryAnime(),
 		english.CategoryVariety(), english.CategoryShort(), english.FilterAllTitles(), english.FilterFavorites(),
 		english.FilterAllTypes(), english.FilterAllStatus(), english.FilterDefaultSort(),
@@ -125,7 +125,7 @@ func TestCatalogFilters(t *testing.T) {
 func TestCatalogAsAList(t *testing.T) {
 	st := newStand(t)
 	var opened source.Ref
-	tt := catalogPage(st, &stub{list: listOf(catalogCards()...)}, func(r source.Ref) { opened = r }, 1440, 900)
+	tt := catalogPage(st, &stub{list: listOf(catalogCards()...)}, func(c source.Card) { opened = c.Ref }, 1440, 900)
 	click(t, tt, english.ListView())
 	tt.Advance(time.Second)
 	first, second := find(t, tt, "Interstellar"), find(t, tt, "Severance")
@@ -149,7 +149,7 @@ func TestCatalogAsAList(t *testing.T) {
 
 func TestCatalogWaitsFailsAndRetries(t *testing.T) {
 	st, src := newStand(t), &stub{}
-	page := catalog.New(catalog.Deps{Source: src, Shelf: st.shelf, Images: st.images, Room: st.Room, Run: st.Run, Detail: func(source.Ref) {}})
+	page := catalog.New(catalog.Deps{Source: src, Shelf: st.shelf, Images: st.images, Room: st.Room, Run: st.Run, Detail: func(source.Card) {}})
 	src.list = func(source.ListQuery) (source.Page, error) { return source.Page{}, errors.New("boom") }
 	tt := st.open(page.View, 1100, 720)
 	want(t, tt, english.LibraryLoading())

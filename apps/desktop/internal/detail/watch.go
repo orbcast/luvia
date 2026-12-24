@@ -11,8 +11,10 @@ import (
 	"luvia/apps/desktop/internal/controls"
 	"luvia/apps/desktop/internal/design"
 	"luvia/apps/desktop/internal/episodes"
+	"luvia/apps/desktop/internal/ghost"
 	"luvia/apps/desktop/internal/page"
 	"luvia/apps/desktop/internal/picker"
+	"luvia/apps/desktop/internal/shape"
 	"luvia/apps/desktop/internal/source"
 	"luvia/apps/desktop/internal/titles"
 )
@@ -33,8 +35,7 @@ func (v *view) watch() {
 	ui.Column().Style(s.MarginTop(56), s.NoShrink(true)).Children(func() {
 		ui.Row().Style(s.Align(s.Center), s.Justify(s.SpaceBetween), s.Wrap(true), s.GapY(8)).Children(func() {
 			ui.Row().Style(s.Align(s.Center), s.Gap(16)).Children(func() {
-				ui.Text(func() string { return v.m().EpisodesTitle() }).Role(ui.RoleHeading).Level(2).
-					Style(design.Title(32, 48, design.Bold), s.TextColor(design.Ink), s.NoWrap(true))
+				v.episodesTitle()
 				quiet(func() string {
 					n := len(v.items.Get())
 					if n == 0 {
@@ -61,6 +62,18 @@ func (v *view) watch() {
 			}
 		})
 	})
+}
+
+func (v *view) episodesTitle() {
+	ui.Text(func() string { return v.m().EpisodesTitle() }).Role(ui.RoleHeading).Level(2).
+		Style(design.Title(32, 48, design.Bold), s.TextColor(design.Ink), s.NoWrap(true))
+}
+
+// across is how far the numbers reach past the gutters, but for edge, and how
+// many of at least least go in a row.
+func (v *view) across(least, edge float32) (reach func() float32, count func() int) {
+	reach = func() float32 { return min(numberReach, design.PageGutter(v.size.Get().Width)-edge) }
+	return reach, func() int { return min(max(int((v.width()+2*reach())/least), 3), numberColumns) }
 }
 
 func quiet(text func() string) ui.Element {
@@ -98,7 +111,14 @@ func (v *view) playLines() {
 	ui.Show(func() bool { return v.probing.Get() || len(v.lines.Get()) > 0 }, func() {
 		quiet(func() string { return v.m().DetailLineLabel() })
 	})
-	ui.Show(v.probing.Get, func() { quiet(func() string { return v.m().DetailLinesLoading() }).Style(s.PaddingX(12)) }, func() {
+	ui.Show(v.probing.Get, func() {
+		ghost.Wait(func() string { return v.m().DetailLinesLoading() }, func(t *ghost.Tide) {
+			ui.Row().Style(s.Gap(8), s.Height(40), s.Align(s.Center), s.PaddingX(12)).Children(func() {
+				t.Shape(shape.Pill()).Style(s.Size(72, 30))
+				t.Shape(shape.Pill()).Style(s.Size(72, 30))
+			})
+		}).Style(s.Width(s.Auto))
+	}, func() {
 		controls.WordChoice[string]{WordSwitch: controls.WordSwitch[string]{Label: v.m().DetailLineLabel(), Value: v.line.Get, Choose: v.line.Set, Size: controls.Middle},
 			Room: v.lineRoom}.View(func() []controls.Word[string] {
 			var words []controls.Word[string]
@@ -178,10 +198,10 @@ func (v *view) numbers() {
 	if episodes.MaxEP(ui.Untrack(v.items.Get)) >= 100 {
 		least, edge = wideLeast, 8 // the tick beside three digits comes near the window's
 	}
-	reach := func() float32 { return min(numberReach, design.PageGutter(v.size.Get().Width)-edge) }
+	reach, count := v.across(least, edge)
 	ui.Box().Style(s.MarginTop(16), s.MarginX(func() float32 { return -reach() })).Children(func() {
 		picker.Numbers{Large: true,
-			Columns: func() int { return min(max(int((v.width()+2*reach())/least), 3), numberColumns) },
+			Columns: count,
 			Items: func() []picker.Number {
 				var out []picker.Number
 				for _, item := range v.run() {

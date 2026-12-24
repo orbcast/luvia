@@ -15,9 +15,9 @@ import (
 
 var aThursday = time.Date(2026, 11, 12, 9, 0, 0, 0, time.Local)
 
-func followingPage(st *stand, open, play func(source.Ref), width, height int) *ui.Tester {
+func followingPage(st *stand, open, play func(source.Card), width, height int) *ui.Tester {
 	st.t.Helper()
-	nothing := func(source.Ref) {}
+	nothing := func(source.Card) {}
 	if open == nil {
 		open = nothing
 	}
@@ -32,7 +32,7 @@ func TestFollowingDrawsTheLibrary(t *testing.T) {
 		halfway(library.Progress{Media: fakeRef("andor"), Title: "Andor", Episode: source.Episode{Number: 3, Title: "Reckoning"},
 			Position: 12 * time.Minute, Duration: 48 * time.Minute, UpdatedAt: aThursday}))
 	var opened, played source.Ref
-	tt := followingPage(st, func(r source.Ref) { opened = r }, func(r source.Ref) { played = r }, 1440, 1600)
+	tt := followingPage(st, func(c source.Card) { opened = c.Ref }, func(c source.Card) { played = c.Ref }, 1440, 1600)
 	want(t, tt, english.Following(), english.FollowingShows(), "Severance", "Dune Prophecy", "Andor", "Episode 3", "36",
 		english.LibraryCount(2), "Nov 12")
 

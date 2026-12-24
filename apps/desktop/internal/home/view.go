@@ -10,6 +10,7 @@ import (
 
 	"luvia/apps/desktop/internal/controls"
 	"luvia/apps/desktop/internal/design"
+	"luvia/apps/desktop/internal/ghost"
 	"luvia/apps/desktop/internal/library"
 	"luvia/apps/desktop/internal/page"
 	"luvia/apps/desktop/internal/poster"
@@ -40,14 +41,11 @@ func (p *Page) View() {
 		return ""
 	}
 	page.Screen(p.deps.Room(), p.scroll, focus, func() {
-		has := ui.NewMemo(func() bool { return len(p.featured.Get()) > 0 })
-		ui.Show(has, v.content, func() {
+		ui.Show(func() bool { return v.has() || p.loading.Get() }, v.content, func() {
 			page.Column(func() {
 				page.Title(func() string { return v.m().Discover() }).Style(s.MarginBottom(44))
 				ui.Show(func() bool { return p.err.Get() != nil }, v.failure, func() {
-					ui.Show(p.loading, func() { page.Waiting(func() string { return v.m().HomeLoading() }) }, func() {
-						page.Line(func() string { return v.m().LibraryEmpty() })
-					})
+					page.Line(func() string { return v.m().LibraryEmpty() })
 				})
 			})
 		})
@@ -61,11 +59,31 @@ func (v *view) failure() {
 func (v *view) content() {
 	ui.Column().Style(s.NoShrink(true), s.Justify(s.End), s.PaddingBottom(28), s.PaddingX(v.gutter),
 		s.MinHeight(func() s.Length { return s.Px(max(v.size.Get().Height, 560)) })).Children(func() {
-		v.still()
-		v.caption()
+		ui.Show(v.has, func() {
+			v.still()
+			v.caption()
+		}, v.owed)
 		v.continues()
 	})
 	v.days()
+}
+
+func (v *view) has() bool { return len(v.featured.Get()) > 0 }
+
+// owed is the featured title before the source has named one.
+func (v *view) owed() {
+	ghost.Wait(func() string { return v.m().HomeLoading() }, func(t *ghost.Tide) {
+		ui.Column().Style(s.PaddingTop(design.PageTop), s.MarginBottom(40)).Children(func() {
+			t.Shape(shape.Round(28, 22, 26, 24)).Style(s.Width(s.Fill), s.MaxWidth(520), s.Height(104))
+			t.Words(260, 24).Style(s.MarginTop(20))
+			t.Words(640, 26).Style(s.MarginTop(10))
+			t.Words(480, 26)
+			ui.Row().Style(s.MarginTop(28), s.Gap(12)).Children(func() {
+				t.Shape(shape.Round(32, 27, 31, 28)).Style(s.Size(146, 60))
+				t.Shape(shape.Round(32, 27, 31, 28)).Style(s.Size(146, 60))
+			})
+		})
+	})
 }
 
 func (v *view) gutter() float32 { return design.PageGutter(v.size.Get().Width) }
@@ -156,7 +174,7 @@ func (v *view) days() {
 			page.Aside(func() string {
 				i := v.selected.Get()
 				if v.waiting(i) {
-					return v.m().LibraryLoading()
+					return ""
 				}
 				return v.m().Updates(v.count(i, date(i)))
 			})
@@ -165,6 +183,9 @@ func (v *view) days() {
 			i := v.selected.Get()
 			return !v.waiting(i) && v.count(i, date(i)) == 0
 		}
+		ui.Show(func() bool { return v.waiting(v.selected.Get()) }, func() {
+			poster.Ghosts(1, func() string { return v.m().LibraryLoading() })
+		})
 		ui.Show(empty, func() { page.Line(func() string { return v.m().EmptyWeek() }) })
 		v.wall.Grid(func() []poster.Entry {
 			i := v.selected.Get()
@@ -186,14 +207,14 @@ func (v *view) entries(i int, on time.Time) []poster.Entry {
 	m := v.m()
 	var out []poster.Entry
 	for _, u := range v.week.Get()[i].updates {
-		out = append(out, poster.Entry{Ref: u.Ref, Title: u.Title, PosterURL: u.PosterURL, Note: u.Note,
+		out = append(out, poster.Entry{Card: u.Card, Note: u.Note,
 			Badge: titles.Badge(m, u.Card, true), Airing: true})
 	}
 	if len(out) > 0 {
 		return out
 	}
 	for _, f := range followsOn(v.deps.Shelf.Follows(), on) {
-		out = append(out, poster.Entry{Ref: f.Media, Title: f.Title, PosterURL: f.PosterURL,
+		out = append(out, poster.Entry{Card: f.Card(),
 			Note: i18n.FormatDate(v.c.Locale(), f.UpdatedAt, i18n.DateOptions{Skeleton: "MMMd"}), Updated: true})
 	}
 	return out

@@ -11,6 +11,7 @@ import (
 
 	"luvia/apps/desktop/internal/controls"
 	"luvia/apps/desktop/internal/design"
+	"luvia/apps/desktop/internal/ghost"
 	"luvia/apps/desktop/internal/icons"
 	"luvia/apps/desktop/internal/media"
 	"luvia/apps/desktop/internal/shape"
@@ -37,9 +38,7 @@ const (
 
 // Entry is one title of a wall.
 type Entry struct {
-	Ref       source.Ref
-	Title     string
-	PosterURL string
+	source.Card
 	// Note is the line under the title. Updated marks it as the day of an
 	// update, in the accent with a flame.
 	Note    string
@@ -57,7 +56,7 @@ func (e Entry) Key() source.Ref { return e.Ref }
 type Wall struct {
 	Images *media.Loader
 	Shelf  *shelf.Shelf
-	Open   func(source.Ref)
+	Open   func(source.Card)
 }
 
 // Columns is how many covers go across a width: six in the design's window,
@@ -73,18 +72,43 @@ func Columns(width float32) int {
 	return n
 }
 
-// Grid lays entries out as covers of 3:4. word, which may be nil, gives what
-// was typed, shown in the accent.
-func (w Wall) Grid(entries func() []Entry, word func() string) ui.Element {
+// tracks are a wall's columns across the page, and how wide each is.
+func tracks() (count *ui.Memo[int], cell *ui.Memo[float32]) {
 	width := design.ContentWidth()
-	grid := ui.Box().Role(ui.RoleList)
-	count := ui.NewMemo(func() int { return Columns(width()) })
-	cell := ui.NewMemo(func() float32 {
+	count = ui.NewMemo(func() int { return Columns(width()) })
+	cell = ui.NewMemo(func() float32 {
 		n := float32(count.Get())
 		return (width() - (n-1)*columnGap) / n
 	})
+	return count, cell
+}
+
+func lay(grid ui.Element, count *ui.Memo[int]) ui.Element {
 	return grid.Style(s.Columns(func() s.TrackList { return s.Repeat(count.Get(), s.Fr(1)) }),
-		s.GapX(float32(columnGap)), s.GapY(float32(rowGap))).Children(func() {
+		s.GapX(float32(columnGap)), s.GapY(float32(rowGap)))
+}
+
+// Ghosts are rows of covers still to come.
+func Ghosts(rows int, label func() string) ui.Element {
+	count, cell := tracks()
+	return ghost.Wait(label, func(t *ghost.Tide) {
+		lay(ui.Box(), count).Children(func() {
+			ghost.Repeat(func() int { return rows * count.Get() }, func() {
+				ui.Column().Style(s.MinWidth(0)).Children(func() {
+					t.Shape(shape.Round(design.CardRadius)).Style(s.Width(s.Fill), s.Height(func() s.Length { return s.Px(cell.Get() * 4 / 3) }))
+					t.Words(130, titleLine).Style(s.MarginTop(titleGap))
+					t.Words(76, noteLine).Style(s.MarginTop(noteGap))
+				})
+			})
+		})
+	})
+}
+
+// Grid lays entries out as covers of 3:4. word, which may be nil, gives what
+// was typed, shown in the accent.
+func (w Wall) Grid(entries func() []Entry, word func() string) ui.Element {
+	count, cell := tracks()
+	return lay(ui.Box().Role(ui.RoleList), count).Children(func() {
 		ui.For(entries, Entry.Key, func(e Entry) {
 			slot := ui.Box().Role(ui.RoleListItem).Style(s.MinWidth(0),
 				s.Height(func() s.Length { return s.Px(cell.Get()*4/3 + e.caption()) }))
@@ -97,7 +121,7 @@ func (w Wall) Grid(entries func() []Entry, word func() string) ui.Element {
 }
 
 func (w Wall) poster(e Entry, width func() float32, word func() string) {
-	open := func() { w.Open(e.Ref) }
+	open := func() { w.Open(e.Card) }
 	over, focused := ui.NewSignal(false), ui.NewSignal(false)
 	ui.Column().Group().OnHover(over.Set).Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
 		ui.Box().Style(s.Width(s.Fill), s.Height(func() s.Length { return s.Px(width() * 4 / 3) }), s.NoShrink(true)).Children(func() {
