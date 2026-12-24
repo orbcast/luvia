@@ -168,11 +168,10 @@ func TestPosterPlayOverlayPositionIsAbsolute(t *testing.T) {
 	}
 }
 
-func TestPosterDoesNotCropNon2x3Artwork(t *testing.T) {
-	// Serve a wide 4:3 poster (yellow body, red left/right edge stripes) and a
-	// tall 1:2 poster (yellow body, red top/bottom edge stripes). With ui.Cover
-	// in a 2:3 frame, the red stripes are cropped out; with ui.Contain they
-	// stay visible inside the frame.
+func TestPosterFillsFrameWithoutLetterbox(t *testing.T) {
+	// Serve a wide 4:3 poster and a tall 1:2 poster (yellow body, red outer
+	// edge stripes). With ui.Cover in a 2:3 frame, the poster fills the frame
+	// edge-to-edge without leaving empty letterbox bands.
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var img *image.RGBA
 		switch r.URL.Path {
@@ -221,35 +220,27 @@ func TestPosterDoesNotCropNon2x3Artwork(t *testing.T) {
 		}
 	}
 
-	hasRed := func(img *image.RGBA, x0, y0, x1, y1 int) bool {
-		for y := y0; y < y1; y++ {
-			for x := x0; x < x1; x++ {
-				px := img.RGBAAt(x, y)
-				if px.R > 180 && px.G < 80 && px.B < 80 {
-					return true
-				}
-			}
-		}
-		return false
+	isYellow := func(px color.RGBA) bool {
+		return px.R > 180 && px.G > 160 && px.B < 90
 	}
 
 	cases := []struct {
-		name string
-		path string
-		edge func(r ui.Rect) (x0, y0, x1, y1 int)
+		name  string
+		path  string
+		probe func(r ui.Rect) (x, y int)
 	}{
 		{
-			name: "wide poster preserves left edge",
+			name: "wide poster fills top edge without letterbox",
 			path: "/wide.png",
-			edge: func(r ui.Rect) (int, int, int, int) {
-				return int(r.X) + 1, int(r.Y + r.H*0.4), int(r.X) + 20, int(r.Y + r.H*0.6)
+			probe: func(r ui.Rect) (int, int) {
+				return int(r.X + r.W/2), int(r.Y) + 4
 			},
 		},
 		{
-			name: "tall poster preserves top edge",
+			name: "tall poster fills left edge without pillarbox",
 			path: "/tall.png",
-			edge: func(r ui.Rect) (int, int, int, int) {
-				return int(r.X + r.W*0.4), int(r.Y) + 1, int(r.X + r.W*0.6), int(r.Y) + 20
+			probe: func(r ui.Rect) (int, int) {
+				return int(r.X) + 4, int(r.Y + r.H/2)
 			},
 		},
 	}
@@ -275,9 +266,10 @@ func TestPosterDoesNotCropNon2x3Artwork(t *testing.T) {
 			if !ok {
 				t.Fatal("expected poster frame element")
 			}
-			x0, y0, x1, y1 := tc.edge(frameRect)
-			if !hasRed(tt.Image(), x0, y0, x1, y1) {
-				t.Fatalf("expected uncropped red edge stripe inside (%d,%d)-(%d,%d) of frame %+v", x0, y0, x1, y1, frameRect)
+			x, y := tc.probe(frameRect)
+			px := tt.Image().RGBAAt(x, y)
+			if !isYellow(px) {
+				t.Fatalf("expected poster to fill (%d,%d) of frame %+v without empty border, got %+v", x, y, frameRect, px)
 			}
 		})
 	}
