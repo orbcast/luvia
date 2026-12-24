@@ -20,8 +20,8 @@ import (
 //go:embed playintro.apng
 var intro []byte
 
-// holdAfter lets the final frame rest before the window is revealed again.
-const holdAfter = 250 * time.Millisecond
+// holdAfter lets the final frame settle briefly before the window is revealed again.
+const holdAfter = 80 * time.Millisecond
 
 // Controller owns at most one running intro player. Everything here runs on
 // the main thread, like the view and the play actions that call it.
