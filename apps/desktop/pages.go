@@ -5,7 +5,6 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
 	"luvia/apps/desktop/internal/appshell"
@@ -88,23 +87,9 @@ func newPageSet(deps pageDeps) *pageSet {
 		OnDetail:        openTitle,
 		OnBrowseLibrary: func() { deps.shell.Navigate(appshell.Library) },
 	})
-	var playerWin *mygo.Window
 	var allSources []source.Source
 	if deps.profile.rules != nil {
 		allSources = deps.profile.rules.Sources()
-	}
-	closePlayerWin := func() {
-		deps.intro.Stop()
-		deps.intro.SetInvalidate(deps.window.Refresh)
-		if playerWin == nil {
-			return
-		}
-		win := playerWin
-		playerWin = nil
-		win.Close()
-		if w := deps.window.Current(); w != nil && !deps.window.Closing() {
-			w.Focus()
-		}
 	}
 	set.router = screens.New(screens.Deps{
 		Source:  deps.profile.source,
@@ -112,70 +97,27 @@ func newPageSet(deps pageDeps) *pageSet {
 		// The comments a rule carries are usually reviews, which have no
 		// moment to be laid over the picture at. The lookup is what gives the
 		// layer something to draw.
-		Danmaku: danmaku.NewBilibili(nil),
-		Library: deps.profile.library,
-		Images:  deps.profile.images,
-		Cache:   deps.profile.video,
-		Refresh: func() {
-			if w := deps.window.Current(); w != nil && !deps.window.Closing() {
-				w.Invalidate()
-			}
-			if playerWin != nil {
-				playerWin.Invalidate()
-			}
-		},
+		Danmaku:   danmaku.NewBilibili(nil),
+		Library:   deps.profile.library,
+		Images:    deps.profile.images,
+		Cache:     deps.profile.video,
+		Refresh:   deps.window.Refresh,
 		Immersive: deps.shell.SetNavigationHidden,
-		// The player runs in its own native window, so full-screen targets that
-		// window and never disturbs the main application window.
+		// The player brings its own controls, so the window's stay away
+		// there and return with the navigation pages.
 		WindowButtons: deps.shell.SetWindowControlsHidden,
+		// The player's full-screen button takes the main window in and out of
+		// full screen; the router reads it back before every player frame.
 		SetFullScreen: func(on bool) {
-			if playerWin != nil {
-				playerWin.SetFullScreen(on)
+			if w := deps.window.Current(); w != nil {
+				w.SetFullScreen(on)
 			}
 		},
 		WindowFullScreen: func() bool {
-			if playerWin != nil {
-				return playerWin.IsFullScreen()
+			if w := deps.window.Current(); w != nil {
+				return w.IsFullScreen()
 			}
 			return false
-		},
-		OpenPlayerWindow: func(title string, view func(*ui.Context)) {
-			if playerWin != nil {
-				deps.intro.SetInvalidate(playerWin.Invalidate)
-				playerWin.SetTitle(title)
-				playerWin.Show()
-				playerWin.Focus()
-				return
-			}
-			w := mygo.NewWindow(mygo.WindowOptions{
-				Title: title, Width: 1120, Height: 680, MinWidth: 480, MinHeight: 320,
-				StateKey:        "player",
-				TitleBarStyle:   mygo.TitleBarHidden,
-				AutoHideMenuBar: true,
-				Content:         ui.View(view),
-			})
-			playerWin = w
-			deps.intro.SetInvalidate(w.Invalidate)
-			w.OnClosed(func() {
-				if playerWin != w {
-					return
-				}
-				playerWin = nil
-				deps.intro.Stop()
-				deps.intro.SetInvalidate(deps.window.Refresh)
-				set.router.PlayerWindowClosed()
-				if mainWin := deps.window.Current(); mainWin != nil && !deps.window.Closing() {
-					mainWin.Focus()
-				}
-			})
-			w.Show()
-			w.Focus()
-		},
-		ClosePlayerWindow: closePlayerWin,
-		PlayerWindowTitle: func(title string) {
-			if playerWin != nil {
-				playerWin.SetTitle(title)
-			}
 		},
 		// The player's own preferences sit beside the theme and the source
 		// list, in the user data directory.
