@@ -754,3 +754,47 @@ func TestEmptyStateBrowseAndClearActions(t *testing.T) {
 		t.Fatalf("expected cleared keyword, got keyword=%q submitted=%q", page.keyword, page.submitted)
 	}
 }
+
+func TestSearchBoxClearsWindowControls(t *testing.T) {
+	capsuleW := float32(design.WindowControlInset + 3*design.WindowControlWidth + 2*design.WindowControlGap + 2*design.WindowControlPadding)
+	for _, width := range []float32{430, 720, 800, 960, 1100, 1440} {
+		left, _ := margins(width)
+		boxW := searchBoxWidthFor(width)
+		offset := searchBoxOffset(width)
+		boxRight := left + offset + boxW
+		capsuleLeft := width - capsuleW
+		top := searchTopInset(0, width)
+		capsuleBottom := design.ChromeTop(0) + float32(design.WindowControlHeight+2*design.WindowControlPadding)
+		if boxW <= 0 {
+			t.Fatalf("width %v: invalid search box width %v", width, boxW)
+		}
+		if top < capsuleBottom && boxRight > capsuleLeft {
+			t.Fatalf("width %v: search box right (%v) overlaps window controls left (%v) at top %v < %v",
+				width, boxRight, capsuleLeft, top, capsuleBottom)
+		}
+	}
+}
+
+func TestInputClearButtonKeepsLastResults(t *testing.T) {
+	src := &fakeSource{answers: map[string][]source.Card{
+		"dune": {movie("dune", "Dune")},
+	}}
+	page, finished := newPage(t, Deps{Source: src})
+	tt := render(page, 1100, 720, true)
+	tt.Frame()
+
+	page.Search("dune")
+	wait(t, finished)
+	tt.Frame()
+
+	if err := tt.Click("Clear"); err != nil {
+		t.Fatalf("click inline clear button: %v", err)
+	}
+	tt.Frame()
+	if page.keyword != "" {
+		t.Fatalf("expected empty keyword after clear, got %q", page.keyword)
+	}
+	if !tt.HasText("Last search") || !tt.HasText("Dune") {
+		t.Fatalf("expected last results to stay labelled after clear, got %v", tt.Texts())
+	}
+}

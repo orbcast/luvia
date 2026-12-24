@@ -62,9 +62,11 @@ type Page struct {
 	cards []source.Card
 	// searched reports whether a keyword was answered at least once, so the
 	// idle state is told apart from an empty answer.
-	searched bool
-	loading  bool
-	err      error
+	searched     bool
+	loading      bool
+	focused      bool
+	focusPending bool
+	err          error
 	// gen is bumped per request so a late answer can be dropped.
 	gen uint64
 	// timer is the typing debounce in flight, cancelled by a newer keystroke
@@ -95,6 +97,16 @@ func New(deps Deps) *Page {
 		deps.Images.SetChanged(func() { p.invalidate() })
 	}
 	return p
+}
+
+// RequestFocus asks the search input to take keyboard focus on the next frame,
+// so shortcuts like Cmd+F / Ctrl+F work both when already on Search and when
+// jumping here from another page.
+func (p *Page) RequestFocus() {
+	p.mu.Lock()
+	p.focusPending = true
+	p.mu.Unlock()
+	p.invalidate()
 }
 
 // Search runs keyword at once, cancelling any typing debounce first. An empty

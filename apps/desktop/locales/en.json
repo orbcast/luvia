@@ -506,6 +506,10 @@
   "@searchClearQuery": {
     "description": "Lightweight button on empty search state that clears the search input"
   },
+  "searchClearInput": "Clear",
+  "@searchClearInput": {
+    "description": "Inline button inside the search input box that clears the typed text"
+  },
   "episodesUpdating": "Up to episode {count}",
   "@episodesUpdating": {
     "description": "Episodes a show that still airs has reached, as its search card says"

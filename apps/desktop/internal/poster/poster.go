@@ -199,7 +199,7 @@ func (d Deps) artwork(c *ui.Context, t *ui.Theme, card Card, w float32) {
 	if card.PosterURL != "" && d.Images != nil {
 		if bitmap := d.Images.Bitmap(card.PosterURL); bitmap != nil {
 			ui.Image(c, bitmap).Absolute().Left(0).Right(0).Top(0).Bottom(0).
-				Fit(ui.Contain).Transition(imageIn)
+				Fit(ui.Cover).Transition(imageIn)
 			return
 		}
 		if d.Invalidate != nil {

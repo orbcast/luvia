@@ -163,6 +163,7 @@ func main() {
 			// the loader keeps one callback, so the newest set owns it.
 			profile.images.SetChanged(func() { window.Refresh() })
 			shell.SetContent(pages.router.View)
+			shell.SetOnSearch(pages.search.RequestFocus)
 		}
 		applySource(sourceID(profile.source))
 

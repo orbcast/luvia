@@ -2462,6 +2462,20 @@ func (msgs Messages) SearchClearQuery() string {
 	return Catalog.Format(msgs.locale, "searchClearQuery", nil)
 }
 
+// SearchClearInput says "Clear"
+// in the language the app shows.
+//
+// Inline button inside the search input box that clears the typed text
+func SearchClearInput() string { return In(i18n.Locale()).SearchClearInput() }
+
+// SearchClearInput says "Clear"
+// in the language of msgs.
+//
+// Inline button inside the search input box that clears the typed text
+func (msgs Messages) SearchClearInput() string {
+	return Catalog.Format(msgs.locale, "searchClearInput", nil)
+}
+
 // EpisodesUpdating says "Up to episode {count}"
 // in the language the app shows.
 //

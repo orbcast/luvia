@@ -257,6 +257,10 @@
   "@searchClearQuery": {
     "description": "Lightweight button on empty search state that clears the search input"
   },
+  "searchClearInput": "清除",
+  "@searchClearInput": {
+    "description": "Inline button inside the search input box that clears the typed text"
+  },
   "episodesUpdating": "更新至第 {count} 集",
   "@episodesUpdating": {
     "description": "Episodes a show that still airs has reached, as its search card says"

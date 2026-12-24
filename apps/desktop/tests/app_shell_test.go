@@ -264,9 +264,8 @@ func TestAppShellDrawsWindowButtons(t *testing.T) {
 	s := appshell.New()
 	s.SetWindowButtons(appshell.WindowButtons{End: []string{"minimize", "maximize", "close"}})
 	names, bounds := buttons(s)
-	// The capsule floats below the desktop's title bar, one gap under the room
-	// the system's own controls take, the buttons in its padding.
-	ty := design.ChromeTop(28) + design.WindowControlPadding
+	// The frameless window controls sit flush at the top edge of the window.
+	ty := float32(design.WindowControlPadding)
 	if len(names) != 3 {
 		t.Fatalf("a desktop with three window buttons got %v", names)
 	}
