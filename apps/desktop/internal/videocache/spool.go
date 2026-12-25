@@ -108,7 +108,7 @@ type reader struct {
 // is -1 for the end of the object.
 type pull struct {
 	at, end, got int64
-	plain        bool
+	plain, split bool
 	// last is when it brought something, first when it began to, and answer how
 	// long that took.
 	last, first time.Time
@@ -394,7 +394,7 @@ func (s *spool) open(at, end int64, plain bool) {
 // alone would take long: hosts that hold a connection to a pace serve several.
 // The caller holds mu.
 func (s *spool) split(p *pull) {
-	if !s.ranged || s.whole || p.got < splitTrust || len(s.pulls) > lanes+helpers {
+	if !s.ranged || s.whole || p.split || p.got < splitTrust || len(s.pulls) >= lanes+helpers {
 		return
 	}
 	if !slices.ContainsFunc(s.readers, func(r *reader) bool { return r.watch && s.have.until(r.pos) == p.at }) {
@@ -409,6 +409,7 @@ func (s *spool) split(p *pull) {
 	if left < 2*p.answer+splitWait {
 		return
 	}
+	p.split = true
 	for i := int64(helpers); i > 0; i-- {
 		at := p.at + rest*i/(helpers+1)
 		s.open(at, s.gap(at), false)
@@ -627,11 +628,11 @@ func (s *spool) put(p *pull, data []byte) (stop bool, err error) {
 		p.end = p.at // the rest is here already
 	}
 	stop = s.done || p.end >= 0 && p.at >= p.end
-	if s.large() {
-		s.plan(true)
-	}
 	if !stop {
 		s.split(p)
+	}
+	if s.large() {
+		s.plan(true)
 	}
 	due := !s.closing && s.have.total()-s.saved >= saveEvery
 	s.tell()

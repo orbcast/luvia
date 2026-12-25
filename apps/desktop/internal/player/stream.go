@@ -31,6 +31,8 @@ type stream struct {
 	drewAt, warmedAt time.Time
 	// asked is the line the address was asked on, for the next episode.
 	asked string
+	// openedURL is the upstream media URL handed to Cache for the current player.
+	openedURL string
 }
 
 // drop gives up what is being resolved or opened, and the picture.
@@ -46,6 +48,12 @@ func (p *Page) release() {
 	if v := p.player.Peek(); v != nil {
 		p.player.Set(nil)
 		v.Close()
+	}
+	if opened := p.openedURL; opened != "" {
+		p.openedURL = ""
+		if p.deps.Cache != nil {
+			p.deps.Cache.Cancel(opened)
+		}
 	}
 	p.bufferedAt, p.stallAt, p.stallPos, p.drew = time.Time{}, time.Time{}, 0, false
 	p.aim.Set(noAim)
@@ -116,6 +124,7 @@ func (p *Page) resolve() {
 func (p *Page) openStream(episode source.Episode) {
 	url := p.playback.URL
 	if url != "" && p.deps.Cache != nil {
+		p.openedURL = url
 		p.deps.Cache.Prepare(url, p.playback.Headers, p.resume)
 		url = p.deps.Cache.ProxyURLWithHeaders(url, p.playback.Headers)
 	}
