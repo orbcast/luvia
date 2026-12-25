@@ -97,6 +97,10 @@ const (
 	BlurBar   = 24
 )
 
+// MaxImageUpscale is the highest logical-pixel magnification allowed before a
+// picture is treated as low-resolution and drawn heavily blurred.
+const MaxImageUpscale float32 = 1.5
+
 // PageGutter is the margin at a window width.
 func PageGutter(width float32) float32 {
 	switch {

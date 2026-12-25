@@ -8,6 +8,7 @@ import (
 
 	"luvia/apps/desktop/internal/controls"
 	"luvia/apps/desktop/internal/design"
+	"luvia/apps/desktop/internal/media"
 	"luvia/apps/desktop/internal/page"
 	"luvia/apps/desktop/internal/shape"
 	"luvia/apps/desktop/internal/source"
@@ -68,11 +69,11 @@ func (v *view) still() {
 				card, _ := v.card()
 				return still(card)
 			}, func(url string) {
-				art := ui.NewMemo(func() *ui.Bitmap { return v.deps.Images.Backdrop(url) })
+				art := ui.NewMemo(func() media.Art { return v.deps.Images.BackdropArt(url) })
 				// What is drawn outlives the memo while the slide fades away.
 				shown := art.Peek()
 				seen := ui.AnimateTo(func() float32 {
-					if art.Get() == nil {
+					if art.Get().Sharp == nil {
 						return 0
 					}
 					return 1
@@ -80,12 +81,12 @@ func (v *view) still() {
 				ui.Box().Style(controls.Fill, slideFade).Children(func() {
 					pic := ui.Box().Style(controls.Fill, ui.LiveOpacity(seen))
 					pic.Draw(func(p *ui.Painter, r ui.Rect) {
-						if b := shown; b != nil {
+						if b := shape.Pick(shown.Sharp, shown.Blurred, r); b != nil {
 							p.ImageRegion(b, shape.Cover(b, r, 0.5, 0.5), r)
 							page.Quiet(p, v.deps.Room(), r, stillLight)
 						}
 					})
-					ui.Watch(art.Get, func(b, _ *ui.Bitmap) {
+					ui.Watch(art.Get, func(b, _ media.Art) {
 						shown = b
 						pic.Repaint()
 					})

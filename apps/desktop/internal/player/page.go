@@ -24,10 +24,13 @@ import (
 const (
 	requestTimeout = 30 * time.Second
 	// firstFrameTimeout is how long a line may hold the screen without a
-	// picture before the next one is tried. An engine that never delivers its
-	// first frame reports no error, and one whose open never returns is the
-	// same wait.
+	// picture (or without new bytes from cache) before the next one is tried.
+	// An engine that never delivers its first frame reports no error, and one
+	// whose open never returns is the same wait.
 	firstFrameTimeout = 7 * time.Second
+	// firstFrameMaxTimeout bounds the total wait for the first frame when bytes
+	// keep arriving slowly, such as a large MP4 with a multi-megabyte moov box.
+	firstFrameMaxTimeout = 30 * time.Second
 	// stallTimeout is the same for a picture that came and stopped. It is
 	// longer: giving up on it costs the viewer their place.
 	stallTimeout = 10 * time.Second

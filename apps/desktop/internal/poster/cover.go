@@ -33,12 +33,12 @@ func (v Cover) View() ui.Element {
 	if radius == 0 {
 		radius = design.CardRadius
 	}
-	art := ui.NewMemo(func() *ui.Bitmap { return v.Images.Cover(v.URL) })
+	art := ui.NewMemo(func() media.Art { return v.Images.CoverArt(v.URL) })
 	// What is drawn outlives the memo while the cover fades away.
 	shown := art.Peek()
 	// A picture there from the start stands; one arriving later fades in.
 	seen := ui.AnimateTo(func() float32 {
-		if art.Get() == nil {
+		if art.Get().Sharp == nil {
 			return 0
 		}
 		return 1
@@ -52,10 +52,11 @@ func (v Cover) View() ui.Element {
 	return el.Children(func() {
 		still := ui.Box().Style(controls.Fill, ui.LiveOpacity(seen))
 		still.Draw(func(p *ui.Painter, r ui.Rect) {
-			if shown == nil {
+			pic := shape.Pick(shown.Sharp, shown.Blurred, r)
+			if pic == nil {
 				return
 			}
-			shape.Card(p, shown, r, radius)
+			shape.Card(p, pic, r, radius)
 			k := ui.Untrack(light)
 			shape.Dim(p, shape.Round(radius), r, k)
 			shape.Shine(p, shape.Round(radius), r, k)
@@ -63,7 +64,7 @@ func (v Cover) View() ui.Element {
 		if v.Light != nil {
 			ui.Watch(light, func(_, _ float32) { still.Repaint() })
 		}
-		ui.Watch(art.Get, func(b, _ *ui.Bitmap) {
+		ui.Watch(art.Get, func(b, _ media.Art) {
 			shown = b
 			still.Repaint()
 		})

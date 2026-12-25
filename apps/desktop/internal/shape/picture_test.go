@@ -7,6 +7,8 @@ import (
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+
+	"luvia/apps/desktop/internal/design"
 )
 
 func plain(t *testing.T, w, h int, c color.RGBA) *ui.Bitmap {
@@ -67,5 +69,44 @@ func TestCardHasNoSeams(t *testing.T) {
 			t.Fatalf("offset %v: the corner is not cut", off)
 		}
 		tt.Close()
+	}
+}
+
+func TestLowResAndPick(t *testing.T) {
+	cases := []struct {
+		name string
+		w, h int
+		box  ui.Rect
+		want bool
+	}{
+		{"1080p backdrop in 1440x900", 1920, 1080, ui.Rect{W: 1440, H: 900}, false},
+		{"720p backdrop in 1440x900", 1280, 720, ui.Rect{W: 1440, H: 900}, false},
+		{"exact threshold 1.5x", 200, 300, ui.Rect{W: 300, H: 450}, false},
+		{"just over threshold", 199, 300, ui.Rect{W: 300, H: 450}, true},
+		{"480p backdrop in 1440x900", 854, 480, ui.Rect{W: 1440, H: 900}, true},
+		{"600x900 portrait fallback in hero", 600, 900, ui.Rect{W: 1440, H: 900}, true},
+		{"300x400 poster in 200x267 card", 300, 400, ui.Rect{W: 200, H: 267}, false},
+		{"120x160 poster in 200x267 card", 120, 160, ui.Rect{W: 200, H: 267}, true},
+		{"zero box", 10, 10, ui.Rect{}, false},
+	}
+	for _, tc := range cases {
+		sharp := plain(t, tc.w, tc.h, color.RGBA{R: 255, A: 255})
+		blurred := plain(t, 4, 4, color.RGBA{B: 255, A: 255})
+		if got := LowRes(sharp, tc.box); got != tc.want {
+			t.Errorf("%s: LowRes = %v, want %v (MaxImageUpscale=%v)", tc.name, got, tc.want, design.MaxImageUpscale)
+		}
+		wantPic := sharp
+		if tc.want {
+			wantPic = blurred
+		}
+		if got := Pick(sharp, blurred, tc.box); got != wantPic {
+			t.Errorf("%s: Pick chose unexpected bitmap", tc.name)
+		}
+		if got := Pick(sharp, nil, tc.box); got != sharp {
+			t.Errorf("%s: Pick without blurred copy must fall back to sharp", tc.name)
+		}
+	}
+	if LowRes(nil, ui.Rect{W: 100, H: 100}) {
+		t.Error("LowRes(nil) must be false")
 	}
 }

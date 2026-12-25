@@ -19,7 +19,7 @@
 - 更新源走 GitHub release，`updates.github` 指 `orbcast/luvia`，`tagPrefix` 保持默认的 `v`，与应用现有的 `v*` 标签约定一致。仓库里只发这一个应用，不需要独立前缀来把它和别的 release 区分开。
 - 原生窗口而不是网页窗口：同一个窗口、同样的语言与发布说明，但不引入 WebView 依赖，符合应用的 UI 技术栈约束，也让 Linux 不必装 WebKitGTK、Windows 10 不必装 WebView2。
 - 检查保持在后台每日一次（插件默认），启动约 10 秒后进行，这样上次运行之后发的新版在下次打开时就能看到。用户可以「稍后提醒」「跳过此版本」；设置页给一个自动检查开关，应用菜单给一个「检查更新…」入口，对应 Sparkle 的用户心智。
-- 发布说明从仓库根目录的 `CHANGELOG.md` 取，小节标题与 `mygo.json` 的 `version` 对齐。文件存在就必须有这一节，缺了构建失败，避免发出一个没有说明的版本。
+- 发布说明以 `.github/release-notes/vX.Y.Z.md` 双语文件为唯一事实源（GitHub Release 正文直接使用它），根目录 `CHANGELOG.md` 对应 `## <version>` 小节由 `scripts/release/notes.py --sync-changelog` 从中文段同步生成以兼容 `mygo build`；`update-*.json` 更新清单仅在门禁与全部平台构建成功后才由 `publish-metadata` 上传，避免缺包半成品生效。
 - 关闭增量包（`updates.deltas: 0`）：发布页每个平台固定保留 `update-<target>.json` 与全量 `.tar.gz`，避免随历史版本叠加多个 `.delta` 文件；单包约 9–10 MB，全量更新可接受。后续如确需省流量可调回 `1` 或 `3`。
 
 ## 后果

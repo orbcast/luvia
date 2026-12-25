@@ -304,7 +304,7 @@ func (s *spool) plan(ask bool) {
 		return
 	}
 	from := s.have.until(last.pos)
-	if lead := s.pullAt(from); lead != nil && lead.got < leadBytes {
+	if lead := s.pullAt(from); lead != nil && (lead.got < leadBytes || lead.split) {
 		return
 	}
 	for at := from; len(s.pulls) < lanes && at < min(s.size, last.pos+aheadBytes); {
@@ -367,7 +367,7 @@ func (s *spool) gap(at int64) int64 {
 	return end
 }
 
-func (s *spool) open(at, end int64, plain bool) {
+func (s *spool) open(at, end int64, plain bool) *pull {
 	ctx, cancel := context.WithCancel(s.c.ctx)
 	p := &pull{at: at, end: end, plain: plain, last: time.Now(), cancel: cancel}
 	for _, o := range s.pulls {
@@ -388,6 +388,7 @@ func (s *spool) open(at, end int64, plain bool) {
 		err := s.run(ctx, p)
 		s.end(ctx, p, err)
 	}()
+	return p
 }
 
 // split shares the rest of a request a playback waits on among helpers, when it
@@ -412,7 +413,8 @@ func (s *spool) split(p *pull) {
 	p.split = true
 	for i := int64(helpers); i > 0; i-- {
 		at := p.at + rest*i/(helpers+1)
-		s.open(at, s.gap(at), false)
+		child := s.open(at, s.gap(at), false)
+		child.split = true
 	}
 }
 

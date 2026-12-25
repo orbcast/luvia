@@ -22,10 +22,12 @@ type stream struct {
 	lastFailure error
 	resolving   bool
 	// openedAt is when the wait began, bufferedAt when the engine was asked,
-	// and stallAt when the picture was last seen to stop, at stallPos.
-	openedAt, bufferedAt, stallAt time.Time
-	stallPos                      time.Duration
-	drew                          bool
+	// frameProgressAt when new cache bytes were last seen before the first
+	// picture, and stallAt when the picture was last seen to stop, at stallPos.
+	openedAt, bufferedAt, frameProgressAt, stallAt time.Time
+	frameBytes                                     int64
+	stallPos                                       time.Duration
+	drew                                           bool
 	// drewAt is when the first picture came, and warmedAt when the next
 	// episode was last asked for.
 	drewAt, warmedAt time.Time
@@ -55,7 +57,8 @@ func (p *Page) release() {
 			p.deps.Cache.Cancel(opened)
 		}
 	}
-	p.bufferedAt, p.stallAt, p.stallPos, p.drew = time.Time{}, time.Time{}, 0, false
+	p.bufferedAt, p.frameProgressAt, p.frameBytes = time.Time{}, time.Time{}, 0
+	p.stallAt, p.stallPos, p.drew = time.Time{}, 0, false
 	p.aim.Set(noAim)
 }
 
@@ -141,6 +144,11 @@ func (p *Page) openStream(episode source.Episode) {
 		return
 	}
 	p.bufferedAt = p.now()
+	p.frameProgressAt = p.bufferedAt
+	p.frameBytes = 0
+	if p.deps.Cache != nil {
+		p.frameBytes = p.deps.Cache.Transfer().Done
+	}
 	v.SetVolume(p.volume.Peek()).SetMuted(p.muted.Peek()).SetRate(p.rate.Peek())
 	if p.resume > 0 {
 		// Asked before anything loads, it is the only place that does.
@@ -177,6 +185,9 @@ func (p *Page) nextLine() {
 
 // giveUp is the last word once no line is left.
 func (p *Page) giveUp() {
+	if p.line.Peek() == "" && len(p.passed) > 0 {
+		p.line.Set(p.passed[len(p.passed)-1])
+	}
 	why, err := noticeNoFrame, errNoFrame
 	if p.lastFailure != nil {
 		err = p.lastFailure
@@ -220,7 +231,13 @@ func (p *Page) look() {
 		return
 	}
 	if !ui.Untrack(v.Ready) {
-		if p.now().Sub(p.bufferedAt) >= firstFrameTimeout {
+		if p.firstFrameTimedOut() {
+			idle := p.now().Sub(p.frameProgressAt)
+			if p.frameProgressAt.IsZero() {
+				idle = p.now().Sub(p.bufferedAt)
+			}
+			log.Printf("player_first_frame_timeout line=%s elapsed=%s idle=%s bytes=%d",
+				p.line.Peek(), p.now().Sub(p.bufferedAt).Round(time.Millisecond), idle.Round(time.Millisecond), p.frameBytes)
 			p.lastFailure = nil
 			p.nextLine()
 		}
@@ -252,6 +269,24 @@ func (p *Page) look() {
 	if p.playing.Peek() && p.now().Sub(p.kept) >= keepEvery {
 		p.keep()
 	}
+}
+
+// firstFrameTimedOut reports whether waiting for the first picture should give
+// up: quickly after firstFrameTimeout of silence, or after
+// firstFrameMaxTimeout even while bytes keep trickling in.
+func (p *Page) firstFrameTimedOut() bool {
+	now := p.now()
+	if p.deps.Cache != nil {
+		if got := p.deps.Cache.Transfer(); got.Done > 0 && got.Done != p.frameBytes {
+			p.frameBytes = got.Done
+			p.frameProgressAt = now
+		}
+	}
+	sinceProgress := p.frameProgressAt
+	if sinceProgress.IsZero() {
+		sinceProgress = p.bufferedAt
+	}
+	return now.Sub(sinceProgress) >= firstFrameTimeout || now.Sub(p.bufferedAt) >= firstFrameMaxTimeout
 }
 
 // pastTheEnd starts from the beginning a stream asked to begin after its end,

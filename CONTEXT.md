@@ -32,7 +32,7 @@ Luvia 是一个视频播放器项目。仓库按独立应用组织，允许 Go /
 - [ADR 0024](docs/adr/0024-immersive-interface.md)：界面按沉浸式设计稿整体重写，用一颗水滴表示选择、页面底色取自画面；图标改用 Tabler，形状与动效集中定义。
 - [ADR 0025](docs/adr/0025-player-in-its-own-window.md)：播放页使用独立窗口，详情页留在主窗口。
 
-应用自更新走 MyGo 的签名更新链路（[ADR 0022](docs/adr/0022-signed-auto-updates.md)）：`mygo keygen` 的私钥只在发布 secrets 与密码管理器，`mygo build` 给每个平台签出清单与存档，应用侧用 `plugins/updater/native` 的原生窗口验签安装；发布说明取自根目录 `CHANGELOG.md`。
+应用自更新走 MyGo 的签名更新链路（[ADR 0022](docs/adr/0022-signed-auto-updates.md)）：`mygo keygen` 的私钥只在发布 secrets 与密码管理器，`mygo build` 给每个平台签出清单与存档，应用侧用 `plugins/updater/native` 的原生窗口验签安装；发布说明以 `.github/release-notes/vX.Y.Z.md` 双语文件为准，根目录 `CHANGELOG.md` 的对应小节由脚本同步生成以兼容 `mygo build`。
 
 以下属于品牌图标的具体取舍，ADR 0004 只划边界，细节留在这里：图标统一用黑色版（`#080808` + 蓝色标志），不维护深浅两套，开发版靠应用名 “Luvia Dev” 区分；macOS 只给满版方图 + 矢量标志（`AppIcon.icon/` 的 `fill` 为黑、单图层 `mark.svg`），圆角遮罩、玻璃高光、投影交给系统图标栈，`mygo build` 用 `actool` 编译成 `Assets.car` 与 `AppIcon.icns`；超椭圆底图只用于没有系统遮罩的 Windows、Linux 与开发版（`resources/icon.png`）；母版集中在 `assets/icons/`（`mark.svg`、无损 WebP），`make icons` 同步，生成物提交但不手改，WebP 比同名 PNG 小约 40% 且解码后逐像素一致。应用身份 `com.example.luvia` 是模板占位符，`identifier` 同时决定数据目录与单实例锁。
 

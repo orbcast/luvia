@@ -59,8 +59,16 @@ type picture struct {
 	side int
 }
 
+// Art holds a decoded artwork and a small, heavily blurred copy used when the
+// artwork is too small for the box it fills.
+type Art struct {
+	Sharp   *ui.Bitmap
+	Blurred *ui.Bitmap
+}
+
 type entry struct {
 	bitmap  *ui.Bitmap
+	blurred *ui.Bitmap
 	room    Room
 	err     error
 	loading bool
@@ -148,14 +156,27 @@ func (l *Loader) SetRunner(run func(func())) {
 // starts loading it otherwise. It returns nil for an empty URL or one that
 // failed to load. A binding calling it runs again as pictures arrive.
 func (l *Loader) Cover(url string) *ui.Bitmap {
+	return l.CoverArt(url).Sharp
+}
+
+// CoverArt returns the sharp and blurred cover bitmaps at url once decoded, and
+// starts loading otherwise.
+func (l *Loader) CoverArt(url string) Art {
 	l.version.Get()
-	return l.look(picture{url, l.maxSide}).bitmap
+	e := l.look(picture{url, l.maxSide})
+	return Art{Sharp: e.bitmap, Blurred: e.blurred}
 }
 
 // Backdrop is Cover for a picture filling the window.
 func (l *Loader) Backdrop(url string) *ui.Bitmap {
+	return l.BackdropArt(url).Sharp
+}
+
+// BackdropArt is CoverArt for a picture filling the window.
+func (l *Loader) BackdropArt(url string) Art {
 	l.version.Get()
-	return l.look(picture{url, backdropSide}).bitmap
+	e := l.look(picture{url, backdropSide})
+	return Art{Sharp: e.bitmap, Blurred: e.blurred}
 }
 
 // Room returns the page color drawn from the artwork at url, the zero Room until
@@ -360,7 +381,7 @@ func (l *Loader) evict(keep string) {
 func (l *Loader) finish(e *entry, art decoded, err error) {
 	bitmap := art.bitmap
 	l.mu.Lock()
-	e.bitmap, e.room, e.err, e.loading = bitmap, art.room, err, false
+	e.bitmap, e.blurred, e.room, e.err, e.loading = bitmap, art.blurred, art.room, err, false
 	e.used = time.Now()
 	if bitmap != nil {
 		width, height := bitmap.Size()
