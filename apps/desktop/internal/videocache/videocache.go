@@ -347,7 +347,7 @@ func (c *Cache) handle(w http.ResponseWriter, r *http.Request) {
 	}
 	s, err := c.spoolFor(raw)
 	if err != nil {
-		c.fail(w, err)
+		c.fail(w, raw, err)
 		return
 	}
 	defer s.leave()
@@ -363,7 +363,7 @@ func (c *Cache) handle(w http.ResponseWriter, r *http.Request) {
 		c.passthrough(w, r, raw)
 		return
 	case err != nil:
-		c.fail(w, err)
+		c.fail(w, raw, err)
 		return
 	}
 	s.mu.Lock()
@@ -434,8 +434,24 @@ func (c *Cache) serveSpool(w http.ResponseWriter, r *http.Request, s *spool, rea
 	}
 }
 
-func (c *Cache) fail(w http.ResponseWriter, err error) {
-	http.Error(w, "videocache: "+err.Error(), http.StatusBadGateway)
+func (c *Cache) fail(w http.ResponseWriter, raw string, err error) {
+	host := ""
+	if parsed, parseErr := url.Parse(raw); parseErr == nil {
+		host = parsed.Host
+	}
+	shown := safeErr(err)
+	log.Printf("videocache_upstream_failed key=%s host=%s err=%v", keyOf(raw)[:12], host, shown)
+	http.Error(w, "videocache: "+shown.Error(), http.StatusBadGateway)
+}
+
+// safeErr strips URLs (and any signed query tokens) from *url.Error before
+// logging or returning upstream failures.
+func safeErr(err error) error {
+	var urlErr *url.Error
+	if errors.As(err, &urlErr) && urlErr.Err != nil {
+		return urlErr.Err
+	}
+	return err
 }
 
 // looksLikePlaylist checks URL, Content-Type, and leading bytes before deciding
@@ -536,7 +552,7 @@ func partialSize(path string) int64 {
 func (c *Cache) passthrough(w http.ResponseWriter, r *http.Request, raw string) {
 	request, err := http.NewRequestWithContext(r.Context(), http.MethodGet, raw, nil)
 	if err != nil {
-		c.fail(w, err)
+		c.fail(w, raw, err)
 		return
 	}
 	c.setHeaders(request, raw)
@@ -547,7 +563,7 @@ func (c *Cache) passthrough(w http.ResponseWriter, r *http.Request, raw string) 
 	}
 	response, err := c.client.Do(request)
 	if err != nil {
-		c.fail(w, err)
+		c.fail(w, raw, err)
 		return
 	}
 	defer response.Body.Close()
@@ -564,13 +580,13 @@ func (c *Cache) passthrough(w http.ResponseWriter, r *http.Request, raw string) 
 func (c *Cache) serveFile(w http.ResponseWriter, r *http.Request, path, raw string) {
 	file, err := os.Open(path)
 	if err != nil {
-		c.fail(w, err)
+		c.fail(w, raw, err)
 		return
 	}
 	defer file.Close()
 	info, err := file.Stat()
 	if err != nil {
-		c.fail(w, err)
+		c.fail(w, raw, err)
 		return
 	}
 	contentType := contentTypeOf(path, raw)

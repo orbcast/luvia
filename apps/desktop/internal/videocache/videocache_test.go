@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"errors"
 	"io"
+	"log"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -1104,4 +1106,29 @@ func TestProxyTailRangeNotBlockedByWholeStream(t *testing.T) {
 	}
 	unblock()
 	_, _ = io.Copy(io.Discard, resp.Body)
+}
+
+func TestFailLogsUpstreamHostWithoutSignedQuery(t *testing.T) {
+	cache := newCache(t, t.TempDir(), Options{})
+	var buf bytes.Buffer
+	prev := log.Writer()
+	log.SetOutput(&buf)
+	t.Cleanup(func() { log.SetOutput(prev) })
+
+	const raw = "https://cdn.example.com/video.mp4?verify=SECRET_TOKEN"
+	rec := httptest.NewRecorder()
+	cache.fail(rec, raw, &url.Error{Op: "Get", URL: raw, Err: errors.New("dial timeout")})
+
+	if rec.Code != http.StatusBadGateway {
+		t.Fatalf("status = %d, want 502", rec.Code)
+	}
+	logged := buf.String()
+	for _, want := range []string{"videocache_upstream_failed", "host=cdn.example.com", "dial timeout"} {
+		if !strings.Contains(logged, want) {
+			t.Errorf("log %q missing %q", logged, want)
+		}
+	}
+	if strings.Contains(logged, "SECRET_TOKEN") || strings.Contains(rec.Body.String(), "SECRET_TOKEN") {
+		t.Fatalf("signed query leaked: log=%q body=%q", logged, rec.Body.String())
+	}
 }
