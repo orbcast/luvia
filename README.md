@@ -188,13 +188,15 @@ go tool mygo build -platform darwin/arm64 -skip-dmg
 
 每个版本的发布说明取自根目录 [CHANGELOG.md](CHANGELOG.md) 里与 `mygo.json` 的 `version` 同名的小节，缺这一节构建会失败；发版时先改版本号并补上这一节。
 
-`dev` 经 PR 合入 `main`，再在 `main` 上推一个 `v*` tag，就会在 GitHub 托管的 runner 上跑 [release.yml](.github/workflows/release.yml)：先核对 tag 在 `main` 上、与 `mygo.json` 及更新日志一致、所需密钥（secret `KANJU_SECRET`、`MYGO_UPDATER_PRIVATE_KEY`，variable `LUVIA_SEED_SALT`）齐全，过 `make check` 与 `make check-gen` 的门禁，再用各自的原生 runner 把 macOS（arm64 与 amd64 各一台）、Windows 和 Linux 各打一份，连同 `SHA256SUMS.txt` 挂到该 tag 的 Release 上。想重发某个版本时在 Actions 里手动触发 `Release`，填上已存在的 tag 即可。
+`dev` 经 PR 合入 `main`，再在 `main` 上推一个 `v*` tag，就会在 GitHub 托管的 runner 上跑 [release.yml](.github/workflows/release.yml)：先核对 tag 在 `main` 上、与 `mygo.json` 及更新日志一致、所需密钥（secret `KANJU_SECRET`、`MYGO_UPDATER_PRIVATE_KEY`，variable `LUVIA_SEED_SALT`）齐全，过 `make check` 与 `make check-gen` 的门禁，再用各自的原生 runner 打包：macOS 只出 arm64 的 dmg，Windows 出 amd64 的 msi 与免安装 zip，Linux 出 amd64、arm64 两种架构的 deb 与免安装 zip，连同 `SHA256SUMS.txt` 挂到该 tag 的 Release 上。想重发某个版本时在 Actions 里手动触发 `Release`，填上已存在的 tag 即可。
 
 ```bash
 git tag v0.2.0 && git push origin v0.2.0
 ```
 
-不用等 tag 也能拿到临时产物：本地 `make build` 会构建当前平台；CI 的 `macos / build` 只验证能打包，不留产物。别人用你的版本时直接下 Release 里的压缩包，解压即可运行，不需要在自己机器上编译。
+不用等 tag 也能拿到临时产物：本地 `make build` 会构建当前平台；CI 的 `macos / build` 与 `package / *` 只验证能打包，后者还会实际安装并卸载 deb 与 msi，都不留产物。
+
+msi 按用户装到 `%LOCALAPPDATA%\Programs\Luvia`，不需要管理员权限，装好后照常自动更新；自动更新不改安装器的登记，「设置 → 应用」里显示的仍是当初安装的版本号。deb 装到 `/opt/luvia`，需要 GTK 4.14（Ubuntu 24.04 及以上），应用写不了这个目录，因此不会自动更新，升级要重新下载安装。打包脚本在 [apps/desktop/packaging/](apps/desktop/packaging/)。
 
 macOS 产物未签名时首次打开会被 Gatekeeper 拦下，右键“打开”或在“系统设置 → 隐私与安全性”里放行；要免去这一步就得配好证书与公证。
 

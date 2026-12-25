@@ -13,16 +13,18 @@ Release workflow for `orbcast/luvia` desktop (`apps/desktop`). Follow every guar
 A complete release tag `vX.Y.Z` on `origin/main` triggers `.github/workflows/release.yml`, which runs:
 
 1. `gate` on `ubuntu-latest` (tag ancestry on `origin/main`, tag matches `mygo.json` and `CHANGELOG.md`, credentials are set, `make check`, `make check-gen`).
-2. Parallel `build` matrix across `darwin/arm64`, `darwin/amd64`, `windows/amd64`, and `linux/amd64`.
+2. Parallel `build` matrix across `darwin/arm64` (`macos-26`), `windows/amd64`, `linux/amd64`, and `linux/arm64`.
 3. `publish` on `ubuntu-latest` (idempotent: uploads missing assets and refreshes `SHA256SUMS.txt`, always uploading `update-*.json` manifests last).
 
-Expected GitHub Release asset set (**13 files total** when `updates.deltas` is `0`):
+Expected GitHub Release asset set (**16 files total** when `updates.deltas` is `0`):
 
-- 4 manifests: `update-{darwin-amd64,darwin-arm64,linux-amd64,windows-amd64}.json`
-- 4 updater archives: `luvia-X.Y.Z-{darwin-amd64,darwin-arm64,linux-amd64,windows-amd64}.tar.gz` (each verified in CI to contain `access.seed`)
-- 2 macOS installers: `luvia-X.Y.Z-{amd64,arm64}.dmg` (no duplicate `luvia-macos-*.zip`)
-- 2 clean portable archives: `luvia-linux-amd64.zip`, `luvia-windows-amd64.zip` (packed strictly from `.mygo-files`, typically ~9–10 MB each; no `.tar.gz`, `.deb`, `.rpm`, `update-*.json`, `PKGBUILD`, or `install.sh`)
-- 1 checksum file: `SHA256SUMS.txt` (covers the 2 `.dmg` and 2 `.zip` installers)
+- 4 manifests: `update-{darwin-arm64,linux-amd64,linux-arm64,windows-amd64}.json`
+- 4 updater archives: `luvia-X.Y.Z-{darwin-arm64,linux-amd64,linux-arm64,windows-amd64}.tar.gz` (each verified in CI to contain `access.seed`)
+- 1 macOS installer: `luvia-X.Y.Z-arm64.dmg` (Apple silicon only; no `luvia-macos-*.zip`)
+- 1 Windows installer: `luvia-X.Y.Z-amd64.msi` (installed and removed in CI)
+- 2 Linux packages: `luvia_X.Y.Z_{amd64,arm64}.deb` (installed and removed in CI)
+- 3 clean portable archives: `luvia-linux-{amd64,arm64}.zip`, `luvia-windows-amd64.zip` (packed strictly from `.mygo-files`, typically ~9–11 MB each; no nested packages or update files)
+- 1 checksum file: `SHA256SUMS.txt` (covers the `.dmg`, `.msi`, `.deb` and `.zip` files)
 
 Do not re-enable `updates.deltas` or re-introduce macOS `.zip` artifacts unless the user explicitly asks to change the release layout (keep `docs/adr/0022-signed-auto-updates.md` in sync if changed).
 
@@ -78,7 +80,7 @@ gh pr create --base main --head release/vX.Y.Z \
   --body "将 dev 合入 main 并发布 vX.Y.Z。"
 ```
 
-Inspect PR checks (`gh pr checks <pr>`). `docs and repository rules` and the `linux / *` jobs run fast on `ubuntu-latest` and must pass (`linux / check` runs what the release gate runs). Note that the `macos / *` jobs run on `macos-latest` and may queue long or get cancelled with `runnerName: null`; if it is not a required check and the Linux checks pass, you may merge without `--admin`:
+Inspect PR checks (`gh pr checks <pr>`). `docs and repository rules` and the `linux / *` jobs run fast on `ubuntu-latest` and must pass (`linux / check` runs what the release gate runs). Note that the `macos / *` jobs run on `macos-26` and may queue long or get cancelled with `runnerName: null`; if it is not a required check and the Linux checks pass, you may merge without `--admin`:
 
 ```bash
 gh pr merge <pr> --merge
@@ -133,8 +135,8 @@ gh release view vX.Y.Z --json url,assets \
 ```
 
 Confirm:
-- Total asset count is `13` (for all 4 platforms with `deltas: 0`).
+- Total asset count is `16` (for all 4 platforms with `deltas: 0`).
 - No `.delta` files and no `luvia-macos-*.zip` files are present.
-- `luvia-linux-amd64.zip` and `luvia-windows-amd64.zip` are ~9–10 MB (not 28–38 MB).
-- `SHA256SUMS.txt`, all 4 `update-*.json`, all 4 `.tar.gz`, and both `.dmg` files are present.
+- The three `.zip` files are ~9–11 MB (not 28–38 MB).
+- `SHA256SUMS.txt`, all 4 `update-*.json`, all 4 `.tar.gz`, the `.dmg`, the `.msi`, and both `.deb` files are present.
 - Report exact commit short hashes, PR number/URL, Release run URL, Release page URL, asset count, and any platform still pending or backfilled.
