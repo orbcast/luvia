@@ -507,3 +507,58 @@ func TestPicturesBandsAreDark(t *testing.T) {
 		}
 	}
 }
+
+func TestReleaseCancelsCacheTransfer(t *testing.T) {
+	sent := &atomic.Int64{}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		const size = 20 << 20
+		w.Header().Set("Accept-Ranges", "bytes")
+		w.Header().Set("Content-Type", "video/mp4")
+		w.Header().Set("Content-Range", "bytes 0-20971519/20971520")
+		w.WriteHeader(http.StatusPartialContent)
+		chunk := make([]byte, 64<<10)
+		copy(chunk[4:], "ftypisom")
+		for {
+			if _, err := w.Write(chunk); err != nil {
+				return
+			}
+			sent.Add(int64(len(chunk)))
+			if f, ok := w.(http.Flusher); ok {
+				f.Flush()
+			}
+			select {
+			case <-time.After(30 * time.Millisecond):
+			case <-r.Context().Done():
+				return
+			}
+		}
+	}))
+	t.Cleanup(server.Close)
+
+	cache, err := videocache.New(t.TempDir(), videocache.Options{AllowPrivate: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = cache.Close() })
+
+	src := newFilm(t, season(1))
+	src.resolve = func(e source.Episode, _ string) (source.Playback, error) {
+		return source.Playback{URL: server.URL + "/slow.mp4", Line: source.Line{ID: "l1"}, Lines: []source.Line{{ID: "l1"}}}, nil
+	}
+	st := set(t, src, func(d *Deps) { d.Cache = cache })
+	st.page.Open(source.Detail{Ref: filmRef}, src.list, 0, "l1")
+	st.settle()
+	if st.page.openedURL != server.URL+"/slow.mp4" {
+		t.Fatalf("openedURL = %q, want %q", st.page.openedURL, server.URL+"/slow.mp4")
+	}
+
+	st.page.release()
+	if st.page.openedURL != "" {
+		t.Fatalf("openedURL not cleared on release: %q", st.page.openedURL)
+	}
+	afterRelease := sent.Load()
+	time.Sleep(150 * time.Millisecond)
+	if later := sent.Load(); later > afterRelease+256<<10 {
+		t.Fatalf("cache kept downloading after player release: %d -> %d", afterRelease, later)
+	}
+}

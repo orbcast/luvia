@@ -207,6 +207,27 @@ func (c *Cache) Probe(ctx context.Context, raw string, headers map[string]string
 	return true
 }
 
+// Cancel stops background transfers kept alive for a playback of raw that has
+// been dropped or switched away from, while leaving already-downloaded bytes on
+// disk so returning to the line resumes from them.
+func (c *Cache) Cancel(raw string) {
+	if c == nil || raw == "" {
+		return
+	}
+	c.spoolMu.Lock()
+	s := c.spools[keyOf(raw)]
+	c.spoolMu.Unlock()
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	s.kept = false
+	if len(s.readers) == 0 {
+		s.stop(func(*pull) bool { return true })
+	}
+	s.mu.Unlock()
+}
+
 // Prepare fetches what a playback of raw from at on asks for first, so that it
 // is on its way before the player has read a byte.
 func (c *Cache) Prepare(raw string, headers map[string]string, at time.Duration) {

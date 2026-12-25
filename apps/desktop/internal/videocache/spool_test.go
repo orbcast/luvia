@@ -359,3 +359,83 @@ func TestASlowSegmentIsSharedAmongConnections(t *testing.T) {
 		t.Fatalf("a fetch ahead took %d requests", n-3)
 	}
 }
+
+// A slow first chunk splits at most once instead of cascading into extra
+// concurrent requests that compete with the initial range.
+func TestSlowChunkSplitsOnlyOnce(t *testing.T) {
+	f, server := newFilm(t, 20<<20, 40*time.Millisecond)
+	cache := newCache(t, t.TempDir(), Options{Client: server.Client()})
+	raw := server.URL + "/film.mp4"
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, cache.ProxyURL(raw), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if _, err := io.ReadFull(resp.Body, make([]byte, 512<<10)); err != nil {
+		t.Fatal(err)
+	}
+	cancel()
+	cache.Cancel(raw)
+	if asks := f.asked(); len(asks) > 1+helpers {
+		t.Fatalf("first chunk cascaded to %d requests (max %d): %v", len(asks), 1+helpers, asks)
+	}
+}
+
+// Cancelling a playback stops background transfers that were kept alive for it,
+// while leaving any bytes already fetched on disk.
+func TestCancelStopsKeptPlaybackPullsAndKeepsPartialBytes(t *testing.T) {
+	f, server := newFilm(t, 40<<20, 40*time.Millisecond)
+	cache := newCache(t, t.TempDir(), Options{Client: server.Client()})
+	raw := server.URL + "/film.mp4"
+
+	ctx, cancel := context.WithCancel(t.Context())
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, cache.ProxyURL(raw), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Range", "bytes=0-524287")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := io.ReadFull(resp.Body, make([]byte, 128<<10)); err != nil {
+		resp.Body.Close()
+		t.Fatal(err)
+	}
+	cancel()
+	resp.Body.Close()
+
+	part := cache.partOf(keyOf(raw))
+	waitFor(t, func() bool {
+		s := cache.running(part)
+		if s == nil {
+			return true
+		}
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		return len(s.readers) == 0
+	})
+	cache.Cancel(raw)
+	waitFor(t, func() bool { return cache.running(part) == nil })
+
+	f.mu.Lock()
+	afterCancel := f.sent
+	f.mu.Unlock()
+	time.Sleep(150 * time.Millisecond)
+	f.mu.Lock()
+	later := f.sent
+	f.mu.Unlock()
+	if later > afterCancel+256<<10 {
+		t.Fatalf("cancelled playback kept downloading: sent %d -> %d", afterCancel, later)
+	}
+	if note := readNote(part); note.Have.total() == 0 {
+		t.Fatalf("expected downloaded prefix to remain on disk after Cancel, got %+v", note)
+	}
+}
