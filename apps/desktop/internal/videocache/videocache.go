@@ -83,6 +83,8 @@ type Cache struct {
 	client       *http.Client
 	allowPrivate bool
 	lookupIP     func(context.Context, string) ([]net.IPAddr, error)
+	proxyMu      sync.RWMutex
+	proxyAddrs   map[string]struct{}
 
 	listener net.Listener
 	server   *http.Server
@@ -162,7 +164,7 @@ func New(dir string, opts Options) (*Cache, error) {
 		dialer := &net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}
 		c.client = &http.Client{
 			Transport: &http.Transport{
-				Proxy:                 http.ProxyFromEnvironment,
+				Proxy:                 c.wrapProxy(http.ProxyFromEnvironment),
 				DialContext:           c.dialContext(dialer),
 				TLSHandshakeTimeout:   10 * time.Second,
 				ResponseHeaderTimeout: 30 * time.Second,

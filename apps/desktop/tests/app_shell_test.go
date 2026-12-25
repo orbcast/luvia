@@ -179,17 +179,21 @@ func TestAppShellDrawsTheDesktopsButtons(t *testing.T) {
 	}
 }
 
-// TestWindowButtonsStayOverATitle covers the page over the others.
+// TestWindowButtonsStayOverATitle covers the page over the others, including
+// when the window and its button layout arrive after the view first mounted.
 func TestWindowButtonsStayOverATitle(t *testing.T) {
 	sh := newShell(t)
-	sh.SetWindow(nil, mygo.WindowButtons{End: []string{"minimize", "maximize", "close"}})
 	tt := openShell(t, sh, 1100, 720)
+	sh.SetWindow(nil, mygo.WindowButtons{End: []string{"minimize", "maximize", "close"}})
 	for _, screen := range []appshell.Screen{appshell.ScreenTitle, appshell.ScreenPages} {
 		sh.Show(screen)
 		tt.Advance(time.Second)
 		if got := len(drawnButtons(tt)); got != 3 {
 			t.Fatalf("screen %v has %d window buttons, want 3", screen, got)
 		}
+	}
+	if u := tt.Untracked(); len(u) != 0 {
+		t.Fatalf("untracked signal reads: %v", u)
 	}
 }
 
