@@ -179,6 +179,21 @@ func TestAppShellDrawsTheDesktopsButtons(t *testing.T) {
 	}
 }
 
+// TestWindowButtonsArriveAfterTheView covers the order of the main window: making
+// it builds the view, and only then is there a window to name to the shell.
+func TestWindowButtonsArriveAfterTheView(t *testing.T) {
+	sh := newShell(t)
+	tt := openShell(t, sh, 1100, 720)
+	if got := len(drawnButtons(tt)); got != 0 {
+		t.Fatalf("%d window buttons before there is a window", got)
+	}
+	sh.SetWindow(nil, mygo.WindowButtons{End: []string{"minimize", "maximize", "close"}})
+	tt.Frame()
+	if got := len(drawnButtons(tt)); got != 3 {
+		t.Fatalf("%d window buttons once the window is named, want 3", got)
+	}
+}
+
 // TestWindowButtonsStayOverATitle covers the page over the others, including
 // when the window and its button layout arrive after the view first mounted.
 func TestWindowButtonsStayOverATitle(t *testing.T) {
