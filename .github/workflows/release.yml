@@ -58,8 +58,8 @@ jobs:
             exit 1
           fi
           echo "Verified tag $TAG is on main"
-      # tag、应用版本与更新日志对不上，或缺密钥时，在这里就停，不等各平台构建完。
-      - name: Verify version, changelog and credentials
+      # tag、应用版本、双语发布说明、CHANGELOG 同步与凭据缺一不可，在这里就停，不等各平台构建完。
+      - name: Verify version, release notes, changelog and credentials
         shell: bash
         env:
           INPUT_TAG: ${{ inputs.tag }}
@@ -71,13 +71,16 @@ jobs:
           set -euo pipefail
           version="${INPUT_TAG:-$REF_NAME}"
           version="${version#v}"
-          app="$(python3 -c 'import json; print(json.load(open("apps/desktop/mygo.json"))["version"])')"
+          app="$(python3 -B -c 'import json; print(json.load(open("apps/desktop/mygo.json"))["version"])')"
           bad=0
           if [ "$app" != "$version" ]; then
             echo "::error::tag 是 $version，mygo.json 是 $app"; bad=1
           fi
-          if ! awk -v v="$version" '$1 == "##" && ($2 == v || $2 == "[" v "]") { found = 1 } END { exit !found }' CHANGELOG.md; then
-            echo "::error::CHANGELOG.md 没有 $version 这一节"; bad=1
+          if ! python3 -B scripts/release/notes.py --check --version "$version"; then
+            echo "::error::.github/release-notes/v$version.md 未通过门禁"; bad=1
+          fi
+          if ! python3 -B scripts/release/notes.py --check-changelog --version "$version"; then
+            echo "::error::CHANGELOG.md 未与 .github/release-notes/v$version.md 同步"; bad=1
           fi
           for name in KANJU_SECRET MYGO_UPDATER_PRIVATE_KEY LUVIA_SEED_SALT; do
             if [ -z "${!name}" ]; then echo "::error::仓库没有配置 $name"; bad=1; fi
@@ -443,29 +446,26 @@ jobs:
           retention-days: 30
 
   publish:
-    name: publish
-    # 一个平台的 runner 排不上队不该把已经打好的包压着不发：矩阵里任何一条
-    # 失败或取消，其余照发，缺口记在发布说明里。
+    name: publish installers
+    # 安装包与更新归档逐平台上传，不因某个平台的 runner 排不上队压着其余平台的安装包。
+    # update-*.json 更新清单单独放在 publish-metadata job，只有全部平台成功才上线，
+    # 避免已装客户端读到缺包半成品。
     needs: [gate, build]
     if: always() && needs.gate.result == 'success'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.tag || github.ref }}
 
-      - name: Note what is missing
-        id: missing
+      - name: Record incomplete build matrix in summary
         env:
           RESULT: ${{ needs.build.result }}
         run: |
-          if [ "$RESULT" = "success" ]; then
-            echo "note=" >> "$GITHUB_OUTPUT"
-            exit 0
+          if [ "$RESULT" != "success" ]; then
+            echo "部分平台构建未成功（build: $RESULT）。已先上传成功平台的安装包；update-*.json 更新清单将在全部平台补齐后由 publish-metadata 上传。" >> "$GITHUB_STEP_SUMMARY"
           fi
-          echo "note=一次或多平台没有构建成功（build: $RESULT），本页可能缺少某个平台的包，稍后重跑 Release 会补齐。" >> "$GITHUB_OUTPUT"
 
-      # 两份 artifact 不合并：安装包（给人下载的 dmg、msi、deb 与 zip）与更新文件（给已装的
-      # 应用读的清单、存档与差分）在发布页上是两类东西，混在一起既算不清
-      # 校验和，也容易让下载的人选错。
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
@@ -474,15 +474,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p dist updates
-          # 一个平台的更新文件缺失（该平台的 build 失败）不该拦住其余平台：
-          # 已经成功的平台照样补发清单，缺的那份下面点名。一个都没有才是真的
-          # 没东西可发。
           find artifacts -path '*-updates/*' -type f -exec cp {} updates/ \; || true
-          if ! ls updates/update-*.json >/dev/null 2>&1; then
-            echo "没有任何平台的更新清单，这次发布不会让已装的应用更新" >&2
-            ls -R artifacts >&2
-            exit 1
-          fi
           find artifacts \( -name '*.zip' -o -name '*.dmg' -o -name '*.deb' -o -name '*.msi' \) -exec cp -n {} dist/ \; || true
           (
             cd dist
@@ -493,13 +485,17 @@ jobs:
               cat SHA256SUMS.txt
             fi
           )
+          if [ ! -f dist/SHA256SUMS.txt ] && [ -z "$(ls -A updates 2>/dev/null || true)" ]; then
+            echo "没有任何平台的构建产物可发布" >&2
+            ls -R artifacts >&2
+            exit 1
+          fi
           echo "--- updates ---"
           ls -la updates
 
-      - name: Publish release
+      - name: Publish release installers and archives
         env:
           GH_TOKEN: ${{ github.token }}
-          NOTE: ${{ steps.missing.outputs.note }}
           INPUT_TAG: ${{ inputs.tag }}
           REF_NAME: ${{ github.ref_name }}
         run: |
@@ -508,18 +504,18 @@ jobs:
           if [ -n "${INPUT_TAG:-}" ]; then
             TAG="$INPUT_TAG"
           fi
-          export TAG
-          # 先传更新文件里的清单以外的东西（各平台的存档、差分），最后传
-          # 清单：应用读到清单时它指的文件必须已经在了，否则会下载失败。
-          # 用数组而不是单词拆分，中文差分文件名带空格时也不会被拆碎。
+          version="${TAG#v}"
+          notes_file=".github/release-notes/v${version}.md"
+          if [ ! -f "$notes_file" ]; then
+            echo "::error::缺少发布说明文件 $notes_file" >&2
+            exit 1
+          fi
+          # 这里只上传安装包、SHA256SUMS.txt 与更新存档（.tar.gz / .delta），
+          # 不上传 update-*.json 清单；清单由 publish-metadata 在全部平台成功后上线。
           files=()
           while IFS= read -r f; do files+=("$f"); done < <(ls updates/* 2>/dev/null | grep -v 'update-.*\.json$' || true)
-          manifests=()
-          while IFS= read -r f; do manifests+=("$f"); done < <(ls updates/update-*.json 2>/dev/null || true)
           shopt -s nullglob
           installers=(dist/*.zip dist/*.dmg dist/*.deb dist/*.msi)
-          # 已经发过就只补附件：重跑 Release 时不该因为 tag 已用而失败。清单
-          # 最后传，它一旦可读，这一版就对已装的应用生效。
           if gh release view "$TAG" >/dev/null 2>&1; then
             if [ ${#files[@]} -gt 0 ] || [ ${#installers[@]} -gt 0 ]; then
               gh release upload "$TAG" "${files[@]}" "${installers[@]}" --clobber
@@ -527,20 +523,54 @@ jobs:
             if [ -f dist/SHA256SUMS.txt ]; then
               gh release upload "$TAG" dist/SHA256SUMS.txt --clobber
             fi
-            gh release upload "$TAG" "${manifests[@]}" --clobber
+            gh release edit "$TAG" --notes-file "$notes_file"
           else
-            # 先建 release 但只挂安装包，随后补更新文件，最后补清单。
             extra=()
             if [ -f dist/SHA256SUMS.txt ]; then
               extra+=(dist/SHA256SUMS.txt)
             fi
             gh release create "$TAG" \
-              --title "$TAG" \
-              --generate-notes \
-              --notes "$NOTE" \
+              --title "Luvia $version" \
+              --notes-file "$notes_file" \
               "${installers[@]}" "${extra[@]}"
             if [ ${#files[@]} -gt 0 ]; then
               gh release upload "$TAG" "${files[@]}" --clobber
             fi
-            gh release upload "$TAG" "${manifests[@]}" --clobber
           fi
+
+  publish-metadata:
+    name: publish update metadata
+    # 与 open-vetta 一致：只有门禁、所有平台构建与安装包发布全部成功，才上传
+    # update-*.json 清单，确保已装客户端不会看到半成品更新。
+    needs: [gate, build, publish]
+    runs-on: ubuntu-latest
+    concurrency:
+      group: release-metadata-${{ inputs.tag || github.ref_name }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: '*-updates'
+          path: artifacts
+
+      - name: Upload update manifests
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_TAG: ${{ inputs.tag }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          TAG="$REF_NAME"
+          if [ -n "${INPUT_TAG:-}" ]; then
+            TAG="$INPUT_TAG"
+          fi
+          mkdir -p manifests
+          find artifacts -name 'update-*.json' -type f -exec cp {} manifests/ \;
+          manifests=(manifests/update-*.json)
+          if [ ! -e "${manifests[0]}" ]; then
+            echo "没有找到任何 update-*.json 清单" >&2
+            ls -R artifacts >&2
+            exit 1
+          fi
+          ls -la manifests
+          gh release upload "$TAG" "${manifests[@]}" --clobber
