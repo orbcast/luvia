@@ -1,7 +1,8 @@
 name: Release
 
 # 全部在 GitHub 托管的 runner 上执行。流程：dev 经 PR 合入 main，在 main 上打 v* tag，
-# 本流程校验、构建四个平台并发布。
+# 本流程校验、构建各平台并发布：macOS arm64（dmg）、Windows amd64（msi、zip）、
+# Linux amd64 与 arm64（deb、zip）。
 #
 # 需要的仓库配置（Settings → Secrets and variables → Actions，用 gh 维护）：
 #   secret   KANJU_SECRET               源规则签名密钥，封装进安装包
@@ -27,7 +28,7 @@ concurrency:
 
 jobs:
   # 发布前先过一遍门禁（仅 git、静态检查、CGO_ENABLED=0 测试与生成物一致性，
-  # 不依赖 macOS 工具链），避免被 macos-latest 队列卡住导致整条发版超时。
+  # 不依赖 macOS 工具链），避免被 macOS 队列卡住导致整条发版超时。
   gate:
     name: gate
     runs-on: ubuntu-latest
@@ -57,7 +58,7 @@ jobs:
             exit 1
           fi
           echo "Verified tag $TAG is on main"
-      # tag、应用版本与更新日志对不上，或缺密钥时，在这里就停，不等四个平台构建完。
+      # tag、应用版本与更新日志对不上，或缺密钥时，在这里就停，不等各平台构建完。
       - name: Verify version, changelog and credentials
         shell: bash
         env:
@@ -102,25 +103,21 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # 两个 Mac 平台都在 Intel 的 macos-15 上出：macos-15-arm64 这条托管队列
-          # 长期分不到机器（job 的 runner_name 恒为空，等到 cancel），一个平台不来
-          # 就换另一种办法。实测在 Intel 机器上交叉编 darwin/arm64 能出完整的
-          # Luvia.app（Mach-O arm64 + Info.plist + luvia-rules），只跳过需要
-          # Xcode 26 的 AppIcon.icon 与需要 macOS 的 dmg，而 AppIcon.icns 照旧生成。
-          # 代价是未签名，本来就未签名，Gatekeeper 一样要右键打开。
-          # 标签里的 arm64 才是 Apple silicon：macos-15 是 Intel 机器。macos-13 已退役。
-          - os: macos-15
+          # macOS 只发 Apple silicon。macos-26 是 arm64 机器，自带编译 AppIcon.icon
+          # 需要的 Xcode 26。
+          - os: macos-26
             platform: darwin/arm64
             artifact: luvia-macos-arm64
-          - os: macos-15
-            platform: darwin/amd64
-            artifact: luvia-macos-amd64
           - os: windows-latest
             platform: windows/amd64
             artifact: luvia-windows-amd64
           - os: ubuntu-latest
             platform: linux/amd64
             artifact: luvia-linux-amd64
+          # 用 arm64 原生机器，deb 才能在本机装一遍验证。
+          - os: ubuntu-24.04-arm
+            platform: linux/arm64
+            artifact: luvia-linux-arm64
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v5
@@ -164,7 +161,8 @@ jobs:
           trap 'rm -f resources/access.seed' EXIT
           salt_flag="-X luvia/apps/desktop/internal/preferences.releaseSeedSalt=$LUVIA_SEED_SALT"
           go run -tags prodseed -ldflags "$salt_flag" ./cmd/seedpack -out resources/access.seed
-          go tool mygo build -platform ${{ matrix.platform }}
+          # Windows 发 MSI，不出 NSIS 安装包；dmg 由后面的步骤制作并验签。
+          go tool mygo build -skip-installer -skip-dmg -platform ${{ matrix.platform }}
           dir="build/$(echo '${{ matrix.platform }}' | tr / -)"
           rules="$(find "$dir" -type d -name luvia-rules | head -1)"
           if [ -z "$rules" ]; then
@@ -201,10 +199,9 @@ jobs:
             -ldflags "-X luvia/apps/desktop/internal/preferences.releaseSeedSalt=$LUVIA_SEED_SALT" \
             ./cmd/seedcheck
 
-      # 交叉编出来的 arm64 包不经过本机自检，至少要确认二进制真是指令集：
-      # 编错了架构在这一步就红，不留到用户那台 Mac 上才炸。
+      # 编错了架构在这一步就红，不留到用户那台机器上才炸。Linux 由 check-deb.sh 核对。
       - name: Verify the binary arch matches
-        if: runner.os != 'Windows'
+        if: runner.os == 'macOS'
         shell: bash
         working-directory: apps/desktop
         env:
@@ -367,6 +364,28 @@ jobs:
           hdiutil detach "$mount"
           ls -la "$dmg"
 
+      - name: Build and verify Linux deb
+        if: startsWith(matrix.platform, 'linux/')
+        shell: bash
+        env:
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          set -euo pipefail
+          arch="${PLATFORM##*/}"
+          cp "apps/desktop/build/linux-$arch"/*.deb .
+          dpkg-deb -c ./*.deb | grep '/opt/luvia/access.seed$' || { echo "deb 里缺少 access.seed" >&2; exit 1; }
+          bash apps/desktop/packaging/linux/check-deb.sh ./*.deb "$arch"
+
+      # check-msi.ps1 按 .mygo-files 逐个核对装好的文件，access.seed 也在其中。
+      - name: Build and verify Windows MSI
+        if: startsWith(matrix.platform, 'windows/')
+        shell: pwsh
+        run: |
+          $version = (Get-Content apps/desktop/mygo.json -Raw | ConvertFrom-Json).version
+          $msi = "luvia-$version-amd64.msi"
+          ./apps/desktop/packaging/windows/build-msi.ps1 -BuildDir apps/desktop/build/windows-amd64 -Out $msi
+          ./apps/desktop/packaging/windows/check-msi.ps1 -Msi $msi -BuildDir apps/desktop/build/windows-amd64
+
       # 更新文件跟 zip 一起传：清单和各平台的存档、差分包装成一个小包，
       # 发布时跟安装包一起上传到同一个 release。清单必须最后上传，这里
       # 只是把文件搛到 artifact 里，后上传的顺序在 publish 里保证。
@@ -401,7 +420,10 @@ jobs:
         if: "!startsWith(matrix.platform, 'darwin/')"
         with:
           name: ${{ matrix.artifact }}
-          path: ${{ matrix.artifact }}.zip
+          path: |
+            ${{ matrix.artifact }}.zip
+            *.deb
+            *.msi
           if-no-files-found: error
           retention-days: 30
 
@@ -441,7 +463,7 @@ jobs:
           fi
           echo "note=一次或多平台没有构建成功（build: $RESULT），本页可能缺少某个平台的包，稍后重跑 Release 会补齐。" >> "$GITHUB_OUTPUT"
 
-      # 两份 artifact 不合并：安装包（给人下载的 zip）与更新文件（给已装的
+      # 两份 artifact 不合并：安装包（给人下载的 dmg、msi、deb 与 zip）与更新文件（给已装的
       # 应用读的清单、存档与差分）在发布页上是两类东西，混在一起既算不清
       # 校验和，也容易让下载的人选错。
       - uses: actions/download-artifact@v4
@@ -461,11 +483,11 @@ jobs:
             ls -R artifacts >&2
             exit 1
           fi
-          find artifacts \( -name '*.zip' -o -name '*.dmg' \) -exec cp -n {} dist/ \; || true
+          find artifacts \( -name '*.zip' -o -name '*.dmg' -o -name '*.deb' -o -name '*.msi' \) -exec cp -n {} dist/ \; || true
           (
             cd dist
             shopt -s nullglob
-            installers=(*.zip *.dmg)
+            installers=(*.zip *.dmg *.deb *.msi)
             if [ ${#installers[@]} -gt 0 ]; then
               sha256sum "${installers[@]}" > SHA256SUMS.txt
               cat SHA256SUMS.txt
@@ -495,7 +517,7 @@ jobs:
           manifests=()
           while IFS= read -r f; do manifests+=("$f"); done < <(ls updates/update-*.json 2>/dev/null || true)
           shopt -s nullglob
-          installers=(dist/*.zip dist/*.dmg)
+          installers=(dist/*.zip dist/*.dmg dist/*.deb dist/*.msi)
           # 已经发过就只补附件：重跑 Release 时不该因为 tag 已用而失败。清单
           # 最后传，它一旦可读，这一版就对已装的应用生效。
           if gh release view "$TAG" >/dev/null 2>&1; then

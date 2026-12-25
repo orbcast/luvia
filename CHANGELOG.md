@@ -4,6 +4,12 @@
 
 写在这里的读者是已经装了应用的人：说清对自己有什么影响，不必复述实现细节。
 
+## 0.7.2
+
+- 新增：Linux 提供 amd64 与 arm64 两种架构的 deb 安装包和免安装压缩包，Windows 提供 amd64 的 MSI 安装包。
+- 修复：Linux deb 安装包将 `gstreamer1.0-libav` 与 `gstreamer1.0-plugins-bad` 设为必需依赖，避免精简系统缺少 HLS/MPEG-TS 解复用与视频解析插件导致播放失败，同时移除不再需要的 WebKitGTK 依赖。
+- 变更：macOS 安装包改为仅提供 Apple silicon（arm64）版本，不再发布 Intel Mac（amd64）新版本与更新清单。
+
 ## 0.7.1
 
 - 修复：Linux NVIDIA 显卡环境下滚动或停留时出现屏闪、撕裂、重影或顶部导航消失的问题。

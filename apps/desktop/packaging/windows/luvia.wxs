@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 由 build-msi.ps1 调用。按用户安装到 %LOCALAPPDATA%\Programs\Luvia：不需要管理员权限，
+     应用也能写自己的目录，自动更新才可用（docs/adr/0022-signed-auto-updates.md）。
+     UpgradeCode 是升级时认出旧版本的依据，发布后不能改。 -->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs" xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
+  <Package Name="Luvia" Manufacturer="Luvia" Version="$(Version)" Scope="perUser"
+           UpgradeCode="6E0B7C5D-3C0E-4B57-9A53-2D1F4E8A9C71">
+    <MajorUpgrade DowngradeErrorMessage="A newer version of Luvia is already installed." />
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+
+    <!-- 自动更新会就地替换文件，安装器默认不覆盖它们，升级后会缺文件；a 表示一律覆盖。 -->
+    <Property Id="REINSTALLMODE" Value="amus" />
+    <Property Id="ARPNOMODIFY" Value="1" />
+    <Icon Id="Luvia.ico" SourceFile="$(IconFile)" />
+    <Property Id="ARPPRODUCTICON" Value="Luvia.ico" />
+
+    <!-- 自动更新新增的文件不在安装器的记录里，卸载时按记住的目录整个清掉。 -->
+    <Property Id="INSTALLEDFOLDER">
+      <RegistrySearch Id="FindInstalledFolder" Root="HKCU" Key="Software\Luvia\Installer"
+                      Name="InstallFolder" Type="directory" />
+    </Property>
+
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="ProgramsFolder" Name="Programs">
+        <Directory Id="INSTALLFOLDER" Name="Luvia" />
+      </Directory>
+    </StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder" />
+    <StandardDirectory Id="DesktopFolder" />
+
+    <Feature Id="Main">
+      <Files Directory="INSTALLFOLDER" Include="$(SourceDir)\**" />
+
+      <Component Directory="INSTALLFOLDER" Guid="B0B5B0A9-1E0B-4C3C-8A59-7F6D2C94E3A8">
+        <RegistryValue Root="HKCU" Key="Software\Luvia\Installer" Name="InstallFolder"
+                       Type="string" Value="[INSTALLFOLDER]" KeyPath="yes" />
+        <util:RemoveFolderEx On="uninstall" Property="INSTALLEDFOLDER" />
+        <!-- 不用 Advertise：那种快捷方式会触发修复，把自动更新过的应用退回旧文件。 -->
+        <Shortcut Id="StartMenuShortcut" Directory="ProgramMenuFolder" Name="Luvia"
+                  Target="[INSTALLFOLDER]Luvia.exe" WorkingDirectory="INSTALLFOLDER" />
+        <Shortcut Id="DesktopShortcut" Directory="DesktopFolder" Name="Luvia"
+                  Target="[INSTALLFOLDER]Luvia.exe" WorkingDirectory="INSTALLFOLDER" />
+      </Component>
+    </Feature>
+  </Package>
+</Wix>
