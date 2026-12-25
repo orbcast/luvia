@@ -13,7 +13,21 @@
   },
   "linux": {
     "webview": false,
-    "formats": ["deb"]
+    "formats": ["deb"],
+    "depends": {
+      "deb": [
+        "gstreamer1.0-libav",
+        "gstreamer1.0-plugins-bad"
+      ],
+      "rpm": [
+        "gstreamer1-plugin-libav",
+        "gstreamer1-plugins-bad-free"
+      ],
+      "arch": [
+        "gst-libav",
+        "gst-plugins-bad"
+      ]
+    }
   },
   "resources": [
     "../luvia-rules"
