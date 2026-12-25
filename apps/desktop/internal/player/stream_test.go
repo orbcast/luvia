@@ -1,6 +1,7 @@
 package player
 
 import (
+	"context"
 	"errors"
 	"io"
 	"net/http"
@@ -560,5 +561,267 @@ func TestReleaseCancelsCacheTransfer(t *testing.T) {
 	time.Sleep(150 * time.Millisecond)
 	if later := sent.Load(); later > afterRelease+256<<10 {
 		t.Fatalf("cache kept downloading after player release: %d -> %d", afterRelease, later)
+	}
+}
+
+// TestPlayerExtendsFirstFrameWhileBytesArrive covers a slow large MP4 whose
+// opening moov box takes longer than firstFrameTimeout: while bytes keep
+// arriving from cache, the player keeps waiting up to firstFrameMaxTimeout,
+// and still fails over after firstFrameTimeout of silence.
+func TestPlayerExtendsFirstFrameWhileBytesArrive(t *testing.T) {
+	tick := make(chan struct{})
+	done := make(chan struct{})
+	t.Cleanup(func() { close(done) })
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Accept-Ranges", "bytes")
+		w.Header().Set("Content-Type", "video/mp4")
+		w.Header().Set("Content-Range", "bytes 0-20971519/20971520")
+		w.WriteHeader(http.StatusPartialContent)
+		chunk := make([]byte, 64<<10)
+		copy(chunk[4:], "ftypisom")
+		for {
+			if _, err := w.Write(chunk); err != nil {
+				return
+			}
+			if f, ok := w.(http.Flusher); ok {
+				f.Flush()
+			}
+			select {
+			case <-tick:
+			case <-r.Context().Done():
+				return
+			case <-done:
+				return
+			}
+		}
+	}))
+	t.Cleanup(server.Close)
+
+	cache, err := videocache.New(t.TempDir(), videocache.Options{AllowPrivate: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = cache.Close() })
+
+	var engines []*mute
+	var openedProxy string
+	src := newFilm(t, season(1))
+	src.resolve = func(e source.Episode, line string) (source.Playback, error) {
+		if line == "" {
+			line = src.lines[0].ID
+		}
+		return source.Playback{
+			URL:   server.URL + "/" + line + ".mp4",
+			Line:  source.Line{ID: line, Label: line},
+			Lines: src.lines,
+		}, nil
+	}
+	st := play(t, src, func(d *Deps) {
+		d.Cache = cache
+		d.OpenVideo = func(u string) (*ui.VideoPlayer, error) {
+			if openedProxy == "" {
+				openedProxy = u
+			}
+			engines = append(engines, &mute{})
+			return ui.NewEngineVideoPlayer(engines[len(engines)-1]), nil
+		}
+	})
+	// Simulate the video engine reading from the local proxy so Cache tracks a watch transfer.
+	reqCtx, reqCancel := context.WithCancel(t.Context())
+	defer reqCancel()
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, openedProxy, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() {
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			return
+		}
+		defer resp.Body.Close()
+		_, _ = io.Copy(io.Discard, resp.Body)
+	}()
+
+	// Probe already pulled the initial 64 KiB before the watch reader arrived,
+	// so release one more chunk after the reader joins to start mover.Write.
+	waitForTransferAdvance := func(prev int64) int64 {
+		t.Helper()
+		deadline := time.Now().Add(3 * time.Second)
+		for time.Now().Before(deadline) {
+			if got := cache.Transfer().Done; got > prev {
+				return got
+			}
+			select {
+			case tick <- struct{}{}:
+			default:
+			}
+			time.Sleep(15 * time.Millisecond)
+		}
+		t.Fatalf("cache transfer did not advance past %d", prev)
+		return prev
+	}
+
+	seen := waitForTransferAdvance(0)
+	st.pass(5*time.Second, false)
+	if len(engines) != 1 {
+		t.Fatalf("switched line before idle timeout: %d engines", len(engines))
+	}
+
+	// Deliver another chunk after progressTick so Transfer().Done advances.
+	time.Sleep(550 * time.Millisecond)
+	tick <- struct{}{}
+	seen = waitForTransferAdvance(seen)
+	st.pass(5*time.Second, false)
+	if len(engines) != 1 {
+		t.Fatalf("switched line at 10s even though bytes kept arriving: %d engines", len(engines))
+	}
+	st.want(english.Preparing())
+
+	// Going silent for firstFrameTimeout still fails over promptly.
+	st.pass(firstFrameTimeout, false)
+	st.settle()
+	if len(engines) != 2 {
+		t.Fatalf("did not switch line after %s of silence: %d engines", firstFrameTimeout, len(engines))
+	}
+}
+
+// TestPlayerCapsFirstFrameWaitAtMaxTimeout ensures a trickling stream that
+// never renders a frame still fails over once firstFrameMaxTimeout elapses.
+func TestPlayerCapsFirstFrameWaitAtMaxTimeout(t *testing.T) {
+	tick := make(chan struct{})
+	done := make(chan struct{})
+	t.Cleanup(func() { close(done) })
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Accept-Ranges", "bytes")
+		w.Header().Set("Content-Type", "video/mp4")
+		w.Header().Set("Content-Range", "bytes 0-20971519/20971520")
+		w.WriteHeader(http.StatusPartialContent)
+		chunk := make([]byte, 64<<10)
+		copy(chunk[4:], "ftypisom")
+		for {
+			if _, err := w.Write(chunk); err != nil {
+				return
+			}
+			if f, ok := w.(http.Flusher); ok {
+				f.Flush()
+			}
+			select {
+			case <-tick:
+			case <-r.Context().Done():
+				return
+			case <-done:
+				return
+			}
+		}
+	}))
+	t.Cleanup(server.Close)
+
+	cache, err := videocache.New(t.TempDir(), videocache.Options{AllowPrivate: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = cache.Close() })
+
+	var engines []*mute
+	var openedProxy string
+	src := newFilm(t, season(1))
+	src.resolve = func(e source.Episode, line string) (source.Playback, error) {
+		if line == "" {
+			line = src.lines[0].ID
+		}
+		return source.Playback{
+			URL:   server.URL + "/" + line + ".mp4",
+			Line:  source.Line{ID: line, Label: line},
+			Lines: src.lines,
+		}, nil
+	}
+	st := play(t, src, func(d *Deps) {
+		d.Cache = cache
+		d.OpenVideo = func(u string) (*ui.VideoPlayer, error) {
+			if openedProxy == "" {
+				openedProxy = u
+			}
+			engines = append(engines, &mute{})
+			return ui.NewEngineVideoPlayer(engines[len(engines)-1]), nil
+		}
+	})
+	reqCtx, reqCancel := context.WithCancel(t.Context())
+	defer reqCancel()
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, openedProxy, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() {
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			return
+		}
+		defer resp.Body.Close()
+		_, _ = io.Copy(io.Discard, resp.Body)
+	}()
+
+	seen := int64(0)
+	for step := range 5 {
+		if step > 0 {
+			time.Sleep(550 * time.Millisecond)
+		}
+		deadline := time.Now().Add(3 * time.Second)
+		advanced := false
+		for time.Now().Before(deadline) {
+			if got := cache.Transfer().Done; got > seen {
+				seen = got
+				advanced = true
+				break
+			}
+			select {
+			case tick <- struct{}{}:
+			default:
+			}
+			time.Sleep(15 * time.Millisecond)
+		}
+		if !advanced {
+			t.Fatalf("step %d: cache transfer did not advance past %d", step, seen)
+		}
+		st.pass(5*time.Second, false)
+	}
+	// 25s < firstFrameMaxTimeout (30s): still waiting while bytes arrive.
+	if len(engines) != 1 {
+		t.Fatalf("switched line before max timeout: %d engines", len(engines))
+	}
+	time.Sleep(550 * time.Millisecond)
+	select {
+	case tick <- struct{}{}:
+	default:
+	}
+	st.pass(6*time.Second, false)
+	st.settle()
+	if len(engines) != 2 {
+		t.Fatalf("did not switch line after %s max timeout: %d engines", firstFrameMaxTimeout, len(engines))
+	}
+}
+
+// TestPlayerKeepsLastLineWhenAllLinesExhausted ensures giving up after a
+// failover leaves the last tried line selected instead of blanking the picker.
+func TestPlayerKeepsLastLineWhenAllLinesExhausted(t *testing.T) {
+	src := newFilm(t, season(1))
+	src.lines = []source.Line{{ID: "l1", Label: "Line 1"}, {ID: "l2", Label: "Line 2"}}
+	bad := httptest.NewServer(http.NotFoundHandler())
+	t.Cleanup(bad.Close)
+	src.resolve = func(_ source.Episode, line string) (source.Playback, error) {
+		if line == "l2" {
+			return source.Playback{URL: bad.URL + "/missing.mp4", Line: src.lines[1], Lines: src.lines}, nil
+		}
+		return source.Playback{URL: src.base + "/l1.mp4", Line: src.lines[0], Lines: src.lines}, nil
+	}
+	st := play(t, src, func(d *Deps) {
+		d.OpenVideo = func(string) (*ui.VideoPlayer, error) {
+			return ui.NewEngineVideoPlayer(&mute{}), nil
+		}
+	})
+	st.pass(firstFrameTimeout+time.Second, false)
+	st.settle()
+	st.want(english.NoPicture())
+	if got := st.page.line.Peek(); got != "l1" {
+		t.Fatalf("line after giveUp = %q, want %q", got, "l1")
 	}
 }

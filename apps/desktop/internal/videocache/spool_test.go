@@ -388,6 +388,110 @@ func TestSlowChunkSplitsOnlyOnce(t *testing.T) {
 	}
 }
 
+// Once a chunk has been split, its helper pulls must not split again and plan
+// must not jump past the first chunk while a split pull still blocks the reader.
+func TestSplitChildrenDoNotCascadeAndPlanWaitsForHole(t *testing.T) {
+	const size = 20 << 20
+	data := make([]byte, size)
+	for i := 0; i+4 <= size; i += 4 {
+		binary.LittleEndian.PutUint32(data[i:], uint32(i))
+	}
+	var mu sync.Mutex
+	var asks []string
+	var child1From int64 = -1
+	release := make(chan struct{})
+	child1Ready := make(chan struct{})
+	var readyOnce sync.Once
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		rng := r.Header.Get("Range")
+		mu.Lock()
+		asks = append(asks, rng)
+		var from, to int64 = 0, size - 1
+		code := http.StatusOK
+		if n, _ := fmt.Sscanf(rng, "bytes=%d-%d", &from, &to); n > 0 {
+			to = min(to, size-1)
+			code = http.StatusPartialContent
+			w.Header().Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", from, to, size))
+		}
+		if from > 0 && from < 2<<20 && child1From < 0 {
+			child1From = from
+		}
+		isChild1 := from == child1From && from > 0
+		mu.Unlock()
+		w.Header().Set("Accept-Ranges", "bytes")
+		w.Header().Set("Content-Type", "video/mp4")
+		w.Header().Set("Content-Length", fmt.Sprint(to-from+1))
+		w.WriteHeader(code)
+		for at := from; at <= to; {
+			n, err := w.Write(data[at:min(at+64<<10, to+1)])
+			if err != nil {
+				return
+			}
+			at += int64(n)
+			w.(http.Flusher).Flush()
+			if from == 0 {
+				// Slow enough to trigger split() on the initial chunk.
+				select {
+				case <-time.After(40 * time.Millisecond):
+				case <-r.Context().Done():
+					return
+				}
+			}
+			if isChild1 && at-from >= 512<<10 {
+				// Hold child1 open after exceeding both splitTrust and leadBytes.
+				readyOnce.Do(func() { close(child1Ready) })
+				select {
+				case <-release:
+				case <-r.Context().Done():
+					return
+				}
+			}
+		}
+	}))
+	t.Cleanup(server.Close)
+
+	cache := newCache(t, t.TempDir(), Options{Client: server.Client()})
+	raw := server.URL + "/film.mp4"
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, cache.ProxyURL(raw), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() {
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			return
+		}
+		defer resp.Body.Close()
+		_, _ = io.Copy(io.Discard, resp.Body)
+	}()
+
+	select {
+	case <-child1Ready:
+	case <-time.After(5 * time.Second):
+		t.Fatal("child1 did not reach 512 KiB")
+	}
+	// Give split()/plan() ample time to misbehave while child1 blocks the reader.
+	time.Sleep(600 * time.Millisecond)
+
+	mu.Lock()
+	got := append([]string(nil), asks...)
+	mu.Unlock()
+	if len(got) != 1+helpers {
+		t.Fatalf("expected exactly %d requests while split hole is open, got %d: %v", 1+helpers, len(got), got)
+	}
+	for _, ask := range got {
+		var from int64
+		if _, err := fmt.Sscanf(ask, "bytes=%d-", &from); err == nil && from >= chunkBytes {
+			t.Fatalf("plan jumped ahead to %q while split hole was still open: %v", ask, got)
+		}
+	}
+	close(release)
+	cancel()
+	cache.Cancel(raw)
+}
+
 // Cancelling a playback stops background transfers that were kept alive for it,
 // while leaving any bytes already fetched on disk.
 func TestCancelStopsKeptPlaybackPullsAndKeepsPartialBytes(t *testing.T) {
