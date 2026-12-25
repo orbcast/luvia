@@ -11,6 +11,10 @@
   "macos": {
     "icon": "AppIcon.icon"
   },
+  "linux": {
+    "webview": false,
+    "formats": ["deb"]
+  },
   "resources": [
     "../luvia-rules"
   ],

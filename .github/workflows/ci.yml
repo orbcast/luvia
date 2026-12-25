@@ -55,7 +55,7 @@ jobs:
   # 只留必须在 macOS 上跑的两件事，互不等待。
   macos:
     name: macos / ${{ matrix.name }}
-    runs-on: macos-latest
+    runs-on: macos-26
     strategy:
       fail-fast: false
       matrix:
@@ -72,3 +72,43 @@ jobs:
           cache-dependency-path: apps/desktop/go.sum
       - name: Run make ${{ matrix.name }}
         run: ${{ matrix.run }}
+
+  # 安装包在发版前就要能打、能装、能卸。这里不带密钥与更新签名，产物不保留。
+  packages:
+    name: package / ${{ matrix.platform }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            platform: linux/amd64
+          - os: ubuntu-24.04-arm
+            platform: linux/arm64
+          - os: windows-latest
+            platform: windows/amd64
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: apps/desktop/go.mod
+          cache-dependency-path: apps/desktop/go.sum
+      - name: Build
+        working-directory: apps/desktop
+        run: go tool mygo build -skip-installer -platform ${{ matrix.platform }}
+      - name: Install and remove the deb
+        if: runner.os == 'Linux'
+        working-directory: apps/desktop
+        env:
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          arch="${PLATFORM##*/}"
+          bash packaging/linux/check-deb.sh "build/linux-$arch"/*.deb "$arch"
+      - name: Build, install and remove the MSI
+        if: runner.os == 'Windows'
+        working-directory: apps/desktop
+        shell: pwsh
+        run: |
+          $msi = Join-Path $env:RUNNER_TEMP 'luvia.msi'
+          ./packaging/windows/build-msi.ps1 -BuildDir build/windows-amd64 -Out $msi
+          ./packaging/windows/check-msi.ps1 -Msi $msi -BuildDir build/windows-amd64
