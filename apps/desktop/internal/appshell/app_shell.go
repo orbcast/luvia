@@ -4,6 +4,8 @@
 package appshell
 
 import (
+	"slices"
+
 	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -82,7 +84,11 @@ type Shell struct {
 	onSearch   func()
 
 	window *mygo.Window
-	layout mygo.WindowButtons
+	layout *ui.Signal[mygo.WindowButtons]
+}
+
+func sameButtons(a, b mygo.WindowButtons) bool {
+	return slices.Equal(a.Start, b.Start) && slices.Equal(a.End, b.End)
 }
 
 // New makes a shell whose ground takes its colors from images.
@@ -90,6 +96,7 @@ func New(images *media.Loader) *Shell {
 	return &Shell{
 		images: images, page: ui.NewSignal(Discover), screen: ui.NewSignal(ScreenPages),
 		content: ui.NewSignal[*Content](nil),
+		layout:  ui.NewSignalFunc(mygo.WindowButtons{}, sameButtons),
 	}
 }
 
@@ -99,7 +106,11 @@ func (sh *Shell) Room() *room.Room { return sh.room }
 // SetWindow names the window the drawn buttons act on, and the buttons to draw:
 // none where the system draws its own.
 func (sh *Shell) SetWindow(w *mygo.Window, layout mygo.WindowButtons) {
-	sh.window, sh.layout = w, layout
+	sh.window = w
+	sh.layout.Set(mygo.WindowButtons{
+		Start: slices.Clone(layout.Start),
+		End:   slices.Clone(layout.End),
+	})
 }
 
 // SetContent replaces what the window shows.
@@ -177,12 +188,14 @@ func (sh *Shell) View() {
 		})
 		sh.dragStrip()
 		ui.Show(func() bool { return sh.screen.Get() == ScreenPages }, sh.navigation)
-		titlebar.Buttons(sh.layout, func() titlebar.Window {
-			if sh.window == nil {
-				return nil
-			}
-			return sh.window
-		}, titlebar.Look{Ink: design.Ink, Hover: design.VeilStrong}, titlebar.Edge)
+		ui.Dynamic(func() {
+			titlebar.Buttons(sh.layout.Get(), func() titlebar.Window {
+				if sh.window == nil {
+					return nil
+				}
+				return sh.window
+			}, titlebar.Look{Ink: design.Ink, Hover: design.VeilStrong}, titlebar.Edge)
+		})
 	})
 }
 

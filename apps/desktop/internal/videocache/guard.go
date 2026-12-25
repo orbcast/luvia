@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"net"
+	"net/http"
 	"net/url"
 	"strings"
 )
@@ -49,9 +50,56 @@ func (c *Cache) checkTarget(parsed *url.URL) error {
 	return nil
 }
 
+func (c *Cache) wrapProxy(fn func(*http.Request) (*url.URL, error)) func(*http.Request) (*url.URL, error) {
+	return func(req *http.Request) (*url.URL, error) {
+		proxyURL, err := fn(req)
+		if err != nil || proxyURL == nil {
+			return proxyURL, err
+		}
+		if addr := proxyHostPort(proxyURL); addr != "" {
+			c.proxyMu.Lock()
+			if c.proxyAddrs == nil {
+				c.proxyAddrs = map[string]struct{}{}
+			}
+			c.proxyAddrs[addr] = struct{}{}
+			c.proxyMu.Unlock()
+		}
+		return proxyURL, nil
+	}
+}
+
+func (c *Cache) isProxyAddr(addr string) bool {
+	key := strings.ToLower(addr)
+	c.proxyMu.RLock()
+	_, ok := c.proxyAddrs[key]
+	c.proxyMu.RUnlock()
+	return ok
+}
+
+func proxyHostPort(u *url.URL) string {
+	host := strings.ToLower(u.Hostname())
+	if host == "" {
+		return ""
+	}
+	port := u.Port()
+	if port == "" {
+		switch strings.ToLower(u.Scheme) {
+		case "http":
+			port = "80"
+		case "https":
+			port = "443"
+		case "socks5", "socks5h":
+			port = "1080"
+		default:
+			return ""
+		}
+	}
+	return net.JoinHostPort(host, port)
+}
+
 func (c *Cache) dialContext(dialer *net.Dialer) func(context.Context, string, string) (net.Conn, error) {
 	return func(ctx context.Context, network, addr string) (net.Conn, error) {
-		if c.allowPrivate {
+		if c.allowPrivate || c.isProxyAddr(addr) {
 			return dialer.DialContext(ctx, network, addr)
 		}
 		host, port, err := net.SplitHostPort(addr)
