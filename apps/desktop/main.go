@@ -130,9 +130,11 @@ func (a *application) newWindow() appwindow.Window {
 		TrafficLightPosition: &mygo.Point{X: titlebar.LightsX, Y: titlebar.LightsY},
 		Content:              ui.View(a.shell.View),
 	})
+	// Set the window and its button layout before NativeHandle() can flush the
+	// queued mount and run Shell.View().
+	a.shell.SetWindow(w, drawnButtons())
 	titlebar.GrowLights(w.NativeHandle())
 	w.OnLeaveFullScreen(func() { titlebar.GrowLights(w.NativeHandle()) })
-	a.shell.SetWindow(w, drawnButtons())
 	return w
 }
 
