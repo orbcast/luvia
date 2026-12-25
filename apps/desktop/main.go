@@ -22,6 +22,7 @@ import (
 )
 
 func main() {
+	configureLinuxVulkanSync()
 	// Updates are signed by `mygo build` and verified with the public key in
 	// mygo.json, so a release downloaded from anywhere else cannot be
 	// installed.
