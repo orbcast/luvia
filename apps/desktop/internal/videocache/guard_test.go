@@ -3,8 +3,12 @@ package videocache
 import (
 	"context"
 	"errors"
+	"io"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"net/url"
+	"strings"
 	"testing"
 	"time"
 )
@@ -148,5 +152,75 @@ func TestGuardTokenAndNilIP(t *testing.T) {
 	c.token = tok
 	if !c.checkToken(tok) || c.checkToken(tok+"x") {
 		t.Fatal("checkToken did not match expected token")
+	}
+}
+
+func TestLoopbackEnvProxyAllowedWhileDirectPrivateBlocked(t *testing.T) {
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "video/mp4")
+		_, _ = io.WriteString(w, "proxied-video")
+	}))
+	defer proxy.Close()
+
+	t.Setenv("HTTP_PROXY", proxy.URL)
+	t.Setenv("http_proxy", proxy.URL)
+	t.Setenv("NO_PROXY", "")
+	t.Setenv("no_proxy", "")
+
+	c, err := New(t.TempDir(), Options{})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	defer c.Close()
+
+	// Going through the configured loopback HTTP proxy to a public hostname must work.
+	resp, err := http.Get(c.ProxyURL("http://media.example.com/clip.mp4"))
+	if err != nil {
+		t.Fatalf("GET via cache proxy: %v", err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != http.StatusOK || string(body) != "proxied-video" {
+		t.Fatalf("status=%d body=%q, want 200 %q", resp.StatusCode, body, "proxied-video")
+	}
+
+	// Direct requests to the loopback proxy address itself must remain blocked.
+	parsed, _ := url.Parse(proxy.URL)
+	if err := c.checkTarget(parsed); err == nil {
+		t.Fatalf("checkTarget(%q) = nil, want private ip blocked", proxy.URL)
+	}
+
+	// A DNS-rebinding dial to a hostname on the proxy port must still be blocked.
+	_, port, _ := net.SplitHostPort(parsed.Host)
+	c.lookupIP = func(context.Context, string) ([]net.IPAddr, error) {
+		return []net.IPAddr{{IP: net.ParseIP("127.0.0.1")}}, nil
+	}
+	dialer := &net.Dialer{Timeout: time.Second}
+	if _, err := c.dialContext(dialer)(t.Context(), "tcp", net.JoinHostPort("rebind.example", port)); err == nil || !strings.Contains(err.Error(), "private ip blocked") {
+		t.Fatalf("rebind dial err = %v, want private ip blocked", err)
+	}
+}
+
+func TestProxyHostPort(t *testing.T) {
+	cases := []struct {
+		raw  string
+		want string
+	}{
+		{"http://127.0.0.1:7890", "127.0.0.1:7890"},
+		{"http://PROXY.Example", "proxy.example:80"},
+		{"https://proxy.example", "proxy.example:443"},
+		{"socks5://[::1]", "[::1]:1080"},
+		{"socks5h://127.0.0.1", "127.0.0.1:1080"},
+		{"ftp://proxy.example", ""},
+		{"http://", ""},
+	}
+	for _, tc := range cases {
+		u, err := url.Parse(tc.raw)
+		if err != nil {
+			t.Fatalf("url.Parse(%q): %v", tc.raw, err)
+		}
+		if got := proxyHostPort(u); got != tc.want {
+			t.Errorf("proxyHostPort(%q) = %q, want %q", tc.raw, got, tc.want)
+		}
 	}
 }
