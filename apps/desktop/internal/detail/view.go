@@ -11,6 +11,7 @@ import (
 	"luvia/apps/desktop/internal/controls"
 	"luvia/apps/desktop/internal/design"
 	"luvia/apps/desktop/internal/ghost"
+	"luvia/apps/desktop/internal/media"
 	"luvia/apps/desktop/internal/page"
 	"luvia/apps/desktop/internal/poster"
 	"luvia/apps/desktop/internal/shape"
@@ -122,9 +123,9 @@ func (v *view) still(url string) {
 		return
 	}
 	r := v.deps.Room()
-	art := ui.NewMemo(func() *ui.Bitmap { return v.deps.Images.Backdrop(url) })
+	art := ui.NewMemo(func() media.Art { return v.deps.Images.BackdropArt(url) })
 	seen := ui.AnimateTo(func() float32 {
-		if art.Get() == nil {
+		if art.Get().Sharp == nil {
 			return 0
 		}
 		return 1
@@ -132,7 +133,8 @@ func (v *view) still(url string) {
 	box := ui.Box().AccessHidden(true).PassThrough(true).Style(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Top(0),
 		s.Height(stillHeight))
 	box.Draw(func(p *ui.Painter, b ui.Rect) {
-		pic := art.Peek()
+		cur := art.Peek()
+		pic := shape.Pick(cur.Sharp, cur.Blurred, b)
 		if pic == nil {
 			return
 		}
@@ -143,7 +145,7 @@ func (v *view) still(url string) {
 		page.Veil(p, r, b, seen.Peek())
 	})
 	ui.Watch(seen.Get, func(_, _ float32) { box.Repaint() })
-	ui.Watch(art.Get, func(_, _ *ui.Bitmap) { box.Repaint() })
+	ui.Watch(art.Get, func(_, _ media.Art) { box.Repaint() })
 	r.Follow(box)
 }
 

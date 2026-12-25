@@ -33,15 +33,18 @@ const (
 	maxBarPercent = 25
 )
 
-// decoded is an artwork ready to draw, with the page color it asks for.
+// decoded is an artwork ready to draw, with a heavily blurred copy for
+// low-resolution frames and the page color it asks for.
 type decoded struct {
-	bitmap *ui.Bitmap
-	room   Room
+	bitmap  *ui.Bitmap
+	blurred *ui.Bitmap
+	room    Room
 }
 
 // decode decodes artwork bytes no larger than maxSide, trims symmetric baked-in
-// black pillarbox/letterbox bars when present, and reads the page color. A
-// format only MyGo decodes (such as AVIF) keeps its bars and has no color.
+// black pillarbox/letterbox bars when present, prepares a blurred copy, and
+// reads the page color. A format only MyGo decodes (such as AVIF) keeps its
+// bars and has no blurred copy or color.
 func decode(data []byte, maxSide int) (decoded, error) {
 	img, _, err := image.Decode(bytes.NewReader(data))
 	if err != nil {
@@ -54,14 +57,15 @@ func decode(data []byte, maxSide int) (decoded, error) {
 	}
 	if cropped, ok := cropSolidBlackBars(img); ok {
 		img = shrinkImage(cropped, maxSide)
-		return decoded{ui.NewBitmap(img), RoomOf(img)}, nil
+		return decoded{bitmap: ui.NewBitmap(img), blurred: blurImage(img), room: RoomOf(img)}, nil
 	}
 	room := RoomOf(img)
+	blurred := blurImage(img)
 	if maxSide > 0 {
 		b, err := ui.DecodeBitmapScaled(data, maxSide)
-		return decoded{b, room}, err
+		return decoded{bitmap: b, blurred: blurred, room: room}, err
 	}
-	return decoded{ui.NewBitmap(img), room}, nil
+	return decoded{bitmap: ui.NewBitmap(img), blurred: blurred, room: room}, nil
 }
 
 // cropSolidBlackBars trims matching near-black outer bars on opposite edges

@@ -5,7 +5,31 @@ import (
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+
+	"luvia/apps/desktop/internal/design"
 )
+
+// LowRes reports whether filling box with b would magnify b beyond
+// design.MaxImageUpscale in logical pixels.
+func LowRes(b *ui.Bitmap, box ui.Rect) bool {
+	if b == nil || box.W <= 0 || box.H <= 0 {
+		return false
+	}
+	bw, bh := b.Size()
+	if bw <= 0 || bh <= 0 {
+		return false
+	}
+	return max(box.W/float32(bw), box.H/float32(bh)) > design.MaxImageUpscale
+}
+
+// Pick returns blurred when filling box with sharp would exceed
+// design.MaxImageUpscale in logical pixels, and sharp otherwise.
+func Pick(sharp, blurred *ui.Bitmap, box ui.Rect) *ui.Bitmap {
+	if blurred != nil && LowRes(sharp, box) {
+		return blurred
+	}
+	return sharp
+}
 
 // Cover returns the part of b, in its pixels, that fills box whole, keeping its
 // proportions: the middle, or as far along each axis as x and y say from 0 to 1.
