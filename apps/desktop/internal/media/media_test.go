@@ -13,6 +13,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/egoist/mygo/ui"
 )
 
 // artwork returns a tiny valid PNG so the decoder has something real to read.
@@ -399,8 +401,109 @@ func TestBitmapScalesDownLargeArtwork(t *testing.T) {
 		t.Fatal("large artwork did not load")
 	}
 	width, height := bitmap.Size()
-	if width != 640 || height != defaultMaxSide {
-		t.Fatalf("scaled size = %dx%d, want 640x%d", width, height, defaultMaxSide)
+	wantW := 1200 * defaultMaxSide / 1800
+	if width != wantW || height != defaultMaxSide {
+		t.Fatalf("scaled size = %dx%d, want %dx%d", width, height, wantW, defaultMaxSide)
+	}
+}
+
+// TestEvictionDoesNotNotifyOtherEntries ensures finishing or evicting one
+// artwork never invalidates reactive bindings subscribed to a different URL,
+// preventing an eviction-reload thrash loop when many posters are mounted.
+func TestEvictionDoesNotNotifyOtherEntries(t *testing.T) {
+	server := httptest.NewServer(&counting{body: artwork(t)})
+	defer server.Close()
+	loader, changed := newBounded(t, t.TempDir(), server.Client(), Options{MemoryBytes: 64})
+
+	urlA := server.URL + "/a.png"
+	urlB := server.URL + "/b.png"
+	loader.CoverArt(urlA)
+	wait(t, changed)
+
+	calls := 0
+	var memo *ui.Memo[Art]
+	tt := ui.NewTester(func() {
+		memo = ui.NewMemo(func() Art {
+			calls++
+			return loader.CoverArt(urlA)
+		})
+		_ = memo.Get()
+	}, 64, 64)
+	defer tt.Close()
+	tt.Frame()
+	if calls != 1 {
+		t.Fatalf("initial memo calls = %d, want 1", calls)
+	}
+
+	// Loading urlB exceeds the 64-byte cover budget and evicts urlA.
+	// urlA's already-mounted memo must NOT re-run or re-trigger a load.
+	loader.CoverArt(urlB)
+	wait(t, changed)
+	tt.Frame()
+	if calls != 1 {
+		t.Fatalf("unrelated eviction invalidated urlA memo: calls = %d, want 1", calls)
+	}
+}
+
+func TestReleaseCoverDropsAndRestoresFromDisk(t *testing.T) {
+	server := httptest.NewServer(&counting{body: artwork(t)})
+	defer server.Close()
+	loader, changed := newBounded(t, t.TempDir(), server.Client(), Options{})
+
+	url := server.URL + "/r.png"
+	loader.CoverArt(url)
+	wait(t, changed)
+	bmp := loader.Cover(url)
+	if bmp == nil {
+		t.Fatal("expected decoded bitmap")
+	}
+	loader.ReleaseCover(url, bmp)
+	loader.ReleaseCover(url, bmp) // idempotent
+
+	loader.mu.Lock()
+	e := loader.entries[picture{url, loader.maxSide}]
+	released := e != nil && e.released
+	loader.mu.Unlock()
+	if !released {
+		t.Fatal("expected entry to be marked released")
+	}
+
+	// Software tester must still render pixels by restoring from disk.
+	tt := ui.NewTester(func() {
+		ui.Box().Style().Draw(func(p *ui.Painter, r ui.Rect) {
+			p.ImageRegion(bmp, ui.Rect{W: 4, H: 4}, ui.Rect{W: 4, H: 4})
+		})
+	}, 4, 4)
+	defer tt.Close()
+	tt.Frame()
+	r, g, b, _ := tt.Image().At(0, 0).RGBA()
+	if r>>8 < 180 || g>>8 < 140 || b>>8 < 70 {
+		t.Fatalf("restored pixel = (%d,%d,%d), want ~(200,160,90)", r>>8, g>>8, b>>8)
+	}
+}
+
+func TestBackdropsRespectSeparateBudgetFromCovers(t *testing.T) {
+	img := image.NewRGBA(image.Rect(0, 0, 16, 16))
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, img); err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewServer(&counting{body: buf.Bytes()})
+	defer server.Close()
+	// Budget fits exactly one 16x16 cover (1024 bytes). Backdrops must not evict it.
+	loader, changed := newBounded(t, t.TempDir(), server.Client(), Options{MemoryBytes: 16 * 16 * 4})
+	loader.Cover(server.URL + "/cover.png")
+	wait(t, changed)
+	loader.Backdrop(server.URL + "/back1.png")
+	wait(t, changed)
+	loader.Backdrop(server.URL + "/back2.png")
+	wait(t, changed)
+
+	loader.mu.Lock()
+	coverKept := loader.entries[picture{server.URL + "/cover.png", loader.maxSide}] != nil
+	loader.mu.Unlock()
+	if !coverKept {
+		t.Fatal("backdrops pushed cover out of the cover budget")
 	}
 }
 

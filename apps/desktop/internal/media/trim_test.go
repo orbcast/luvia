@@ -138,3 +138,36 @@ func TestLoaderTrimsBakedInPillarbox(t *testing.T) {
 		t.Fatalf("got decoded bitmap size %dx%d, want 160x300", w, h)
 	}
 }
+
+func TestOrientImageRotates90CW(t *testing.T) {
+	img := image.NewRGBA(image.Rect(0, 0, 4, 2))
+	img.SetRGBA(0, 0, color.RGBA{R: 255, A: 255})
+	out := orientImage(img, 6)
+	if out.Bounds().Dx() != 2 || out.Bounds().Dy() != 4 {
+		t.Fatalf("oriented size = %dx%d, want 2x4", out.Bounds().Dx(), out.Bounds().Dy())
+	}
+	r, _, _, a := out.At(1, 0).RGBA()
+	if r>>8 < 250 || a>>8 < 250 {
+		t.Fatalf("expected rotated corner pixel at (1,0), got r=%d a=%d", r>>8, a>>8)
+	}
+}
+
+func TestExifOrientationJPEG(t *testing.T) {
+	// Minimal JPEG header with APP1 Exif (little-endian TIFF, Orientation = 6).
+	tiff := []byte{
+		'I', 'I', 0x2a, 0x00, 0x08, 0x00, 0x00, 0x00, // TIFF header, IFD at 8
+		0x01, 0x00, // 1 entry
+		0x12, 0x01, 0x03, 0x00, 0x01, 0x00, 0x00, 0x00, 0x06, 0x00, 0x00, 0x00, // Orientation = 6
+	}
+	exif := append([]byte("Exif\x00\x00"), tiff...)
+	segLen := len(exif) + 2
+	jpg := []byte{0xff, 0xd8, 0xff, 0xe1, byte(segLen >> 8), byte(segLen)}
+	jpg = append(jpg, exif...)
+	jpg = append(jpg, 0xff, 0xda, 0x00, 0x02)
+	if got := exifOrientationJPEG(jpg); got != 6 {
+		t.Fatalf("exifOrientationJPEG = %d, want 6", got)
+	}
+	if got := exifOrientationJPEG([]byte("not a jpeg")); got != 0 {
+		t.Fatalf("exifOrientationJPEG(non-jpeg) = %d, want 0", got)
+	}
+}

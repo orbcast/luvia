@@ -2,6 +2,7 @@ package media
 
 import (
 	"bytes"
+	"encoding/binary"
 	"image"
 	"image/color"
 	_ "image/gif"
@@ -36,17 +37,19 @@ const (
 // decoded is an artwork ready to draw, with a heavily blurred copy for
 // low-resolution frames and the page color it asks for.
 type decoded struct {
-	bitmap  *ui.Bitmap
-	blurred *ui.Bitmap
-	room    Room
+	bitmap     *ui.Bitmap
+	blurred    *ui.Bitmap
+	room       Room
+	restorable bool
 }
 
-// decode decodes artwork bytes no larger than maxSide, trims symmetric baked-in
-// black pillarbox/letterbox bars when present, prepares a blurred copy, and
-// reads the page color. A format only MyGo decodes (such as AVIF) keeps its
-// bars and has no blurred copy or color.
+// decode decodes artwork bytes once, applies JPEG EXIF orientation, trims
+// symmetric baked-in black pillarbox/letterbox bars when present, scales down
+// to maxSide, prepares a blurred copy, and reads the page color. A format only
+// MyGo decodes (such as AVIF) falls back to MyGo's decoder without bars,
+// blurred copy, color, or disk-restore support.
 func decode(data []byte, maxSide int) (decoded, error) {
-	img, _, err := image.Decode(bytes.NewReader(data))
+	img, err := decodeToImage(data, maxSide)
 	if err != nil {
 		if maxSide > 0 {
 			b, err := ui.DecodeBitmapScaled(data, maxSide)
@@ -55,17 +58,110 @@ func decode(data []byte, maxSide int) (decoded, error) {
 		b, err := ui.DecodeBitmap(data)
 		return decoded{bitmap: b}, err
 	}
+	return decoded{bitmap: ui.NewBitmap(img), blurred: blurImage(img), room: RoomOf(img), restorable: true}, nil
+}
+
+// decodeToImage decodes data once, turns it upright by JPEG EXIF orientation,
+// trims symmetric black bars, and shrinks it so neither side exceeds maxSide.
+func decodeToImage(data []byte, maxSide int) (image.Image, error) {
+	img, _, err := image.Decode(bytes.NewReader(data))
+	if err != nil {
+		return nil, err
+	}
+	if o := exifOrientationJPEG(data); o > 1 {
+		img = orientImage(img, o)
+	}
 	if cropped, ok := cropSolidBlackBars(img); ok {
-		img = shrinkImage(cropped, maxSide)
-		return decoded{bitmap: ui.NewBitmap(img), blurred: blurImage(img), room: RoomOf(img)}, nil
+		img = cropped
 	}
-	room := RoomOf(img)
-	blurred := blurImage(img)
-	if maxSide > 0 {
-		b, err := ui.DecodeBitmapScaled(data, maxSide)
-		return decoded{bitmap: b, blurred: blurred, room: room}, err
+	return shrinkImage(img, maxSide), nil
+}
+
+// exifOrientationJPEG reads a JPEG's EXIF Orientation tag (1..8), or 0 when
+// absent or not a JPEG.
+func exifOrientationJPEG(jpg []byte) int {
+	if len(jpg) < 4 || jpg[0] != 0xff || jpg[1] != 0xd8 {
+		return 0
 	}
-	return decoded{bitmap: ui.NewBitmap(img), blurred: blurred, room: room}, nil
+	for i := 2; i+4 <= len(jpg); {
+		if jpg[i] != 0xff {
+			return 0
+		}
+		marker, size := jpg[i+1], int(binary.BigEndian.Uint16(jpg[i+2:]))
+		if marker == 0xda || size < 2 || i+2+size > len(jpg) {
+			return 0
+		}
+		seg := jpg[i+4 : i+2+size]
+		if marker == 0xe1 && len(seg) > 14 && string(seg[:6]) == "Exif\x00\x00" {
+			return tiffOrientation(seg[6:])
+		}
+		i += 2 + size
+	}
+	return 0
+}
+
+func tiffOrientation(t []byte) int {
+	if len(t) < 8 {
+		return 0
+	}
+	var bo binary.ByteOrder
+	switch string(t[:2]) {
+	case "II":
+		bo = binary.LittleEndian
+	case "MM":
+		bo = binary.BigEndian
+	default:
+		return 0
+	}
+	ifd := int(bo.Uint32(t[4:]))
+	if ifd < 8 || ifd+2 > len(t) {
+		return 0
+	}
+	n := int(bo.Uint16(t[ifd:]))
+	for e := ifd + 2; e+12 <= len(t) && n > 0; e, n = e+12, n-1 {
+		if bo.Uint16(t[e:]) == 0x0112 && bo.Uint16(t[e+2:]) == 3 {
+			if o := int(bo.Uint16(t[e+8:])); o >= 1 && o <= 8 {
+				return o
+			}
+			return 0
+		}
+	}
+	return 0
+}
+
+func orientImage(img image.Image, o int) image.Image {
+	b := img.Bounds()
+	w, h := b.Dx(), b.Dy()
+	dw, dh := w, h
+	if o >= 5 {
+		dw, dh = h, w
+	}
+	out := image.NewRGBA(image.Rect(0, 0, dw, dh))
+	for y := range dh {
+		for x := range dw {
+			var sx, sy int
+			switch o {
+			case 2:
+				sx, sy = w-1-x, y
+			case 3:
+				sx, sy = w-1-x, h-1-y
+			case 4:
+				sx, sy = x, h-1-y
+			case 5:
+				sx, sy = y, x
+			case 6:
+				sx, sy = y, h-1-x
+			case 7:
+				sx, sy = w-1-y, h-1-x
+			case 8:
+				sx, sy = w-1-y, x
+			default:
+				sx, sy = x, y
+			}
+			out.Set(x, y, img.At(b.Min.X+sx, b.Min.Y+sy))
+		}
+	}
+	return out
 }
 
 // cropSolidBlackBars trims matching near-black outer bars on opposite edges

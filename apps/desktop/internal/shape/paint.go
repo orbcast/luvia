@@ -98,19 +98,29 @@ type Pane struct {
 	Lift float32
 }
 
-// PaintMaterial implements ui.Material.
+// PaintMaterial implements ui.Material. A nil Outline paints a plain rectangle
+// without allocating a path mask or running the vector rasterizer.
 func (g Pane) PaintMaterial(p *ui.Painter, box ui.Rect, _ [4]float32) {
-	var path ui.Path
-	g.Outline(&path, box)
 	if g.Lift > 0 {
 		p.Shadow(box, g.Lift, 0, 28, 60, -18, p.Theme().Resolve(design.Lift))
-	}
-	if g.On == nil || g.On() {
-		p.ClipPath(&path, func() { glass.Blur{Radius: g.Blur}.PaintMaterial(p, box, [4]float32{}) })
 	}
 	c := p.Theme().Resolve(g.Tone.Now())
 	if p.Preferences().ReduceTransparency && c.A > 0 {
 		c = c.Over(p.Theme().Background)
+	}
+	if g.Outline == nil {
+		if g.On == nil || g.On() {
+			glass.Blur{Radius: g.Blur}.PaintMaterial(p, box, [4]float32{})
+		}
+		if c.A > 0 {
+			p.Fill(box, c, 0)
+		}
+		return
+	}
+	var path ui.Path
+	g.Outline(&path, box)
+	if g.On == nil || g.On() {
+		p.ClipPath(&path, func() { glass.Blur{Radius: g.Blur}.PaintMaterial(p, box, [4]float32{}) })
 	}
 	p.FillPath(&path, c)
 }

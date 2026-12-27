@@ -28,3 +28,15 @@ func Shine(p *ui.Painter, o Outline, r ui.Rect, k float32) {
 		shine.Draw(p, r, shader.Options{Uniforms: map[string]any{"Times": k}})
 	})
 }
+
+// ShineCard makes what is under a rounded card k times as bright using
+// Rounded's four tiny corner masks, avoiding a full-card path mask.
+func ShineCard(p *ui.Painter, r ui.Rect, radius, k float32) {
+	if k <= 1.001 || r.W <= 0 || r.H <= 0 {
+		return
+	}
+	r = Whole(p, r)
+	Rounded(p, r, radius, func() {
+		shine.Draw(p, r, shader.Options{Uniforms: map[string]any{"Times": k}})
+	})
+}

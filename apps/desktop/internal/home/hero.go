@@ -70,6 +70,12 @@ func (v *view) still() {
 				return still(card)
 			}, func(url string) {
 				art := ui.NewMemo(func() media.Art { return v.deps.Images.BackdropArt(url) })
+				c := ui.Current()
+				ui.Effect(func() {
+					if b := art.Get().Sharp; b != nil {
+						c.After(0, func() { v.deps.Images.ReleaseBackdrop(url, b) })
+					}
+				})
 				// What is drawn outlives the memo while the slide fades away.
 				shown := art.Peek()
 				seen := ui.AnimateTo(func() float32 {
