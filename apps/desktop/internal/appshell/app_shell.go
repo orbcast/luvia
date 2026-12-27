@@ -202,9 +202,9 @@ func (sh *Shell) View() {
 func (sh *Shell) shortcuts() {
 	keys := [...]ui.Key{ui.Key1, ui.Key2, ui.Key3, ui.Key4, ui.Key5}
 	for i, p := range pages {
-		ui.Shortcut(ui.Super, keys[i], func() { sh.Navigate(p) })
+		ui.Shortcut(ui.Cmd, keys[i], func() { sh.Navigate(p) })
 	}
-	ui.Shortcut(ui.Super, ui.KeyComma, func() { sh.Navigate(Settings) })
+	ui.Shortcut(ui.Cmd, ui.KeyComma, func() { sh.Navigate(Settings) })
 	ui.Shortcut(ui.Cmd, ui.KeyF, func() {
 		if sh.Screen() != ScreenPages {
 			return
@@ -243,8 +243,9 @@ func (sh *Shell) navigation() {
 	})
 	top := func() float32 {
 		// Where the words would meet the window's buttons they go under them.
+		// App-drawn buttons leave c.TitleBar().Bottom empty on Windows/Linux.
 		if size.Get().Width < design.NavUnderButtons {
-			return max(design.NavTop, bar.Get().Bottom+4)
+			return max(design.NavTop, bar.Get().Bottom+4, titlebar.Bottom(sh.layout.Get(), titlebar.Edge)+4)
 		}
 		return design.NavTop
 	}

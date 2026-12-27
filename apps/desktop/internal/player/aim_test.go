@@ -254,6 +254,28 @@ func TestAnswersAreRemembered(t *testing.T) {
 	asked(4, "when it did not play")
 }
 
+// TestTransientZeroPositionIsIgnored guards against a media engine briefly
+// reporting 0 after non-seek calls (such as SetRate/Pause on Windows).
+func TestTransientZeroPositionIsIgnored(t *testing.T) {
+	p := New(Deps{})
+	p.drew = true
+	p.lastPos = 73 * time.Second
+	nowPos := time.Duration(0)
+	p.playhead = func() time.Duration { return nowPos }
+	if got := ui.Untrack(p.position); got != 73*time.Second {
+		t.Fatalf("transient zero gave %v, want 1m13s", got)
+	}
+	p.lastPos = 0
+	if got := ui.Untrack(p.position); got != 0 {
+		t.Fatalf("explicit reset to zero gave %v, want 0", got)
+	}
+	p.lastPos = 73 * time.Second
+	nowPos = 75 * time.Second
+	if got := ui.Untrack(p.position); got != 75*time.Second {
+		t.Fatalf("advancing playhead gave %v, want 1m15s", got)
+	}
+}
+
 // TestASilentLineIsHedged covers a source's own line that neither answers nor
 // fails: the picture comes from another before the check gives up on it.
 func TestASilentLineIsHedged(t *testing.T) {

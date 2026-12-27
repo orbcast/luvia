@@ -326,6 +326,19 @@ func TestOpenSameEpisodePreservesLoadedComments(t *testing.T) {
 	if mCalls != 2 {
 		t.Fatalf("opening another episode manifest=%d, want 2", mCalls)
 	}
+
+	// Closing and reopening the same episode must restart the comment stream so
+	// lazy manifest windows keep loading after Close cancelled the context.
+	st.page.Close()
+	st.page.Open(source.Detail{Ref: filmRef, Title: "Edgerunners"}, list, 1, "")
+	st.settle()
+	mCalls, _ = wf.calls()
+	if mCalls != 3 {
+		t.Fatalf("reopening after Close manifest=%d, want 3", mCalls)
+	}
+	if st.page.cstream.src == nil {
+		t.Fatal("reopening after Close left cstream unset")
+	}
 }
 
 func TestWindowedManifestRetriesInitialFailureAfterCooldownAndCapsAttempts(t *testing.T) {

@@ -69,10 +69,14 @@ func (p *Page) View() {
 	})
 	r.Under(p.scroll)
 	page.Arrive(r, design.DetailIn, func() {
-		ui.ScrollView().TrackScroll(p.scroll).Scrollbars(false).Style(controls.Fill).Children(v.sheet)
+		ui.ScrollView().TrackScroll(p.scroll).Scrollbars(false).Style(controls.Fill).Children(func() {
+			ui.Box().Style(s.Width(s.Fill), s.NoShrink(true)).Children(func() {
+				v.sheet()
+				corner := ui.Box().Style(s.Position(s.Absolute), s.Top(56), s.Left(func() float32 { return design.PageGutter(v.size.Get().Width) }))
+				corner.Children(func() { controls.Back(func() string { return v.m().Back() }, p.deps.Back, design.Glass, design.Ink) })
+			})
+		})
 	})
-	corner := ui.Box().Style(s.Position(s.Absolute), s.Top(56), s.Left(func() float32 { return design.PageGutter(v.size.Get().Width) }))
-	corner.Children(func() { controls.Back(func() string { return v.m().Back() }, p.deps.Back, design.Glass, design.Ink) })
 }
 
 func (v *view) sheet() {

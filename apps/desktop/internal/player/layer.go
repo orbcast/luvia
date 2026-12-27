@@ -328,8 +328,17 @@ func (v *view) settingsPane() {
 			level(func() string { return v.m().DanmakuLanes() }, 1, 14,
 				func(set Settings) float64 { return float64(set.Lanes) }, func(set *Settings, x float64) { set.Lanes = int(x) }, "")
 		})
-		head(func() string { return v.m().DanmakuGroupFilter() }).Style(s.MarginTop(24), s.MarginBottom(12))
-		ui.Box().Style(s.Columns(s.Repeat(2, s.Fr(1))), s.Gap(8)).Children(func() {
+		ui.Row().Style(s.MarginTop(12), s.Height(40), s.Align(s.Center), s.Justify(s.SpaceBetween)).Children(func() {
+			ui.Text(func() string { return v.m().DanmakuBold() }).
+				Style(design.Body(14, 21, design.Regular), s.TextColor(design.OnPicture.Alpha(0.85)))
+			bold := ui.NewSignal(v.settings.Peek().Bold)
+			ui.Watch(func() bool { return v.settings.Get().Bold }, func(on, _ bool) { bold.Set(on) })
+			controls.Switch(bold, func() string { return v.m().DanmakuBold() }, func(on bool) {
+				edit(func(set *Settings) { set.Bold = on })
+			})
+		})
+		head(func() string { return v.m().DanmakuGroupFilter() }).Style(s.MarginTop(20), s.MarginBottom(12))
+		ui.Box().Style(s.Columns(s.Repeat(3, s.Fr(1))), s.Gap(8)).Children(func() {
 			kind := func(name func() string, field func(*Settings) *bool, invert bool) {
 				v.kindChoice(name, func() bool {
 					set := v.settings.Get()
@@ -343,7 +352,6 @@ func (v *view) settingsPane() {
 			kind(func() string { return v.m().DanmakuBlockScroll() }, func(set *Settings) *bool { return &set.Scroll }, true)
 			kind(func() string { return v.m().DanmakuBlockTop() }, func(set *Settings) *bool { return &set.Top }, true)
 			kind(func() string { return v.m().DanmakuBlockBottom() }, func(set *Settings) *bool { return &set.Bottom }, true)
-			kind(func() string { return v.m().DanmakuBold() }, func(set *Settings) *bool { return &set.Bold }, false)
 		})
 	})
 }

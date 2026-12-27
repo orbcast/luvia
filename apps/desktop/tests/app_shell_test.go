@@ -71,7 +71,7 @@ func TestAppShellShortcuts(t *testing.T) {
 	sh := newShell(t)
 	tt := openShell(t, sh, 960, 640)
 	for i, key := range []ui.Key{ui.Key1, ui.Key2, ui.Key3, ui.Key4, ui.Key5} {
-		tt.Key(ui.Super, key)
+		tt.Key(ui.Cmd, key)
 		if sh.Selected() != appshell.Pages()[i] {
 			t.Fatalf("shortcut %d selected %v", i+1, sh.Selected())
 		}
@@ -81,8 +81,8 @@ func TestAppShellShortcuts(t *testing.T) {
 	if sh.Selected() != appshell.Settings {
 		t.Fatal("a page that does not exist changed the selection")
 	}
-	tt.Key(ui.Super, ui.Key1)
-	tt.Key(ui.Super, ui.KeyComma)
+	tt.Key(ui.Cmd, ui.Key1)
+	tt.Key(ui.Cmd, ui.KeyComma)
 	if sh.Selected() != appshell.Settings {
 		t.Fatal("the settings shortcut did not navigate")
 	}
@@ -115,6 +115,25 @@ func TestNavigationFitsEveryWindow(t *testing.T) {
 				if first.X < macBar.Left && first.Y < macBar.Bottom {
 					t.Fatalf("%v %s: %v lies under the window's buttons", size, tag, first)
 				}
+			}
+		}
+	}
+}
+
+// TestNavigationClearsDrawnButtonsInNarrowWindow covers Windows and Linux,
+// where app-drawn window buttons leave TitleBar().Bottom at 0.
+func TestNavigationClearsDrawnButtonsInNarrowWindow(t *testing.T) {
+	layout := mygo.WindowButtons{End: []string{"minimize", "maximize", "close"}}
+	wantTop := titlebar.Bottom(layout, titlebar.Edge)
+	for _, size := range [][2]float32{{500, 400}, {404, 591}} {
+		sh := newShell(t)
+		sh.SetWindow(nil, layout)
+		tt := openShell(t, sh, size[0], size[1])
+		tt.SetTitleBar(ui.TitleBar{})
+		tt.Advance(time.Second)
+		for _, n := range destinations(t, tt, "en") {
+			if n.Bounds.Y < wantTop {
+				t.Fatalf("%v: %q at y=%v overlaps drawn window buttons ending at %v", size, n.Name, n.Bounds.Y, wantTop)
 			}
 		}
 	}
