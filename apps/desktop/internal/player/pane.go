@@ -214,7 +214,7 @@ func (v *view) pane() {
 				return s.Of(s.Enter(s.X(v.paneRoom()), s.Opacity(0.4)), s.Exit(s.X(v.paneRoom()), s.Opacity(0)))
 			}),
 			ui.Animate(&ui.Transition{Animation: design.Slide, Pose: true, Opacity: true}))
-	shape.Glaze(sheet, shape.Pane{Outline: shape.Round(0), Blur: design.BlurSheet, Lift: 34,
+	shape.Glaze(sheet, shape.Pane{Blur: design.BlurSheet, Lift: 34,
 		Tone: shape.Solid(design.Sheet)})
 	sheet.Children(func() {
 		ui.Column().Style(s.Padding(panePad), s.PaddingTop(v.paneTop), s.NoShrink(true)).Children(func() {

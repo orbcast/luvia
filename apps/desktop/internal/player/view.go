@@ -602,12 +602,16 @@ func (v *view) playButton() {
 			s.Hover(s.Scale(1.06)), s.Pressed(s.Scale(0.88)), ui.Animate(&ui.Transition{Animation: design.Water, Pose: true}))
 	breath := &shape.Breath{}
 	b.Draw(func(p *ui.Painter, r ui.Rect) {
-		o := breath.Outline(p)
+		o := breath.Hold(p)
+		if v.bars.shown.Peek() {
+			o = breath.Settle(p)
+		}
 		shape.Fill(p, o, r, design.OnPicture)
 		if b.FocusVisible() {
 			shape.Fill(p, o, r, design.PictureMark.Alpha(0.5))
 		}
 	})
+	ui.Watch(v.bars.shown.Get, func(_, _ bool) { b.Repaint() })
 	b.Children(func() {
 		ui.DynamicOn(v.playing.Get, func(on bool) {
 			icon := "player-play-filled"
@@ -701,12 +705,22 @@ func (v *view) track() {
 		vesselFill(p, r, deep.Peek(), f, design.PictureMark)
 		size := 24 * swell.Peek()
 		drop := ui.Rect{X: r.X + r.W*f - size/2, Y: r.Y + (r.H-size)/2, W: size, H: size}
-		shape.Fill(p, breath.Outline(p), drop, design.OnPicture)
+		o := breath.Hold(p)
+		if v.bars.shown.Peek() {
+			o = breath.Settle(p)
+		}
+		shape.Fill(p, o, drop, design.OnPicture)
 		if sl.FocusVisible() {
 			shape.Fill(p, shape.Drop(), drop, design.PictureMark.Alpha(0.5))
 		}
 	})
-	ui.Watch(func() [3]float32 { return [3]float32{float32(at.Get()), deep.Get(), swell.Get()} }, func(_, _ [3]float32) { sl.Repaint() })
+	ui.Watch(func() [4]float32 {
+		on := float32(0)
+		if v.bars.shown.Get() {
+			on = 1
+		}
+		return [4]float32{float32(at.Get()), deep.Get(), swell.Get(), on}
+	}, func(_, _ [4]float32) { sl.Repaint() })
 }
 
 // scrubEvery is how often the picture is asked to follow a hand on the track.

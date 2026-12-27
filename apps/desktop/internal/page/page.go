@@ -51,7 +51,9 @@ const inWash = 0.4
 // dark theme, washed out toward the ground in the light one.
 func Quiet(p *ui.Painter, r *room.Room, box ui.Rect, light float32) {
 	if p.Theme().Dark {
-		shape.Dim(p, shape.Round(0), box, light)
+		if light < 1 {
+			p.Fill(box, s.RGBA(0, 0, 0, 1-light), 0)
+		}
 		return
 	}
 	p.Fill(box, r.Ground(p).Alpha(1-inWash), 0)

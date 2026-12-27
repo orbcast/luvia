@@ -89,9 +89,31 @@ func Rounded(p *ui.Painter, r ui.Rect, radius float32, draw func()) {
 	}
 }
 
+// FillCard paints a solid rounded card using Rounded's four tiny corner masks,
+// avoiding a full-card path mask in the rasterizer atlas.
+func FillCard(p *ui.Painter, r ui.Rect, radius float32, c s.Color) {
+	c = p.Theme().Resolve(c)
+	if c.A == 0 || r.W <= 0 || r.H <= 0 {
+		return
+	}
+	r = Whole(p, r)
+	Rounded(p, r, radius, func() { p.Fill(r, c, 0) })
+}
+
 // Dim lays black over a picture to make it k times as bright, k below one.
 func Dim(p *ui.Painter, o Outline, r ui.Rect, k float32) {
 	if k < 1 {
 		Fill(p, o, r, s.RGBA(0, 0, 0, 1-k))
 	}
+}
+
+// DimCard lays black over a rounded card using Rounded's four tiny corner
+// masks, avoiding a full-card path mask in the rasterizer atlas.
+func DimCard(p *ui.Painter, r ui.Rect, radius, k float32) {
+	if k >= 1 || r.W <= 0 || r.H <= 0 {
+		return
+	}
+	r = Whole(p, r)
+	c := s.RGBA(0, 0, 0, 1-k)
+	Rounded(p, r, radius, func() { p.Fill(r, c, 0) })
 }

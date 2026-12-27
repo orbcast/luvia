@@ -128,6 +128,12 @@ func (v *view) still(url string) {
 	}
 	r := v.deps.Room()
 	art := ui.NewMemo(func() media.Art { return v.deps.Images.BackdropArt(url) })
+	c := ui.Current()
+	ui.Effect(func() {
+		if b := art.Get().Sharp; b != nil {
+			c.After(0, func() { v.deps.Images.ReleaseBackdrop(url, b) })
+		}
+	})
 	seen := ui.AnimateTo(func() float32 {
 		if art.Get().Sharp == nil {
 			return 0

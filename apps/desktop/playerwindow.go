@@ -2,6 +2,7 @@ package main
 
 import (
 	"runtime"
+	"runtime/debug"
 
 	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
@@ -122,6 +123,9 @@ func (a *application) playerClosed() {
 	a.intro.Stop()
 	a.pages.player.Close()
 	a.pages.detail.RefreshWatch()
+	// Return freed playback/danmaku/intro heap pages to the OS right away
+	// instead of waiting minutes for the background scavenger.
+	go debug.FreeOSMemory()
 }
 
 func (a *application) playerView() {

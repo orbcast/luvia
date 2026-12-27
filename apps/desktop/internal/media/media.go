@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"image"
 	"io"
 	"net/http"
 	"os"
@@ -31,17 +32,17 @@ const (
 	// defaultDiskBytes bounds the artwork kept on disk. Posters average well
 	// under a hundred kilobytes, so this holds a few thousand of them.
 	defaultDiskBytes = 128 << 20
-	// defaultMemoryBytes bounds the decoded bitmaps, counted as their pixels.
-	// The mip levels made for drawing them smaller and the copies a GPU
-	// renderer uploads are not counted, so the real footprint is a multiple of
-	// this: a poster decodes to a few megabytes and this holds dozens of them.
-	defaultMemoryBytes = 128 << 20
-	// defaultMaxSide caps the longest edge of a decoded bitmap so multi-megapixel
-	// upstream posters do not blow through the memory budget or stall the UI.
-	defaultMaxSide = 960
-	// backdropSide caps a picture that fills the window: the design's width at
-	// two pixels a point.
-	backdropSide = 2880
+	// defaultMemoryBytes bounds the decoded cover bitmaps kept in memory,
+	// counted as their pixels. Backdrops are capped separately by maxBackdrops.
+	defaultMemoryBytes = 32 << 20
+	// defaultMaxSide caps the longest edge of a decoded poster bitmap. At 640px
+	// covers stay crisp on 2x displays while using less than half the memory of
+	// 960px decodes.
+	defaultMaxSide = 640
+	// backdropSide caps a picture that fills the window. 1920px stays within
+	// design.MaxImageUpscale (1.5x) even on 2880px Retina viewports while using
+	// less than half the memory of 2880px decodes.
+	backdropSide = 1920
 	// maxBackdrops is how many of those stay decoded: the one showing, the one
 	// leaving and the next. Each takes the room of ten covers, and a turn of
 	// slides would push the covers out over and over.
@@ -67,11 +68,16 @@ type Art struct {
 }
 
 type entry struct {
-	bitmap  *ui.Bitmap
-	blurred *ui.Bitmap
-	room    Room
-	err     error
-	loading bool
+	bitmap     *ui.Bitmap
+	blurred    *ui.Bitmap
+	room       Room
+	err        error
+	loading    bool
+	restorable bool
+	released   bool
+	// changed notifies only bindings waiting on this specific artwork, so an
+	// unrelated load or eviction never invalidates or reloads other cards.
+	changed *ui.Signal[int]
 	// used is when a page last asked for this artwork, for the memory budget.
 	used time.Time
 	// size is what the decoded bitmap costs, zero until it decodes.
@@ -103,7 +109,7 @@ type Loader struct {
 	mu          sync.Mutex
 	entries     map[picture]*entry
 	sem         chan struct{}
-	version     *ui.Signal[int]
+	failedVer   *ui.Signal[int]
 	maxBytes    int64
 	memoryBytes int64
 	maxSide     int
@@ -133,8 +139,8 @@ func New(dir string, opts Options) *Loader {
 	l := &Loader{
 		client: client, dir: dir, run: mygo.RunOnMain,
 		entries: map[picture]*entry{}, sem: make(chan struct{}, parallelism),
-		version:  ui.NewSignal(0),
-		maxBytes: maxBytes, memoryBytes: memoryBytes, maxSide: maxSide,
+		failedVer: ui.NewSignal(0),
+		maxBytes:  maxBytes, memoryBytes: memoryBytes, maxSide: maxSide,
 	}
 	if dir != "" && maxBytes > 0 {
 		l.mu.Lock()
@@ -162,7 +168,6 @@ func (l *Loader) Cover(url string) *ui.Bitmap {
 // CoverArt returns the sharp and blurred cover bitmaps at url once decoded, and
 // starts loading otherwise.
 func (l *Loader) CoverArt(url string) Art {
-	l.version.Get()
 	e := l.look(picture{url, l.maxSide})
 	return Art{Sharp: e.bitmap, Blurred: e.blurred}
 }
@@ -174,43 +179,98 @@ func (l *Loader) Backdrop(url string) *ui.Bitmap {
 
 // BackdropArt is CoverArt for a picture filling the window.
 func (l *Loader) BackdropArt(url string) Art {
-	l.version.Get()
 	e := l.look(picture{url, backdropSide})
 	return Art{Sharp: e.bitmap, Blurred: e.blurred}
+}
+
+// ReleaseCover drops the CPU pixels of a decoded cover bitmap once it has been
+// shown, restoring them from the local disk cache if a renderer ever needs them
+// again. Call on the main thread after first paint.
+func (l *Loader) ReleaseCover(url string, b *ui.Bitmap) {
+	l.release(picture{url, l.maxSide}, b)
+}
+
+// ReleaseBackdrop drops the CPU pixels of a decoded backdrop bitmap once it has
+// been shown, restoring them from the local disk cache if needed. Call on the
+// main thread after first paint.
+func (l *Loader) ReleaseBackdrop(url string, b *ui.Bitmap) {
+	l.release(picture{url, backdropSide}, b)
+}
+
+func (l *Loader) release(key picture, b *ui.Bitmap) {
+	if key.url == "" || b == nil || l.dir == "" || l.maxBytes <= 0 {
+		return
+	}
+	path := l.cachePath(key.url)
+	if path == "" {
+		return
+	}
+	l.mu.Lock()
+	e := l.entries[key]
+	if e == nil || e.bitmap != b || e.released || !e.restorable {
+		l.mu.Unlock()
+		return
+	}
+	e.released = true
+	l.mu.Unlock()
+	b.ReleasePixelsWith(func() (image.Image, error) {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return nil, err
+		}
+		return decodeToImage(data, key.side)
+	})
 }
 
 // Room returns the page color drawn from the artwork at url, the zero Room until
 // the artwork is decoded.
 func (l *Loader) Room(url string) Room {
-	l.version.Get()
 	return l.look(picture{url, l.maxSide}).room
 }
 
-// look returns what is known of a picture, and starts loading one not asked for
-// before.
+// look returns what is known of a picture, subscribing only to that picture's
+// own change signal, and starts loading one not asked for before.
 func (l *Loader) look(key picture) entry {
 	if key.url == "" {
 		return entry{}
 	}
 	l.mu.Lock()
-	defer l.mu.Unlock()
 	if e, ok := l.entries[key]; ok {
 		e.used = time.Now()
-		return *e
+		ch := e.changed
+		got := *e
+		l.mu.Unlock()
+		if ch != nil {
+			ch.Get()
+		}
+		return got
 	}
-	e := &entry{loading: true, used: time.Now()}
+	ch := ui.NewSignal(0)
+	e := &entry{loading: true, used: time.Now(), changed: ch}
 	l.entries[key] = e
+	l.mu.Unlock()
+	ch.Get()
 	go l.load(key, e)
 	return entry{}
 }
 
 // Failed reports whether the cover at url could not be loaded.
 func (l *Loader) Failed(url string) bool {
-	l.version.Get()
+	if url == "" {
+		return false
+	}
 	l.mu.Lock()
-	defer l.mu.Unlock()
-	e, ok := l.entries[picture{url, l.maxSide}]
-	return ok && e.err != nil
+	if e, ok := l.entries[picture{url, l.maxSide}]; ok {
+		ch, failed := e.changed, e.err != nil
+		l.mu.Unlock()
+		if ch != nil {
+			ch.Get()
+		}
+		return failed
+	}
+	l.mu.Unlock()
+	l.failedVer.Get()
+	return false
 }
 
 func (l *Loader) load(key picture, e *entry) {
@@ -381,7 +441,7 @@ func (l *Loader) evict(keep string) {
 func (l *Loader) finish(e *entry, art decoded, err error) {
 	bitmap := art.bitmap
 	l.mu.Lock()
-	e.bitmap, e.blurred, e.room, e.err, e.loading = bitmap, art.blurred, art.room, err, false
+	e.bitmap, e.blurred, e.room, e.err, e.loading, e.restorable = bitmap, art.blurred, art.room, err, false, art.restorable
 	e.used = time.Now()
 	if bitmap != nil {
 		width, height := bitmap.Size()
@@ -389,36 +449,53 @@ func (l *Loader) finish(e *entry, art decoded, err error) {
 		l.held += e.size
 		l.trim(e)
 	}
+	ch := e.changed
 	l.mu.Unlock()
-	l.version.Update(func(n int) int { return n + 1 })
+	if ch != nil {
+		ch.Update(func(n int) int { return n + 1 })
+	}
+	if err != nil {
+		l.failedVer.Update(func(n int) int { return n + 1 })
+	}
 }
 
-// trim drops the decoded bitmaps nobody looked at for longest until the memory
-// budget holds and no more than a few fill a window. Failed loads stay: they cost nothing and remember that the URL
-// is broken. A page that asks for a dropped artwork again reads it from the
-// disk cache and decodes it once more.
+// trim drops the decoded bitmaps nobody looked at for longest until the cover
+// memory budget and backdrop count hold separately. Failed loads stay: they cost
+// nothing and remember that the URL is broken. A page that asks for a dropped
+// artwork again reads it from the disk cache and decodes it once more.
 func (l *Loader) trim(keep *entry) {
 	type bitmap struct {
 		key picture
 		e   *entry
 	}
 	var bitmaps []bitmap
+	var coverHeld int64
 	backdrops := 0
 	for key, e := range l.entries {
-		if e.bitmap != nil && key.side == backdropSide {
-			backdrops++
+		if e.bitmap == nil {
+			continue
 		}
-		if e.bitmap != nil && e != keep {
+		if key.side == backdropSide {
+			backdrops++
+		} else {
+			coverHeld += e.size
+		}
+		if e != keep {
 			bitmaps = append(bitmaps, bitmap{key: key, e: e})
 		}
 	}
 	sort.Slice(bitmaps, func(i, j int) bool { return bitmaps[i].e.used.Before(bitmaps[j].e.used) })
 	for _, item := range bitmaps {
-		over := l.memoryBytes > 0 && l.held > l.memoryBytes
-		if item.key.side == backdropSide && backdrops > maxBackdrops {
+		if item.key.side == backdropSide {
+			if backdrops <= maxBackdrops {
+				continue
+			}
 			backdrops--
-		} else if !over {
-			continue
+		} else {
+			if l.memoryBytes <= 0 || coverHeld <= l.memoryBytes {
+				continue
+			}
+			coverHeld -= item.e.size
 		}
 		l.held -= item.e.size
 		delete(l.entries, item.key)

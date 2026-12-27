@@ -110,3 +110,25 @@ func TestLowResAndPick(t *testing.T) {
 		t.Error("LowRes(nil) must be false")
 	}
 }
+
+func TestFillCardAndDimCardRespectRoundedCorners(t *testing.T) {
+	tt := ui.NewTester(func() {
+		ui.Box().Style(s.Width(100), s.Height(100), s.Background(s.RGB(0, 0, 0))).
+			Draw(func(p *ui.Painter, _ ui.Rect) {
+				FillCard(p, ui.Rect{X: 10, Y: 10, W: 80, H: 80}, 14, s.RGB(255, 255, 255))
+				DimCard(p, ui.Rect{X: 10, Y: 10, W: 80, H: 80}, 14, 0.5)
+			})
+	}, 100, 100)
+	defer tt.Close()
+	tt.Frame()
+	shot := tt.Image()
+	k := shot.Bounds().Dx() / 100
+	mid, _, _, _ := shot.At(50*k, 50*k).RGBA()
+	if mid>>8 < 100 || mid>>8 > 160 {
+		t.Fatalf("dimmed card center = %d, want ~128", mid>>8)
+	}
+	corner, _, _, _ := shot.At(11*k, 11*k).RGBA()
+	if corner>>8 > 30 {
+		t.Fatalf("expected rounded corner to stay dark, got %d", corner>>8)
+	}
+}

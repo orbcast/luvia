@@ -48,7 +48,15 @@ func (v Cover) View() ui.Element {
 		lit := ui.AnimateTo(v.Light, design.Fade(design.Tone))
 		light = lit.Get
 	}
-	el := shape.Plain(ui.Box().AccessHidden(true).PassThrough(true).Style(controls.Fill), shape.Round(radius), design.Panel)
+	c := ui.Current()
+	ui.Effect(func() {
+		if b := art.Get().Sharp; b != nil {
+			c.After(0, func() { v.Images.ReleaseCover(v.URL, b) })
+		}
+	})
+	el := ui.Box().AccessHidden(true).PassThrough(true).Style(controls.Fill).Draw(func(p *ui.Painter, r ui.Rect) {
+		shape.FillCard(p, r, radius, design.Panel)
+	})
 	return el.Children(func() {
 		still := ui.Box().Style(controls.Fill, ui.LiveOpacity(seen))
 		still.Draw(func(p *ui.Painter, r ui.Rect) {
@@ -58,8 +66,8 @@ func (v Cover) View() ui.Element {
 			}
 			shape.Card(p, pic, r, radius)
 			k := ui.Untrack(light)
-			shape.Dim(p, shape.Round(radius), r, k)
-			shape.Shine(p, shape.Round(radius), r, k)
+			shape.DimCard(p, r, radius, k)
+			shape.ShineCard(p, r, radius, k)
 		})
 		if v.Light != nil {
 			ui.Watch(light, func(_, _ float32) { still.Repaint() })
