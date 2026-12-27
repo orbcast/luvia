@@ -290,34 +290,17 @@ func (v *view) dot(here *ui.Memo[bool]) {
 		return 12
 	}, design.Water)
 	el := ui.Box().Style(s.Height(12), s.Width(func() float32 { return width.Get() }))
-	var filling bool
-	var since time.Time
 	el.Draw(func(p *ui.Painter, r ui.Rect) {
 		o := shape.Round(7, 5, 7, 6)
 		if !here.Peek() {
 			shape.Fill(p, o, r, design.Ink.Alpha(0.35))
 			return
 		}
-		full := float32(1)
-		if filling {
-			if since.IsZero() {
-				since = p.Now()
-			}
-			full = min(float32(p.Now().Sub(since))/float32(v.deps.Interval), 1)
-			if full < 1 {
-				p.AnimationFrameRate(design.SlowRate)
-			}
-		}
-		shape.Fill(p, o, r, design.Ink.Alpha(0.4))
-		var clip ui.Path
-		o(&clip, r)
-		p.ClipPath(&clip, func() { p.Fill(ui.Rect{X: r.X, Y: r.Y, W: r.W * full, H: r.H}, design.Ink, 0) })
+		// Keep the active indicator settled instead of redrawing the hero at
+		// 30fps continuously, so MyGo's idle GPU trim can fire between slides.
+		shape.Fill(p, o, r, design.Ink)
 	})
-	type state struct{ here, held bool }
-	ui.Watch(func() state { return state{here.Get(), v.held.Get() || v.deps.Interval <= 0} }, func(t, _ state) {
-		filling, since = t.here && !t.held, time.Time{}
-		el.Repaint()
-	})
+	ui.Watch(here.Get, func(_, _ bool) { el.Repaint() })
 }
 
 // showing is card for a handler, which follows nothing.

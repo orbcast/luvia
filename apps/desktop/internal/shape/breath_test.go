@@ -9,6 +9,8 @@ import (
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+
+	"luvia/apps/desktop/internal/design"
 )
 
 func pixels(m image.Image) []byte {
@@ -59,5 +61,16 @@ func TestABusyDropBreathesAnywhere(t *testing.T) {
 	tt.Advance(time.Second)
 	if !moving(tt) {
 		t.Fatal("what is waited for looks stuck")
+	}
+}
+
+// TestADropSettlesAfterOneBreath ensures idle Alive drops stop requesting
+// frames after one full breath cycle so MyGo's TrimIdle can reclaim GPU memory.
+func TestADropSettlesAfterOneBreath(t *testing.T) {
+	tt := ui.NewTester(func() { Alive(ui.Box().Style(s.Size(90)), s.RGB(0, 0, 0)) }, 100, 100)
+	defer tt.Close()
+	tt.Advance(design.BreathTime + 200*time.Millisecond)
+	if moving(tt) {
+		t.Fatal("idle drop kept requesting frames past one breath cycle")
 	}
 }

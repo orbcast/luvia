@@ -62,14 +62,14 @@ func Plain(el ui.Element, o Outline, c s.Color) ui.Element {
 	return el.Draw(func(p *ui.Painter, r ui.Rect) { Fill(p, o, r, c) })
 }
 
-// Alive fills el with a drop that breathes while its window is the active one.
-// The pages lie open behind the player, where it would cost frames unseen.
+// Alive fills el with a drop that breathes for one cycle while its window is
+// the active one, then rests so MyGo can trim idle GPU memory.
 func Alive(el ui.Element, c s.Color) ui.Element {
 	b, active := &Breath{}, ui.Current().WindowActive()
 	el.Draw(func(p *ui.Painter, r ui.Rect) {
 		o := b.Hold
 		if active.Peek() {
-			o = b.Outline
+			o = b.Settle
 		}
 		Fill(p, o(p), r, c)
 	})

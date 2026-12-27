@@ -604,7 +604,7 @@ func (v *view) playButton() {
 	b.Draw(func(p *ui.Painter, r ui.Rect) {
 		o := breath.Hold(p)
 		if v.bars.shown.Peek() {
-			o = breath.Outline(p)
+			o = breath.Settle(p)
 		}
 		shape.Fill(p, o, r, design.OnPicture)
 		if b.FocusVisible() {
@@ -707,7 +707,7 @@ func (v *view) track() {
 		drop := ui.Rect{X: r.X + r.W*f - size/2, Y: r.Y + (r.H-size)/2, W: size, H: size}
 		o := breath.Hold(p)
 		if v.bars.shown.Peek() {
-			o = breath.Outline(p)
+			o = breath.Settle(p)
 		}
 		shape.Fill(p, o, drop, design.OnPicture)
 		if sl.FocusVisible() {

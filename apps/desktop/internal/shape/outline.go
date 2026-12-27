@@ -133,3 +133,23 @@ func (b *Breath) Outline(p *ui.Painter) Outline {
 	p.AnimationFrameRate(design.SlowRate)
 	return breathing(float32(p.Now().Sub(b.since).Seconds() / design.BreathTime.Seconds()))
 }
+
+// Settle is Outline for a resting indicator: it breathes for one full cycle and
+// then lands on Drop without requesting more frames, letting MyGo's TrimIdle
+// reclaim GPU render targets and driver buffers on idle windows.
+func (b *Breath) Settle(p *ui.Painter) Outline {
+	if p.ReduceMotion() {
+		*b = Breath{}
+		return Drop()
+	}
+	if b.since.IsZero() {
+		b.since = p.Now().Add(-b.held)
+	}
+	elapsed := p.Now().Sub(b.since)
+	if elapsed >= design.BreathTime {
+		b.held = design.BreathTime
+		return Drop()
+	}
+	p.AnimationFrameRate(design.SlowRate)
+	return breathing(float32(elapsed.Seconds() / design.BreathTime.Seconds()))
+}
