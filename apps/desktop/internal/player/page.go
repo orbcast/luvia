@@ -267,9 +267,14 @@ func (p *Page) reset(d source.Detail, list []source.Episode, index int, line str
 	p.lines.Set(nil)
 	p.stream = stream{gen: p.gen}
 	p.resume = 0
-	p.cancelComments()
-	p.commentEp = source.Episode{}
-	p.comments.Set(comments{})
+	sameComments := p.live && index >= 0 && index < len(list) &&
+		p.commentEp.Media == list[index].Media && p.commentEp.ID == list[index].ID &&
+		(p.commentCancel != nil || p.cstream.src != nil || p.comments.Peek().why == commentReady)
+	if !sameComments {
+		p.cancelComments()
+		p.commentEp = source.Episode{}
+		p.comments.Set(comments{})
+	}
 	p.playing.Set(true)
 	p.cinema.Set(false)
 	p.panelOpen.Set(false)

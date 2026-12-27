@@ -262,6 +262,132 @@ func TestWindowedManifestLoadsLazilyAndOnSeek(t *testing.T) {
 	}
 }
 
+type flakyWindowFilm struct {
+	*film
+	windows   []source.DanmakuWindow
+	data      map[string][]source.Danmaku
+	failCount map[string]int
+
+	mu           sync.Mutex
+	segmentCalls []string
+}
+
+func (f *flakyWindowFilm) DanmakuWindows(context.Context, source.Episode) ([]source.DanmakuWindow, error) {
+	return f.windows, nil
+}
+
+func (f *flakyWindowFilm) DanmakuSegment(_ context.Context, _ source.Episode, win source.DanmakuWindow) ([]source.Danmaku, error) {
+	f.mu.Lock()
+	f.segmentCalls = append(f.segmentCalls, win.URL)
+	left := f.failCount[win.URL]
+	if left > 0 {
+		f.failCount[win.URL] = left - 1
+	}
+	f.mu.Unlock()
+	if left > 0 {
+		return nil, errors.New("temporary timeout")
+	}
+	return f.data[win.URL], nil
+}
+
+func (f *flakyWindowFilm) segs() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.segmentCalls)
+}
+
+func TestOpenSameEpisodePreservesLoadedComments(t *testing.T) {
+	list := season(5)
+	wf := &windowedFilm{
+		film: newFilm(t, list),
+		windows: []source.DanmakuWindow{
+			{From: 0, To: 5 * time.Minute, URL: "w0", Count: 1},
+		},
+		data: map[string][]source.Danmaku{
+			"w0": {{At: 10 * time.Second, Text: "intro"}},
+		},
+	}
+	st := openWith(t, wf, nil)
+	st.page.Open(source.Detail{Ref: filmRef, Title: "Edgerunners"}, list, 0, "")
+	st.settle()
+
+	mCalls, segs := wf.calls()
+	if mCalls != 1 || !slices.Equal(segs, []string{"w0"}) {
+		t.Fatalf("reopening same episode re-fetched: manifest=%d segs=%v, want 1 and [w0]", mCalls, segs)
+	}
+	if got := st.page.comments.Peek(); got.why != commentReady || len(got.items) != 1 || got.items[0].Text != "intro" {
+		t.Fatalf("comments after reopen = %+v", got)
+	}
+
+	// Opening a different episode must still reset and fetch the new episode.
+	st.page.Open(source.Detail{Ref: filmRef, Title: "Edgerunners"}, list, 1, "")
+	st.settle()
+	mCalls, _ = wf.calls()
+	if mCalls != 2 {
+		t.Fatalf("opening another episode manifest=%d, want 2", mCalls)
+	}
+}
+
+func TestWindowedManifestRetriesInitialFailureAfterCooldownAndCapsAttempts(t *testing.T) {
+	fw := &flakyWindowFilm{
+		film: newFilm(t, season(5)),
+		windows: []source.DanmakuWindow{
+			{From: 0, To: 5 * time.Minute, URL: "w0", Count: 1},
+			{From: 5 * time.Minute, To: 10 * time.Minute, URL: "w1", Count: 1},
+		},
+		data: map[string][]source.Danmaku{
+			"w0": {{At: 10 * time.Second, Text: "recovered"}},
+			"w1": {{At: 6 * time.Minute, Text: "later"}},
+		},
+		failCount: map[string]int{
+			"w0": 1,
+			"w1": 5,
+		},
+	}
+	st := openWith(t, fw, nil)
+	// Immediate check must respect cooldown and not retry yet.
+	st.page.ensureCommentWindows(time.Second)
+	st.settle()
+	if segs := fw.segs(); slices.Contains(segs, "w0") && countItem(segs, "w0") != 1 {
+		t.Fatalf("retried w0 before cooldown: %v", segs)
+	}
+	if got := countItem(fw.segs(), "w1"); got != 1 {
+		t.Fatalf("expected 1 attempt for w1 before cooldown, got %d (%v)", got, fw.segs())
+	}
+
+	// After cooldown elapses, w0 recovers on retry 2 and w1 stops after 2 attempts.
+	st.tt.Advance(windowRetryDelay + time.Second)
+	st.page.ensureCommentWindows(time.Second)
+	st.settle()
+	if got := st.page.comments.Peek(); got.why != commentReady || len(got.items) != 1 || got.items[0].Text != "recovered" {
+		t.Fatalf("comments after w0 retry = %+v", got)
+	}
+	if got := countItem(fw.segs(), "w0"); got != 2 {
+		t.Fatalf("w0 attempts = %d, want 2 (%v)", got, fw.segs())
+	}
+	if got := countItem(fw.segs(), "w1"); got != 2 {
+		t.Fatalf("w1 attempts = %d, want 2 (%v)", got, fw.segs())
+	}
+
+	// Further advances must not retry w1 beyond maxWindowAttempts.
+	st.tt.Advance(windowRetryDelay * 3)
+	st.page.ensureCommentWindows(time.Second)
+	st.settle()
+	if got := countItem(fw.segs(), "w1"); got != 2 {
+		t.Fatalf("w1 retried past cap: %d (%v)", got, fw.segs())
+	}
+}
+
+func countItem(items []string, target string) int {
+	n := 0
+	for _, item := range items {
+		if item == target {
+			n++
+		}
+	}
+	return n
+}
+
 // lookup answers every title alike, keeping what it was asked.
 type lookup struct {
 	result danmaku.Result

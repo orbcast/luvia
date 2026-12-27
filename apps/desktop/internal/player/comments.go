@@ -35,6 +35,13 @@ type comments struct {
 	why   commentWhy
 }
 
+// windowRetryDelay cools down a failed window fetch before one retry so a
+// transient timeout recovers without hammering the upstream every tick.
+const (
+	windowRetryDelay  = 15 * time.Second
+	maxWindowAttempts = 2
+)
+
 // commentStream tracks playhead-driven lazy loading for an episode whose source
 // exposes timed manifest windows.
 type commentStream struct {
@@ -43,7 +50,8 @@ type commentStream struct {
 	windows  []source.DanmakuWindow
 	loaded   map[int]bool
 	inFlight map[int]bool
-	failed   map[int]bool
+	attempts map[int]int
+	retryAt  map[int]time.Time
 	items    map[int][]source.Danmaku
 }
 
@@ -93,6 +101,7 @@ func (p *Page) loadComments(episode source.Episode, _ uint64) {
 			if err == nil && hasTimedWindows(windows) && !allWindowsEmpty(windows) {
 				initial := windowIndexAt(windows, startAt)
 				var firstItems []source.Danmaku
+				var firstErr error
 				firstOK := false
 				if initial >= 0 && windows[initial].Count != 0 {
 					segCtx, segCancel := context.WithTimeout(ctx, requestTimeout)
@@ -101,6 +110,8 @@ func (p *Page) loadComments(episode source.Episode, _ uint64) {
 					if segErr == nil {
 						firstItems = got
 						firstOK = true
+					} else {
+						firstErr = segErr
 					}
 				}
 				p.deps.Run(func() {
@@ -113,7 +124,8 @@ func (p *Page) loadComments(episode source.Episode, _ uint64) {
 						windows:  windows,
 						loaded:   make(map[int]bool, len(windows)),
 						inFlight: make(map[int]bool),
-						failed:   make(map[int]bool),
+						attempts: make(map[int]int),
+						retryAt:  make(map[int]time.Time),
 						items:    make(map[int][]source.Danmaku),
 					}
 					for i, w := range windows {
@@ -123,14 +135,16 @@ func (p *Page) loadComments(episode source.Episode, _ uint64) {
 					}
 					if initial >= 0 {
 						if firstOK {
+							cs.attempts[initial] = 1
 							cs.loaded[initial] = true
 							cs.items[initial] = firstItems
 						} else if windows[initial].Count != 0 {
-							cs.failed[initial] = true
+							cs.attempts[initial] = 1
+							cs.retryAt[initial] = p.now().Add(windowRetryDelay)
 						}
 					}
 					p.cstream = cs
-					log.Printf("danmaku_windows_ready windows=%d initial=%d first_items=%d first_ok=%v", len(windows), initial, len(firstItems), firstOK)
+					log.Printf("danmaku_windows_ready windows=%d initial=%d first_items=%d first_ok=%v first_err=%v", len(windows), initial, len(firstItems), firstOK, firstErr)
 					p.publishMergedComments()
 					p.ensureCommentWindows(startAt)
 				})
@@ -171,11 +185,18 @@ func (p *Page) ensureCommentWindows(at time.Duration) {
 		targets = append(targets, cur+1)
 	}
 	ctx, asked := p.commentCtx, p.commentGen
+	now := p.now()
 	for _, idx := range targets {
-		if cs.loaded[idx] || cs.inFlight[idx] || cs.failed[idx] {
+		if cs.loaded[idx] || cs.inFlight[idx] {
+			continue
+		}
+		if tries := cs.attempts[idx]; tries >= maxWindowAttempts {
+			continue
+		} else if tries > 0 && now.Before(cs.retryAt[idx]) {
 			continue
 		}
 		cs.inFlight[idx] = true
+		cs.attempts[idx]++
 		window := cs.windows[idx]
 		src, ep := cs.src, cs.episode
 		go func(idx int, window source.DanmakuWindow) {
@@ -188,11 +209,14 @@ func (p *Page) ensureCommentWindows(at time.Duration) {
 				}
 				delete(p.cstream.inFlight, idx)
 				if err != nil {
-					log.Printf("danmaku_window_failed idx=%d from=%s to=%s err=%v", idx, window.From, window.To, err)
-					p.cstream.failed[idx] = true
+					log.Printf("danmaku_window_failed idx=%d from=%s to=%s attempt=%d err=%v", idx, window.From, window.To, p.cstream.attempts[idx], err)
+					if p.cstream.attempts[idx] < maxWindowAttempts {
+						p.cstream.retryAt[idx] = p.now().Add(windowRetryDelay)
+					}
 					return
 				}
 				log.Printf("danmaku_window_loaded idx=%d from=%s to=%s items=%d", idx, window.From, window.To, len(items))
+				delete(p.cstream.retryAt, idx)
 				p.cstream.loaded[idx] = true
 				p.cstream.items[idx] = items
 				p.publishMergedComments()
