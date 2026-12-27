@@ -254,6 +254,7 @@ func (p *Page) look() {
 		}
 	}
 	p.land(v)
+	p.ensureCommentWindows(ui.Untrack(p.position))
 	switch still := p.stoodStill(v); {
 	case still >= stallTimeout:
 		p.lastFailure = nil

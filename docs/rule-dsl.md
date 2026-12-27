@@ -241,7 +241,7 @@ query 的 `value` 是模板，常量也要写成普通文本（`"24"`、`"latest
 | 卡片 / 列表项 | `id`、`title`、`kind`、`year`、`area`、`tags`、`remarks`、`overview`、`posterUrl`、`backdropUrl` |
 | 详情 | 卡片字段 + `overview`、`actors`、`directors`、`episodeCount` |
 | 选集 | `id`、`number`、`title`、`payload` |
-| 评论 | `at`、`text`、`author`、`color`、`episode` |
+| 评论 | `at`、`text`、`author`、`color`、`mode`、`episode` |
 | 首页分区 | `id`、`title`、`subtitle`（分区必须另有 `cards`） |
 
 `cards` 描述分区内卡片的来源与字段。`page` 与 `hasMore` 仅用于列表：`{"from": "res.cards[*]", "page": "res.pagination.page", "hasMore": "res.pagination.has_more", "cards": {...}}`；列表页不允许写 `fields`。
@@ -303,8 +303,8 @@ query 的 `value` 是模板，常量也要写成普通文本（`"24"`、`"latest
 
 - `manifest` 按集向源取清单地址，`output` 允许一个字段 `source`，必填。地址是绝对 http(s) 时直接就位；相对地址按 `baseURL` 解析。
 - `segments` 的 `steps` 在**每个窗口**各跑一次，`path` 里用 `{source}` 引用清单地址；请求 `sign: false` 才对，因为地址通常不在源自己的域名下。
-- `segments.output` 与 `comments.output` 同一套字段（`at`、`text`、`author`、`color`、`episode`），`text` 必填。**窗口里的一项往往是数组而不是对象**（`[时间, 模式, 颜色, 字号, 文本]` 这种紧凑写法），选择器可以直接写数字下标：`"text": "4"` 取第五个元素，`"at": {"fn": "int", "args": ["0"]}` 取第一个。
-- `segments.list` 把清单里那组窗口展开成多次请求：`from` 选择器相对本步的应答取数组，`url` 是每一项的地址（相对清单地址解析），`count` 是这一窗口的条数（引擎据此在累够上限后收手），`maxSegments` 封顶。**`from` 里的根变量就是本步的 `as`**。
+- `segments.output` 与 `comments.output` 同一套字段（`at`、`text`、`author`、`color`、`mode`、`episode`），`text` 必填。**窗口里的一项往往是数组而不是对象**（`[时间, 模式, 颜色, 字号, 文本]` 这种紧凑写法），选择器可以直接写数字下标：`"text": "4"` 取第五个元素，`"at": {"fn": "int", "args": ["0"]}` 取第一个。
+- `segments.list` 把清单里那组窗口展开成多次请求：`from` 选择器相对本步的应答取数组，`url` 是每一项的地址（相对清单地址解析），`count` 是这一窗口的条数（引擎据此跳过空窗口或在累够上限后收手），可选的 `fromMs` 与 `toMs` 声明窗口起止毫秒数（供播放页按播放头懒加载窗口并完整保留每一段弹幕），`maxSegments` 封顶。**`from` 里的根变量就是本步的 `as`**。
 - 引擎不信任 `content-encoding` 声明：body 以 gzip 或 deflate 魔数开头就先解压，否则按明文 JSON 读。上游把文件命名成 `.json.gz` 却发明文是常见做法，不能当错误对待。
 - `at` 在这个块里只有按**秒**计才有意义；上游以毫秒计时刻时，用 `int` 取到毫秒数再交给按秒推进的播放器会把弹幕全推到片尾，所以这类上游需要在清单里换算（见 `apps/luvia-rules/kanju` 的说明）。
 

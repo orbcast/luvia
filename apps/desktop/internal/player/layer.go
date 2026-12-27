@@ -22,9 +22,15 @@ const (
 	// laneTail is how much farther than the picture is wide a comment goes in
 	// one crossing, so that most have left by its end.
 	laneTail = 420
+	// pinnedStay bounds how long a top or bottom pinned comment holds its row.
+	pinnedStay = 4 * time.Second
 	// pinnedPad is around a pinned comment's words, on its pane.
 	pinnedPadX, pinnedPadY = 16, 4
 )
+
+func laneStep(size float32) float32 {
+	return max(laneHeight, size*1.5+2*pinnedPadY)
+}
 
 // area is the band of the layer a setting uses, as shares of its height.
 var areas = [4]struct{ top, height float32 }{{0, 1}, {0, 0.5}, {0.25, 0.5}, {0.5, 0.5}}
@@ -33,6 +39,7 @@ var areas = [4]struct{ top, height float32 }{{0, 1}, {0, 0.5}, {0.25, 0.5}, {0.5
 // which is the moment it was written at.
 type seat struct {
 	text  string
+	color uint32
 	kind  int
 	row   int
 	entry time.Duration
@@ -81,9 +88,10 @@ func seats(items []source.Danmaku, pl plan) []seat {
 		}
 		return -1
 	}
+	stay := min(window, pinnedStay)
 	var out []seat
 	for _, i := range order {
-		kind := commentKind(i)
+		kind := commentKind(items[i])
 		if !set.allows(kind) {
 			continue
 		}
@@ -92,51 +100,56 @@ func seats(items []source.Danmaku, pl plan) []seat {
 		switch kind {
 		case kindScroll:
 			occupy := clampF((textWidth(items[i].Text, set.Size)+64)/float64(pl.width+laneTail), 0.12, 0.9)
-			row = find(0, scroll, 1, entry, entry+fraction(window, occupy))
+			row = find(top, scroll, 1, entry, entry+fraction(window, occupy))
 		case kindTop:
-			row = find((pl.rows-1)/2, top, 1, entry, entry+window)
+			row = find(0, top, 1, entry, entry+stay)
 		default:
-			row = find(pl.rows-1, bottom, -1, entry, entry+window)
+			row = find(pl.rows-1, bottom, -1, entry, entry+stay)
 		}
 		if row >= 0 {
-			out = append(out, seat{text: items[i].Text, kind: kind, row: row, entry: entry})
+			out = append(out, seat{text: items[i].Text, color: items[i].Color, kind: kind, row: row, entry: entry})
 		}
 	}
 	return out
 }
 
-// laneShare is how many rows each kind of comment may use. Scrolling ones start
-// at the top; the middle row holds a pinned one, and one or two at the bottom.
+// laneShare is how many rows each kind of comment may use without leaving gaps:
+// pinned top comments sit at the top edge, scrolling comments fill the rows
+// right below them, and pinned bottom comments sit at the bottom edge.
 func laneShare(set Settings, rows int) (scroll, top, bottom int) {
-	if set.Top && rows >= 3 {
+	if set.Top && rows >= 1 {
 		top = 1
 	}
 	rest := rows - top
-	if set.Bottom {
+	if set.Bottom && rest >= 1 {
 		bottom = min(2, max(1, rest/4))
 	}
+	rest -= bottom
 	if set.Scroll {
-		if scroll = rest - bottom; scroll < 1 {
-			scroll, bottom = 1, max(0, rest-1)
+		scroll = rest
+		if scroll < 1 && rows >= 1 {
+			switch {
+			case bottom > 0:
+				scroll, bottom = 1, bottom-1
+			case top > 0:
+				scroll, top = 1, 0
+			}
 		}
-	}
-	if top == 1 && scroll > (rows-1)/2 {
-		// The pinned row lies among theirs: they stop above it.
-		scroll = (rows - 1) / 2
 	}
 	return scroll, top, bottom
 }
 
-// commentKind says how a comment crosses. Sources name no kind, so two in five
-// are pinned, always the same ones.
-func commentKind(i int) int {
-	switch i % 5 {
-	case 2:
+// commentKind follows the mode reported by the source: 5 pins at the top, 4
+// pins at the bottom, and 0/1 or any unknown mode scrolls.
+func commentKind(item source.Danmaku) int {
+	switch item.Mode {
+	case 5:
 		return kindTop
 	case 4:
 		return kindBottom
+	default:
+		return kindScroll
 	}
-	return kindScroll
 }
 
 // allows reports whether the settings let a kind through.
@@ -179,7 +192,7 @@ func (v *view) danmakuLayer() {
 	planned := ui.NewMemoFunc(func() []seat {
 		_, height := band()
 		set := v.settings.Get()
-		pl := plan{settings: set, width: v.size.Get().Width, rows: min(set.Lanes, int(height/laneHeight))}
+		pl := plan{settings: set, width: v.size.Get().Width, rows: min(set.Lanes, int(height/laneStep(set.Size)))}
 		items := v.comments.Get().items
 		if !timed(items) {
 			pl.length = v.duration()
@@ -215,7 +228,7 @@ func (v *view) danmakuLayer() {
 }
 
 func (c *seat) paint(p *ui.Painter, r ui.Rect, set Settings, since, window time.Duration, pace float32) {
-	if c.kind != kindScroll && since >= window {
+	if c.kind != kindScroll && since >= min(window, pinnedStay) {
 		return
 	}
 	if c.line == nil {
@@ -227,7 +240,11 @@ func (c *seat) paint(p *ui.Painter, r ui.Rect, set Settings, since, window time.
 		c.spans = []ui.Span{{Text: c.text, Style: ui.TextShadow(0, 1, 3, design.Shade.Alpha(0.8*set.Opacity))}}
 		c.line = p.ShapeRichText(c.spans, s.Of(look, s.NoWrap(true)), 0)
 	}
-	ink, y := design.OnPicture.Alpha(set.Opacity), r.Y+float32(c.row)*laneHeight
+	base := design.OnPicture
+	if c.color != 0 {
+		base = s.RGB(uint8(c.color>>16), uint8(c.color>>8), uint8(c.color))
+	}
+	ink, y := base.Alpha(set.Opacity), r.Y+float32(c.row)*laneStep(set.Size)
 	if c.kind == kindScroll {
 		if x := r.X + r.W - pace*float32(since.Seconds()); x > r.X-c.line.Width {
 			p.TextSpans(c.line, c.spans, x, y, ink)
@@ -313,14 +330,20 @@ func (v *view) settingsPane() {
 		})
 		head(func() string { return v.m().DanmakuGroupFilter() }).Style(s.MarginTop(24), s.MarginBottom(12))
 		ui.Box().Style(s.Columns(s.Repeat(2, s.Fr(1))), s.Gap(8)).Children(func() {
-			kind := func(name func() string, field func(*Settings) *bool) {
-				v.kindChoice(name, func() bool { set := v.settings.Get(); return *field(&set) },
-					func() { edit(func(set *Settings) { on := field(set); *on = !*on }) })
+			kind := func(name func() string, field func(*Settings) *bool, invert bool) {
+				v.kindChoice(name, func() bool {
+					set := v.settings.Get()
+					on := *field(&set)
+					if invert {
+						return !on
+					}
+					return on
+				}, func() { edit(func(set *Settings) { on := field(set); *on = !*on }) })
 			}
-			kind(func() string { return v.m().DanmakuBlockScroll() }, func(set *Settings) *bool { return &set.Scroll })
-			kind(func() string { return v.m().DanmakuBlockTop() }, func(set *Settings) *bool { return &set.Top })
-			kind(func() string { return v.m().DanmakuBlockBottom() }, func(set *Settings) *bool { return &set.Bottom })
-			kind(func() string { return v.m().DanmakuBold() }, func(set *Settings) *bool { return &set.Bold })
+			kind(func() string { return v.m().DanmakuBlockScroll() }, func(set *Settings) *bool { return &set.Scroll }, true)
+			kind(func() string { return v.m().DanmakuBlockTop() }, func(set *Settings) *bool { return &set.Top }, true)
+			kind(func() string { return v.m().DanmakuBlockBottom() }, func(set *Settings) *bool { return &set.Bottom }, true)
+			kind(func() string { return v.m().DanmakuBold() }, func(set *Settings) *bool { return &set.Bold }, false)
 		})
 	})
 }

@@ -217,6 +217,10 @@ type ListSpec struct {
 	// Count is the mapping of how many comments a window holds, so the engine
 	// stops before it has read more than the caller asked for.
 	Count Value `json:"count,omitempty"`
+	// FromMs and ToMs map the start and end of a window in milliseconds so the
+	// player can fetch windows on demand around the playhead.
+	FromMs Value `json:"fromMs,omitempty"`
+	ToMs   Value `json:"toMs,omitempty"`
 	// MaxSegments caps how many windows one call reads.
 	MaxSegments int `json:"maxSegments,omitempty"`
 }

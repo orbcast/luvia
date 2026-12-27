@@ -233,6 +233,9 @@ type Danmaku struct {
 	// Color is the text color the comment asked for, as 0xRRGGBB, or zero
 	// when the source leaves it to the reader.
 	Color uint32
+	// Mode is the crossing style requested by the source: 0 or 1 for scrolling,
+	// 4 for pinned at the bottom, and 5 for pinned at the top.
+	Mode int
 }
 
 // Commenter is a Source that also reports the comments an episode carries, so
@@ -258,4 +261,22 @@ type Manifest interface {
 	// limit of them. An episode the upstream published none for returns an
 	// empty list, not an error.
 	Manifest(ctx context.Context, episode Episode, limit int) ([]Danmaku, error)
+}
+
+// DanmakuWindow describes one time-sliced window of an episode's timeline
+// comments as published by an upstream manifest. Count is -1 when the manifest
+// omits a count for the window.
+type DanmakuWindow struct {
+	From  time.Duration
+	To    time.Duration
+	URL   string
+	Count int
+}
+
+// WindowedManifest is a Source that exposes an episode's timeline comment
+// manifest and individual windows so the player can fetch segments lazily around
+// the playhead without truncating dense episodes.
+type WindowedManifest interface {
+	DanmakuWindows(ctx context.Context, episode Episode) ([]DanmakuWindow, error)
+	DanmakuSegment(ctx context.Context, episode Episode, window DanmakuWindow) ([]Danmaku, error)
 }

@@ -3,9 +3,11 @@ package engine
 import (
 	"bytes"
 	"compress/gzip"
+	"compress/zlib"
 	"context"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -26,8 +28,8 @@ const windowsRule = `{
 		"steps": [],
 		"output": {"from": "document.items[*]",
 			"fields": {"at": {"fn": "seconds", "args": ["0"]},
-				"text": "4", "color": "2", "author": "5"}},
-		"list": {"from": "document.segments[*]", "url": "url", "count": "count", "maxSegments": 8}
+				"text": "4", "color": "2", "mode": "1", "author": "5"}},
+		"list": {"from": "document.segments[*]", "url": "url", "count": "count", "fromMs": "from_ms", "toMs": "to_ms", "maxSegments": 8}
 	}
 }`
 
@@ -44,7 +46,7 @@ const windowsManifestBody = `{"schema_version": "danmuku.manifest.v1", "comment_
 	]}`
 
 const firstWindowBody = `{"schema_version": "danmuku.segment.v1", "timebase": "milliseconds",
-	"items": [[0, 1, 14463824, 25, "左上角笑死我了!!", "dmc_1"],
+	"items": [[0, 5, 14463824, 25, "左上角笑死我了!!", "dmc_1"],
 	          [17000, 1, 16777215, 25, "这是在练习台词吗", "dmc_2"]]}`
 
 const secondWindowBody = `{"schema_version": "danmuku.segment.v1", "timebase": "milliseconds",
@@ -119,6 +121,9 @@ func TestManifestReadsEveryWindowInOrder(t *testing.T) {
 	if got[0].Color != 14463824 {
 		t.Fatalf("colour is %#x, want the packed value read from the array", got[0].Color)
 	}
+	if got[0].Mode != 5 || got[1].Mode != 1 {
+		t.Fatalf("modes are %d, %d, want 5, 1", got[0].Mode, got[1].Mode)
+	}
 	if got[0].Author != "dmc_1" {
 		t.Fatalf("author is %q, want the id packed after the text", got[0].Author)
 	}
@@ -152,6 +157,33 @@ func TestManifestUnpacksACompressedWindow(t *testing.T) {
 	}
 }
 
+func TestManifestUnpacksAZlibWindow(t *testing.T) {
+	for _, level := range []int{zlib.NoCompression, zlib.BestSpeed, zlib.DefaultCompression, zlib.BestCompression} {
+		var packed bytes.Buffer
+		writer, err := zlib.NewWriterLevel(&packed, level)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := writer.Write([]byte(firstWindowBody)); err != nil {
+			t.Fatal(err)
+		}
+		if err := writer.Close(); err != nil {
+			t.Fatal(err)
+		}
+		client, _ := windowsTransportWith(t, packed.Bytes(), []byte(secondWindowBody))
+		publisher := buildSource(t, windowsRule, client).(source.Manifest)
+		got, err := publisher.Manifest(context.Background(), source.Episode{
+			Media: source.Ref{Source: "sample", ID: "title-1"}, ID: "ep-1",
+		}, 0)
+		if err != nil {
+			t.Fatalf("zlib level %d: %v", level, err)
+		}
+		if len(got) != 3 {
+			t.Fatalf("zlib level %d: read %d comments, want 3", level, len(got))
+		}
+	}
+}
+
 func TestManifestStopsAtTheLimit(t *testing.T) {
 	client, seen := windowsTransport(t, []byte(firstWindowBody))
 	publisher := buildSource(t, windowsRule, client).(source.Manifest)
@@ -169,6 +201,52 @@ func TestManifestStopsAtTheLimit(t *testing.T) {
 		if strings.Contains(address, "300000-600000") {
 			t.Fatal("read the second window although the limit was already met")
 		}
+	}
+}
+
+func TestWindowedManifestExposesRangesAndFullSegment(t *testing.T) {
+	var dense strings.Builder
+	dense.WriteString(`{"schema_version": "danmuku.segment.v1", "items": [`)
+	const total = 500
+	for i := range total {
+		if i > 0 {
+			dense.WriteByte(',')
+		}
+		dense.WriteString(`[`)
+		dense.WriteString(strconv.Itoa(i * 600))
+		dense.WriteString(`, 1, 16777215, 25, "dense-`)
+		dense.WriteString(strconv.Itoa(i))
+		dense.WriteString(`", "id_`)
+		dense.WriteString(strconv.Itoa(i))
+		dense.WriteString(`"]`)
+	}
+	dense.WriteString(`]}`)
+
+	client, _ := windowsTransport(t, []byte(dense.String()))
+	wm, ok := buildSource(t, windowsRule, client).(source.WindowedManifest)
+	if !ok {
+		t.Fatal("rule with manifest and segments must implement WindowedManifest")
+	}
+	ep := source.Episode{Media: source.Ref{Source: "sample", ID: "title-1"}, ID: "ep-1"}
+	windows, err := wm.DanmakuWindows(context.Background(), ep)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(windows) != 2 {
+		t.Fatalf("windows = %d, want 2", len(windows))
+	}
+	if windows[0].From != 0 || windows[0].To != 300*time.Second || windows[0].Count != 2 {
+		t.Fatalf("window[0] = %+v", windows[0])
+	}
+	if windows[1].From != 300*time.Second || windows[1].To != 600*time.Second || windows[1].Count != 1 {
+		t.Fatalf("window[1] = %+v", windows[1])
+	}
+	got, err := wm.DanmakuSegment(context.Background(), ep, windows[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != total {
+		t.Fatalf("segment returned %d comments, want all %d without truncation", len(got), total)
 	}
 }
 

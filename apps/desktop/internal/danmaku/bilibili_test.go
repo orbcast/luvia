@@ -177,6 +177,9 @@ func TestLookupReturnsTheEpisodesComments(t *testing.T) {
 	if got.Items[blocks].Color != 0xff0000 {
 		t.Errorf("top colour = %#x, want 0xff0000", got.Items[blocks].Color)
 	}
+	if got.Items[0].Mode != 1 || got.Items[blocks].Mode != 5 {
+		t.Errorf("modes = (%d, %d), want (1, 5)", got.Items[0].Mode, got.Items[blocks].Mode)
+	}
 }
 
 func TestLookupPrefersTheWatchedUpload(t *testing.T) {
@@ -301,6 +304,79 @@ func TestLookupReportsAFailedSearch(t *testing.T) {
 	}
 	if got.Reason != ReasonFailed {
 		t.Fatalf("reason = %v, want failed", got.Reason)
+	}
+}
+
+func TestLookupKeepsResultsWhenLaterSearchFails(t *testing.T) {
+	lookup, _ := stub(map[string]reply{
+		searchPath + "?keyword=%E5%85%A8%E7%90%83%E6%AD%BB%E8%80%83&page=1&page_size=20&search_type=video": {body: []byte(searchAnswer)},
+		pagesPath: {body: []byte(pagesAnswer)},
+		dmPath:    deflated(t, string(dmAnswer())),
+	})
+	got, err := lookup.Lookup(context.Background(), "全球死考", 1)
+	if err != nil {
+		t.Fatalf("lookup failed despite first search succeeding: %v", err)
+	}
+	if got.Reason != ReasonReady || len(got.Items) == 0 {
+		t.Fatalf("got %+v, want ready with items", got)
+	}
+}
+
+func TestLookupDoesNotCacheTruncatedSegments(t *testing.T) {
+	calls := 0
+	var tr roundTripFunc = func(req *http.Request) (*http.Response, error) {
+		switch req.URL.Scheme + "://" + req.URL.Host + req.URL.Path {
+		case searchPath:
+			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(searchAnswer)), Header: http.Header{}}, nil
+		case pagesPath:
+			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"code":0,"data":[{"cid":999,"page":1,"part":"1","duration":600}]}`)), Header: http.Header{}}, nil
+		case dmPath:
+			calls++
+			if req.URL.Query().Get("segment_index") == "2" && calls == 2 {
+				return &http.Response{StatusCode: http.StatusInternalServerError, Body: io.NopCloser(strings.NewReader("")), Header: http.Header{}}, nil
+			}
+			r := deflated(t, string(dmAnswer()))
+			h := http.Header{}
+			for k, v := range r.header {
+				h.Set(k, v)
+			}
+			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(bytes.NewReader(r.body)), Header: h}, nil
+		}
+		return &http.Response{StatusCode: http.StatusNotFound, Body: io.NopCloser(strings.NewReader("")), Header: http.Header{}}, nil
+	}
+	lookup := NewBilibili(&http.Client{Transport: tr})
+	got, err := lookup.Lookup(context.Background(), "全球死考", 1)
+	if err != nil || got.Reason != ReasonReady {
+		t.Fatalf("first lookup = %+v, %v", got, err)
+	}
+	if _, ok := lookup.cached(999); ok {
+		t.Fatal("partial segments must not be cached")
+	}
+	got2, err := lookup.Lookup(context.Background(), "全球死考", 1)
+	if err != nil || got2.Reason != ReasonReady {
+		t.Fatalf("second lookup = %+v, %v", got2, err)
+	}
+	if len(got2.Items) <= len(got.Items) {
+		t.Fatalf("second lookup got %d items, want more than truncated %d", len(got2.Items), len(got.Items))
+	}
+	if _, ok := lookup.cached(999); !ok {
+		t.Fatal("complete segments should be cached after retry")
+	}
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestLookupReportsFailedWhenCommentsFail(t *testing.T) {
+	lookup, _ := stub(map[string]reply{
+		searchPath: {body: []byte(searchAnswer)},
+		pagesPath:  {body: []byte(`{"code":0,"data":[{"cid":101,"page":1,"part":"1","duration":60}]}`)},
+		dmPath:     {status: http.StatusInternalServerError},
+	})
+	got, err := lookup.Lookup(context.Background(), "全球死考", 1)
+	if err == nil || got.Reason != ReasonFailed {
+		t.Fatalf("got reason=%v err=%v, want ReasonFailed with error", got.Reason, err)
 	}
 }
 
@@ -504,6 +580,55 @@ func TestPickPageReadsRanges(t *testing.T) {
 	}
 	if _, ok := pickPage(nil, 1); ok {
 		t.Fatalf("picked a part from no pages")
+	}
+}
+
+func TestPickPageHandlesDatesSeasonsAndQualifiers(t *testing.T) {
+	cases := []struct {
+		name    string
+		pages   []page
+		episode int
+		want    int64
+		ok      bool
+	}{
+		{
+			name:    "date prefix before episode",
+			pages:   []page{{CID: 1, Page: 1, Part: "2026-11-20 第7期 超前彩蛋"}},
+			episode: 7, want: 1, ok: true,
+		},
+		{
+			name:    "season number before episode",
+			pages:   []page{{CID: 1, Page: 1, Part: "第4季 第1期"}, {CID: 2, Page: 2, Part: "第4季 第2期"}},
+			episode: 2, want: 2, ok: true,
+		},
+		{
+			name:    "4K does not form range 1-4",
+			pages:   []page{{CID: 1, Page: 1, Part: "第1集 4K超清"}, {CID: 2, Page: 2, Part: "第2集"}},
+			episode: 3, want: 0, ok: false,
+		},
+		{
+			name:    "duration does not form range 3-100",
+			pages:   []page{{CID: 1, Page: 1, Part: "第3期：100分钟完整版"}, {CID: 2, Page: 2, Part: "第4期"}},
+			episode: 50, want: 0, ok: false,
+		},
+		{
+			name:    "bare suffix number",
+			pages:   []page{{CID: 1, Page: 1, Part: "全球死考-3"}},
+			episode: 3, want: 1, ok: true,
+		},
+		{
+			name:    "explicit ep range",
+			pages:   []page{{CID: 1, Page: 1, Part: "第1-4集"}},
+			episode: 4, want: 1, ok: true,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, ok := pickPage(tc.pages, tc.episode)
+			if ok != tc.ok || (ok && got.CID != tc.want) {
+				t.Errorf("pickPage(%d) = %d/%v, want %d/%v", tc.episode, got.CID, ok, tc.want, tc.ok)
+			}
+		})
 	}
 }
 
