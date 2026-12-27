@@ -130,11 +130,23 @@ func TestDiscoverTurnsItsTitles(t *testing.T) {
 		t.Fatal("the dot did not bring its title")
 	}
 	// A window nobody sees turns nothing.
-	tt.MoveTo(ui.Point{X: 5, Y: 895})
+	tt.MoveTo(ui.Point{X: -5, Y: -5})
 	tt.SetWindowHidden(true)
 	tt.Advance(20 * time.Second)
 	if !shown("Severance") {
 		t.Fatal("the still turned in a hidden window")
+	}
+	// Neither does one behind another, as while a title plays.
+	tt.SetWindowHidden(false)
+	tt.SetWindowActive(false)
+	tt.Advance(20 * time.Second)
+	if !shown("Severance") {
+		t.Fatal("the still turned in a window at the back")
+	}
+	tt.SetWindowActive(true)
+	tt.Advance(7 * time.Second)
+	if !shown("Dune") {
+		t.Fatal("the still did not go on in front")
 	}
 }
 
