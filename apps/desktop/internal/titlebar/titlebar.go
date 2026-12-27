@@ -58,6 +58,15 @@ func Room(layout mygo.WindowButtons) (left, right float32) {
 	return 0, wide(layout.End)
 }
 
+// Bottom is the lower edge of the buttons drawn at corner at, or 0 when layout
+// draws none.
+func Bottom(layout mygo.WindowButtons, at Corner) float32 {
+	if left, right := Room(layout); left == 0 && right == 0 {
+		return 0
+	}
+	return at.Y + buttonHeight
+}
+
 func drawn(names []string) []string {
 	return slices.DeleteFunc(slices.Clone(names), func(n string) bool { _, ok := known[n]; return !ok })
 }

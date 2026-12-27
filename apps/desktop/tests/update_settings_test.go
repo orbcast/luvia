@@ -95,3 +95,24 @@ func TestSettingsSwitchIsWrittenBackOnlyWhenItChanges(t *testing.T) {
 		t.Fatalf("the flip was written %d times, want 1", state.writes)
 	}
 }
+
+// TestSettingsHidesBlankVersionRow keeps non-packaged builds from rendering a
+// trailing blank label while still showing an available update.
+func TestSettingsHidesBlankVersionRow(t *testing.T) {
+	deps, state := updateDeps("")
+	page, tt := settingsPage(t, deps, 900, 800)
+	tt.Frame()
+	m := locales.In("en")
+	if tt.HasText(m.UpdateVersion("")) {
+		t.Fatalf("blank version row should be hidden: %v", tt.Texts())
+	}
+	if !tt.HasText(m.AutomaticChecks()) {
+		t.Fatal("the automatic-check switch should remain visible")
+	}
+	state.available = "0.3.0"
+	page.Refresh()
+	tt.Frame()
+	if !tt.HasText(m.UpdateAvailable("0.3.0")) {
+		t.Fatalf("an available version should still be shown: %v", tt.Texts())
+	}
+}

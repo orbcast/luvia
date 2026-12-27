@@ -158,9 +158,11 @@ type Page struct {
 	// resume is where the stream begins.
 	resume time.Duration
 	// aim is where the picture was last sent and has not arrived, asked at
-	// aimedAt: noAim for none.
+	// aimedAt: noAim for none. lastPos holds the last non-zero playhead seen
+	// after the first frame so transient engine 0s do not flash the track.
 	aim     *ui.Signal[time.Duration]
 	aimedAt time.Time
+	lastPos time.Duration
 	answers *answers
 	kept    time.Time
 
@@ -255,6 +257,7 @@ func (p *Page) Open(d source.Detail, list []source.Episode, index int, line stri
 }
 
 func (p *Page) reset(d source.Detail, list []source.Episode, index int, line string) {
+	wasLive := p.live
 	p.drop()
 	p.live = true
 	p.title.Set(d)
@@ -267,7 +270,7 @@ func (p *Page) reset(d source.Detail, list []source.Episode, index int, line str
 	p.lines.Set(nil)
 	p.stream = stream{gen: p.gen}
 	p.resume = 0
-	sameComments := p.live && index >= 0 && index < len(list) &&
+	sameComments := wasLive && index >= 0 && index < len(list) &&
 		p.commentEp.Media == list[index].Media && p.commentEp.ID == list[index].ID &&
 		(p.commentCancel != nil || p.cstream.src != nil || p.comments.Peek().why == commentReady)
 	if !sameComments {
@@ -484,6 +487,7 @@ func (p *Page) seek(at time.Duration) {
 		if !seekNear(v, at) {
 			v.Seek(at)
 		}
+		p.lastPos = at
 		p.take(at)
 		p.ensureCommentWindows(at)
 		p.stallAt = time.Time{}
@@ -553,6 +557,9 @@ func (p *Page) position() time.Duration {
 	at := p.shown()
 	if aim := p.aim.Get(); aim != noAim && !arrived(at, aim) {
 		return aim
+	}
+	if at == 0 && p.drew && p.lastPos > time.Second {
+		return p.lastPos
 	}
 	return at
 }

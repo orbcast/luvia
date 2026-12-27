@@ -150,7 +150,7 @@ func (p *Page) sources(m func() locales.Messages) {
 		}
 		return m().DataSourceAndKeys()
 	}
-	group(title, func() {
+	body := func() {
 		if len(names) > 0 {
 			p.keys(m, names)
 		}
@@ -167,7 +167,14 @@ func (p *Page) sources(m func() locales.Messages) {
 					return out
 				})
 		})
-	})
+	}
+	if len(names) == 0 {
+		// Avoid repeating the row label as a redundant heading when there is only
+		// the data source picker.
+		ui.Column().Role(ui.RoleGroup).Label(title).Style(s.MarginTop(40)).Children(body)
+		return
+	}
+	group(title, body)
 }
 
 // asked are the keys to show: those the environment does not already have, and
@@ -245,16 +252,22 @@ func (p *Page) keys(m func() locales.Messages, names []string) {
 func (p *Page) updates(m func() locales.Messages) {
 	group(func() string { return m().UpdateSettings() }, func() {
 		if p.deps.Version != nil {
-			ui.Row().Style(s.Height(56), s.Align(s.Center)).Children(func() {
-				ui.Text(func() string {
-					p.changed.Get()
-					if p.deps.AvailableVersion != nil {
-						if newer := p.deps.AvailableVersion(); newer != "" {
-							return m().UpdateAvailable(newer)
-						}
+			versionText := func() string {
+				p.changed.Get()
+				if p.deps.AvailableVersion != nil {
+					if newer := p.deps.AvailableVersion(); newer != "" {
+						return m().UpdateAvailable(newer)
 					}
-					return m().UpdateVersion(p.deps.Version())
-				}).Style(design.Body(16, 24, design.Regular), design.Digits, s.TextColor(design.Ink.Alpha(0.75)))
+				}
+				if v := p.deps.Version(); v != "" {
+					return m().UpdateVersion(v)
+				}
+				return ""
+			}
+			ui.Show(func() bool { return versionText() != "" }, func() {
+				ui.Row().Style(s.Height(56), s.Align(s.Center)).Children(func() {
+					ui.Text(versionText).Style(design.Body(16, 24, design.Regular), design.Digits, s.TextColor(design.Ink.Alpha(0.75)))
+				})
 			})
 		}
 		row(func() string { return m().AutomaticChecks() }, func() {

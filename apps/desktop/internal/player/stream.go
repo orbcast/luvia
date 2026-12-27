@@ -58,7 +58,7 @@ func (p *Page) release() {
 		}
 	}
 	p.bufferedAt, p.frameProgressAt, p.frameBytes = time.Time{}, time.Time{}, 0
-	p.stallAt, p.stallPos, p.drew = time.Time{}, 0, false
+	p.stallAt, p.stallPos, p.drew, p.lastPos = time.Time{}, 0, false, 0
 	p.aim.Set(noAim)
 }
 
@@ -254,6 +254,11 @@ func (p *Page) look() {
 		}
 	}
 	p.land(v)
+	if ui.Untrack(v.Ended) {
+		p.lastPos = 0
+	} else if at := ui.Untrack(p.shown); at > 0 {
+		p.lastPos = at
+	}
 	p.ensureCommentWindows(ui.Untrack(p.position))
 	switch still := p.stoodStill(v); {
 	case still >= stallTimeout:

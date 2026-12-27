@@ -118,7 +118,7 @@ icons-check:
 		python3 -B .agents/skills/use-iconify-skill/scripts/iconify.py check \
 			--dest assets/ui-icons/tabler --prefix tabler --require-current-color; \
 	else \
-		echo "没有 assets/ui-icons/tabler，跳过图标校验"; \
+		echo "skipping icons-check: assets/ui-icons/tabler not found"; \
 	fi
 
 ## skills: 更新 .agents/skills 下随 CLI 分发的智能体技能

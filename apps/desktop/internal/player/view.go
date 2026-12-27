@@ -176,7 +176,12 @@ func (p *Page) View() {
 	root.OnPointerMove(func(_, _ float32) { p.bars.wake(p) })
 	root.Children(func() {
 		v.picture()
-		shade := ui.Box().PassThrough(true).Style(controls.Fill, s.Background(design.PictureInk.Alpha(0.25)))
+		shade := ui.Box().PassThrough(true).Style(controls.Fill, s.Background(design.PictureInk.Alpha(0.2))).Children(func() {
+			ui.Box().PassThrough(true).Style(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Top(0), s.Height(110),
+				ui.GradientFill(ui.LinearGradient{From: design.PictureInk.Alpha(0.45), To: design.PictureInk.Alpha(0), Angle: 180}))
+			ui.Box().PassThrough(true).Style(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Bottom(0), s.Height(260),
+				ui.GradientFill(ui.LinearGradient{From: design.PictureInk.Alpha(0), To: design.PictureInk.Alpha(0.68), Angle: 180}))
+		})
 		v.leaving(shade)
 		ui.ButtonBase().FocusRing(false).TabStop(false).Label(v.playName).OnClick(func() {
 			if p.settingsOpen.Peek() {
@@ -303,7 +308,19 @@ func (v *view) episodeName() string {
 // wait and how long it has run, or what went wrong.
 func (v *view) states() {
 	center := func(content func()) {
-		ui.Column().PassThrough(true).Style(controls.Fill, s.Align(s.Center), s.Justify(s.Center)).Children(content)
+		ui.Column().PassThrough(true).Style(controls.Fill, s.Align(s.Center), s.Justify(s.Center),
+			s.PaddingRight(func() float32 {
+				if v.panelOpen.Get() && !v.below() {
+					return v.paneRoom()
+				}
+				return 0
+			}),
+			s.PaddingBottom(func() float32 {
+				if v.panelOpen.Get() && v.below() {
+					return v.paneTall()
+				}
+				return 0
+			})).Children(content)
 	}
 	ui.Show(func() bool { return v.waiting.Get() != waitNone }, func() {
 		center(func() {
@@ -455,7 +472,7 @@ func (v *view) footer() {
 			v.glass(word, shape.Pill())
 		})
 	})
-	ui.Row().Role(ui.RoleHeading).Level(1).Style(s.Align(s.Baseline), s.Gap(16), s.MinWidth(0)).Children(func() {
+	ui.Row().Role(ui.RoleHeading).Level(1).Style(s.Align(s.Baseline), s.Gap(16), s.MinWidth(0), ui.TextShadow(0, 1, 4, design.PictureText)).Children(func() {
 		ui.Text(func() string { return v.title.Get().Title }).Style(s.SingleLine(true), s.Shrink(1), s.Dynamic(func() s.Attr {
 			if v.narrow() {
 				return design.Title(28, 35, design.Bold)
@@ -464,7 +481,7 @@ func (v *view) footer() {
 		}))
 		ui.Text(v.episodeName).Style(design.Title(20, 25, design.Medium), s.SingleLine(true), s.Shrink(1), s.MinWidth(0))
 	})
-	ui.Row().Style(s.MarginTop(20), s.Gap(20), s.Align(s.Center), design.Body(15, 22.5, design.Medium), design.Digits).Children(func() {
+	ui.Row().Style(s.MarginTop(20), s.Gap(20), s.Align(s.Center), design.Body(15, 22.5, design.Medium), design.Digits, ui.TextShadow(0, 1, 4, design.PictureText)).Children(func() {
 		ui.Text(func() string {
 			if v.scrubbing.Get() {
 				return titles.Clock(fraction(v.duration(), v.scrub.Get()))
