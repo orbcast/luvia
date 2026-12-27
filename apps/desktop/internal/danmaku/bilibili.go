@@ -116,12 +116,19 @@ func (b *Bilibili) Lookup(ctx context.Context, title string, episode int) (Resul
 		queries = append(queries, query+"（1-"+strconv.Itoa(seriesRange)+"）")
 	}
 	var found []candidate
+	var searchErr error
+	anySearchOK := false
 	for _, one := range queries {
 		hits, err := b.search(ctx, one)
 		if err != nil {
-			return Result{Reason: ReasonFailed}, err
+			searchErr = err
+			continue
 		}
+		anySearchOK = true
 		found = mergeHits(found, hits)
+	}
+	if !anySearchOK {
+		return Result{Reason: ReasonFailed}, searchErr
 	}
 	// A site's catalogue is a search engine's, and a title answers with
 	// whatever mentions it: for a popular show that is a wall of reaction
@@ -152,6 +159,7 @@ func (b *Bilibili) Lookup(ctx context.Context, title string, episode int) (Resul
 		probes = append(probes, probe{hit: hit})
 	}
 	why := ReasonNoMatch
+	var lastErr error
 	for _, one := range probes[:min(len(probes), maxTries)] {
 		if why == ReasonNoMatch {
 			why = ReasonNoEpisode
@@ -159,7 +167,8 @@ func (b *Bilibili) Lookup(ctx context.Context, title string, episode int) (Resul
 		if one.pages == nil {
 			pages, err := b.pages(ctx, one.hit.BVID)
 			if err != nil {
-				return Result{Reason: ReasonFailed}, err
+				lastErr = err
+				continue
 			}
 			one.pages = pages
 		}
@@ -169,6 +178,8 @@ func (b *Bilibili) Lookup(ctx context.Context, title string, episode int) (Resul
 		}
 		items, err := b.comments(ctx, target.CID, time.Duration(target.Duration)*time.Second)
 		if err != nil {
+			lastErr = err
+			why = ReasonFailed
 			continue
 		}
 		if len(items) == 0 {
@@ -176,6 +187,9 @@ func (b *Bilibili) Lookup(ctx context.Context, title string, episode int) (Resul
 			continue
 		}
 		return Result{Items: items, Reason: ReasonReady}, nil
+	}
+	if why == ReasonFailed && lastErr != nil {
+		return Result{Reason: ReasonFailed}, lastErr
 	}
 	return Result{Reason: why}, nil
 }
@@ -366,6 +380,7 @@ func (b *Bilibili) comments(ctx context.Context, cid int64, span time.Duration) 
 		reach = 1
 	}
 	var items []source.Danmaku
+	partial := false
 	for index := 1; index <= reach; index++ {
 		values := url.Values{}
 		values.Set("type", "1")
@@ -375,14 +390,19 @@ func (b *Bilibili) comments(ctx context.Context, cid int64, span time.Duration) 
 		body, err := b.body(ctx, segmentsEndpoint+"?"+values.Encode())
 		if err != nil {
 			if index > 1 {
-				// A segment past the end answers nothing useful; what was read
-				// so far is the whole of it.
+				// Keep what was already fetched, but do not cache a truncated
+				// list as if it were the whole episode.
+				partial = true
 				break
 			}
 			return nil, err
 		}
 		some, err := ParseSegments(body)
 		if err != nil {
+			if index > 1 {
+				partial = true
+				break
+			}
 			return nil, err
 		}
 		for _, one := range some {
@@ -393,6 +413,7 @@ func (b *Bilibili) comments(ctx context.Context, cid int64, span time.Duration) 
 				At:    time.Duration(one.progress) * time.Millisecond,
 				Text:  one.text,
 				Color: one.color,
+				Mode:  int(one.mode),
 			})
 		}
 		if len(some) == 0 {
@@ -402,7 +423,9 @@ func (b *Bilibili) comments(ctx context.Context, cid int64, span time.Duration) 
 		}
 	}
 	sort.SliceStable(items, func(i, j int) bool { return items[i].At < items[j].At })
-	b.remember(cid, items)
+	if !partial {
+		b.remember(cid, items)
+	}
 	return items, nil
 }
 
@@ -746,21 +769,53 @@ func longestSharedRun(a, b []rune) int {
 	return best
 }
 
-// partNumbers pulls the episode numbers a part label names, so "1-4" covers
-// four episodes and "全球死考-3" covers the third.
-var partNumbers = regexp.MustCompile(`\d+`)
+// partNumbers pulls bare episode numbers from a part label after dates,
+// seasons and media qualifiers are removed.
+var (
+	partDateMark      = regexp.MustCompile(`\d{4}[-/.年]\d{1,2}[-/.月]\d{1,2}日?`)
+	partNoiseUnitMark = regexp.MustCompile(`(?i)\d+\s*(?:[kKpP]|fps|分钟|分|小时|秒|季|年|bit)`)
+	partRangeMark     = regexp.MustCompile(`(\d+)\s*[-–~]\s*(\d+)`)
+	partEpisodeMark   = regexp.MustCompile(`(?i)(?:第\s*(\d+)\s*[集话話期]|ep\s*(\d+))`)
+	partNumbers       = regexp.MustCompile(`\d+`)
+)
 
-// pickPage chooses the part that holds episode. A part that names the episode
-// wins, and a part labelled with a range covers the episodes it spans. A show
-// uploaded one part per episode carries no labels at all, and then the part's
-// own position is the episode.
+// pickPage chooses the part that holds episode. Explicit ranges and episode
+// labels win over bare numbers so dates, season numbers, and qualifiers like
+// "4K" or "100分钟" do not turn into false episode ranges. A show uploaded one
+// part per episode carries no labels at all, and then the part's own position
+// is the episode.
 func pickPage(pages []page, episode int) (page, bool) {
 	if len(pages) == 0 || episode < 1 {
 		return page{}, false
 	}
 	labelled := false
 	for _, p := range pages {
-		numbers := partNumbers.FindAllString(p.Part, -1)
+		cleaned := partNoiseUnitMark.ReplaceAllString(partDateMark.ReplaceAllString(p.Part, " "), " ")
+		if ranges := partRangeMark.FindAllStringSubmatch(cleaned, -1); len(ranges) > 0 {
+			labelled = true
+			for _, m := range ranges {
+				low, errLow := strconv.Atoi(m[1])
+				high, errHigh := strconv.Atoi(m[2])
+				if errLow == nil && errHigh == nil && low <= episode && episode <= high {
+					return p, true
+				}
+			}
+			continue
+		}
+		if marks := partEpisodeMark.FindAllStringSubmatch(cleaned, -1); len(marks) > 0 {
+			labelled = true
+			for _, m := range marks {
+				raw := m[1]
+				if raw == "" {
+					raw = m[2]
+				}
+				if value, err := strconv.Atoi(raw); err == nil && value == episode {
+					return p, true
+				}
+			}
+			continue
+		}
+		numbers := partNumbers.FindAllString(cleaned, -1)
 		if len(numbers) == 0 {
 			continue
 		}
@@ -769,12 +824,6 @@ func pickPage(pages []page, episode int) (page, bool) {
 			if value, err := strconv.Atoi(numbers[0]); err == nil && value == episode {
 				return p, true
 			}
-			continue
-		}
-		low, errLow := strconv.Atoi(numbers[0])
-		high, errHigh := strconv.Atoi(numbers[1])
-		if errLow == nil && errHigh == nil && low <= episode && episode <= high {
-			return p, true
 		}
 	}
 	if labelled {

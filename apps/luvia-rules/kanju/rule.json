@@ -509,13 +509,16 @@
           ]
         },
         "text": "4",
-        "color": "2"
+        "color": "2",
+        "mode": "1"
       }
     },
     "list": {
       "from": "document.segments[*]",
       "url": "url",
       "count": "count",
+      "fromMs": "from_ms",
+      "toMs": "to_ms",
       "maxSegments": 40
     }
   }

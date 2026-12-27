@@ -3,6 +3,7 @@
 package player
 
 import (
+	"context"
 	"errors"
 	"log"
 	"time"
@@ -167,8 +168,12 @@ type Page struct {
 	settings *ui.Signal[Settings]
 	comments *ui.Signal[comments]
 	// commentGen drops the comments of an episode left behind.
-	commentGen uint64
-	layer      layerClock
+	commentGen    uint64
+	commentEp     source.Episode
+	commentCtx    context.Context
+	commentCancel context.CancelFunc
+	cstream       commentStream
+	layer         layerClock
 
 	settingsOpen *ui.Signal[bool]
 	panelOpen    *ui.Signal[bool]
@@ -262,6 +267,14 @@ func (p *Page) reset(d source.Detail, list []source.Episode, index int, line str
 	p.lines.Set(nil)
 	p.stream = stream{gen: p.gen}
 	p.resume = 0
+	sameComments := p.live && index >= 0 && index < len(list) &&
+		p.commentEp.Media == list[index].Media && p.commentEp.ID == list[index].ID &&
+		(p.commentCancel != nil || p.cstream.src != nil || p.comments.Peek().why == commentReady)
+	if !sameComments {
+		p.cancelComments()
+		p.commentEp = source.Episode{}
+		p.comments.Set(comments{})
+	}
 	p.playing.Set(true)
 	p.cinema.Set(false)
 	p.panelOpen.Set(false)
@@ -332,6 +345,8 @@ func (p *Page) SelectEpisode(i int) {
 	p.stream = stream{gen: p.gen}
 	p.lines.Set(nil)
 	p.resume = 0
+	p.cancelComments()
+	p.commentEp = source.Episode{}
 	p.comments.Set(comments{})
 	p.playing.Set(true)
 	p.resolve()
@@ -470,6 +485,7 @@ func (p *Page) seek(at time.Duration) {
 			v.Seek(at)
 		}
 		p.take(at)
+		p.ensureCommentWindows(at)
 		p.stallAt = time.Time{}
 	}
 }
@@ -513,6 +529,7 @@ func (p *Page) Close() {
 	p.keep()
 	p.noteWatched()
 	p.drop()
+	p.cancelComments()
 	p.waiting.Set(waitNone)
 }
 

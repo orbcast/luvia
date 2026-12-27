@@ -71,7 +71,7 @@ var sectionFields = fieldSet("id", "title", "subtitle")
 var updateFields = fieldSet("id", "title", "kind", "year", "area", "tags", "remarks", "overview",
 	"posterUrl", "backdropUrl", "note")
 var lineFields = fieldSet("id", "label", "urlKind", "url", "ticket", "default")
-var commentFields = fieldSet("at", "text", "author", "color", "episode")
+var commentFields = fieldSet("at", "text", "author", "color", "mode", "episode")
 var manifestFields = fieldSet("source")
 
 var outputFields = map[outputKind]map[string]bool{
@@ -256,6 +256,16 @@ func validateList(label string, list *ListSpec) error {
 	}
 	if !list.Count.IsZero() {
 		if err := validateValue(label+".count", list.Count, nil); err != nil {
+			return err
+		}
+	}
+	if !list.FromMs.IsZero() {
+		if err := validateValue(label+".fromMs", list.FromMs, nil); err != nil {
+			return err
+		}
+	}
+	if !list.ToMs.IsZero() {
+		if err := validateValue(label+".toMs", list.ToMs, nil); err != nil {
 			return err
 		}
 	}

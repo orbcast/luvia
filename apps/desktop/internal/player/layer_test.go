@@ -16,11 +16,18 @@ import (
 	"luvia/apps/desktop/internal/source"
 )
 
-// burst are comments that all come at once.
+// burst are comments that all come at once, mixing scrolling and pinned modes.
 func burst(n int) []source.Danmaku {
 	out := make([]source.Danmaku, n)
 	for i := range out {
-		out[i] = source.Danmaku{At: time.Second + time.Duration(i)*time.Millisecond, Text: fmt.Sprintf("burst %02d", i)}
+		mode := 1
+		switch i % 5 {
+		case 2:
+			mode = 5
+		case 4:
+			mode = 4
+		}
+		out[i] = source.Danmaku{At: time.Second + time.Duration(i)*time.Millisecond, Text: fmt.Sprintf("burst %02d", i), Mode: mode}
 	}
 	return out
 }
@@ -31,7 +38,7 @@ func TestSeatsNeverShareARow(t *testing.T) {
 			func(s *Settings) { s.Scroll = false }} {
 			set := DefaultSettings()
 			only(&set)
-			window := set.crossing()
+			stay := min(set.crossing(), pinnedStay)
 			held := map[int][]seat{}
 			got := seats(burst(60), plan{settings: set, width: 1280, rows: rows})
 			if len(got) == 0 && rows > 2 {
@@ -44,14 +51,52 @@ func TestSeatsNeverShareARow(t *testing.T) {
 				if !set.allows(c.kind) {
 					t.Fatalf("%q is of a kind that is hidden", c.text)
 				}
+				if c.kind == kindTop && c.row != 0 {
+					t.Fatalf("top comment %q placed at row %d, want 0", c.text, c.row)
+				}
 				for _, before := range held[c.row] {
-					if before.kind != kindScroll && c.entry-before.entry < window || c.entry == before.entry {
+					if before.kind != kindScroll && c.entry-before.entry < stay || c.entry == before.entry {
 						t.Fatalf("%q and %q share row %d", before.text, c.text, c.row)
 					}
 				}
 				held[c.row] = append(held[c.row], c)
 			}
 		}
+	}
+}
+
+func TestLaneShareUsesEveryRow(t *testing.T) {
+	set := DefaultSettings()
+	for _, rows := range []int{1, 2, 3, 4, 5, 6, 8, 10, 14} {
+		scroll, top, bottom := laneShare(set, rows)
+		if scroll+top+bottom != rows {
+			t.Fatalf("rows=%d: scroll=%d top=%d bottom=%d leaves %d unused", rows, scroll, top, bottom, rows-scroll-top-bottom)
+		}
+	}
+}
+
+func TestCommentKindFollowsSourceMode(t *testing.T) {
+	cases := []struct {
+		mode int
+		want int
+	}{
+		{0, kindScroll},
+		{1, kindScroll},
+		{4, kindBottom},
+		{5, kindTop},
+		{99, kindScroll},
+	}
+	for _, tc := range cases {
+		if got := commentKind(source.Danmaku{Mode: tc.mode}); got != tc.want {
+			t.Fatalf("commentKind(mode=%d) = %d, want %d", tc.mode, got, tc.want)
+		}
+	}
+}
+
+func TestRuleCommentsReportsFailure(t *testing.T) {
+	_, why := ruleComments(context.Background(), commenting{err: errors.New("boom")}, source.Episode{})
+	if why != commentFailed {
+		t.Fatalf("why = %v, want commentFailed", why)
 	}
 }
 
@@ -124,6 +169,225 @@ func (p publishing) Manifest(context.Context, source.Episode, int) ([]source.Dan
 	return p.dated, nil
 }
 
+// windowedFilm is a source exposing timed manifest windows for lazy loading tests.
+type windowedFilm struct {
+	*film
+	windows []source.DanmakuWindow
+	data    map[string][]source.Danmaku
+	failURL string
+
+	mu            sync.Mutex
+	manifestCalls int
+	segmentCalls  []string
+}
+
+func (w *windowedFilm) DanmakuWindows(context.Context, source.Episode) ([]source.DanmakuWindow, error) {
+	w.mu.Lock()
+	w.manifestCalls++
+	w.mu.Unlock()
+	return w.windows, nil
+}
+
+func (w *windowedFilm) DanmakuSegment(_ context.Context, _ source.Episode, win source.DanmakuWindow) ([]source.Danmaku, error) {
+	w.mu.Lock()
+	w.segmentCalls = append(w.segmentCalls, win.URL)
+	w.mu.Unlock()
+	if win.URL == w.failURL {
+		return nil, errors.New("window failed")
+	}
+	return w.data[win.URL], nil
+}
+
+func (w *windowedFilm) calls() (int, []string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.manifestCalls, slices.Clone(w.segmentCalls)
+}
+
+func TestWindowedManifestLoadsLazilyAndOnSeek(t *testing.T) {
+	wf := &windowedFilm{
+		film: newFilm(t, season(5)),
+		windows: []source.DanmakuWindow{
+			{From: 0, To: 5 * time.Minute, URL: "w0", Count: 1},
+			{From: 5 * time.Minute, To: 10 * time.Minute, URL: "w1", Count: 0},
+			{From: 10 * time.Minute, To: 15 * time.Minute, URL: "w2", Count: 1},
+			{From: 15 * time.Minute, To: 20 * time.Minute, URL: "w3", Count: 1},
+			{From: 20 * time.Minute, To: 25 * time.Minute, URL: "w4", Count: 1},
+		},
+		data: map[string][]source.Danmaku{
+			"w0": {{At: 10 * time.Second, Text: "intro"}},
+			"w2": {{At: 11 * time.Minute, Text: "mid"}},
+			"w3": {{At: 16 * time.Minute, Text: "next"}},
+			"w4": {{At: 21 * time.Minute, Text: "end"}},
+		},
+		failURL: "w3",
+	}
+	st := openWith(t, wf, nil)
+	st.settle()
+
+	mCalls, segs := wf.calls()
+	if mCalls != 1 || !slices.Equal(segs, []string{"w0"}) {
+		t.Fatalf("after open: manifest=%d segs=%v, want 1 and [w0] (w1 skipped as empty)", mCalls, segs)
+	}
+	if got := st.page.comments.Peek(); got.why != commentReady || len(got.items) != 1 || got.items[0].Text != "intro" {
+		t.Fatalf("initial comments = %+v", got)
+	}
+
+	// Switching line must not re-fetch manifest or loaded windows.
+	st.page.SelectLine("l1")
+	st.settle()
+	mCalls, segs = wf.calls()
+	if mCalls != 1 || len(segs) != 1 {
+		t.Fatalf("after SelectLine: manifest=%d segs=%v, want 1 and 1", mCalls, segs)
+	}
+
+	// Seeking to 12m fetches w2 and prefetches w3 (not w4).
+	st.page.ensureCommentWindows(12 * time.Minute)
+	st.settle()
+	_, segs = wf.calls()
+	if !slices.Contains(segs, "w2") || !slices.Contains(segs, "w3") || slices.Contains(segs, "w4") {
+		t.Fatalf("after seek to 12m: segs=%v, want w2 & w3 without w4", segs)
+	}
+	if got := st.page.comments.Peek(); len(got.items) != 2 || got.items[0].Text != "intro" || got.items[1].Text != "mid" {
+		t.Fatalf("merged comments = %+v", got)
+	}
+
+	// Failed window w3 must not be retried on subsequent checks.
+	before := len(segs)
+	st.page.ensureCommentWindows(12*time.Minute + time.Second)
+	st.settle()
+	_, segs = wf.calls()
+	if len(segs) != before {
+		t.Fatalf("retried failed window: before=%d after=%d segs=%v", before, len(segs), segs)
+	}
+}
+
+type flakyWindowFilm struct {
+	*film
+	windows   []source.DanmakuWindow
+	data      map[string][]source.Danmaku
+	failCount map[string]int
+
+	mu           sync.Mutex
+	segmentCalls []string
+}
+
+func (f *flakyWindowFilm) DanmakuWindows(context.Context, source.Episode) ([]source.DanmakuWindow, error) {
+	return f.windows, nil
+}
+
+func (f *flakyWindowFilm) DanmakuSegment(_ context.Context, _ source.Episode, win source.DanmakuWindow) ([]source.Danmaku, error) {
+	f.mu.Lock()
+	f.segmentCalls = append(f.segmentCalls, win.URL)
+	left := f.failCount[win.URL]
+	if left > 0 {
+		f.failCount[win.URL] = left - 1
+	}
+	f.mu.Unlock()
+	if left > 0 {
+		return nil, errors.New("temporary timeout")
+	}
+	return f.data[win.URL], nil
+}
+
+func (f *flakyWindowFilm) segs() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.segmentCalls)
+}
+
+func TestOpenSameEpisodePreservesLoadedComments(t *testing.T) {
+	list := season(5)
+	wf := &windowedFilm{
+		film: newFilm(t, list),
+		windows: []source.DanmakuWindow{
+			{From: 0, To: 5 * time.Minute, URL: "w0", Count: 1},
+		},
+		data: map[string][]source.Danmaku{
+			"w0": {{At: 10 * time.Second, Text: "intro"}},
+		},
+	}
+	st := openWith(t, wf, nil)
+	st.page.Open(source.Detail{Ref: filmRef, Title: "Edgerunners"}, list, 0, "")
+	st.settle()
+
+	mCalls, segs := wf.calls()
+	if mCalls != 1 || !slices.Equal(segs, []string{"w0"}) {
+		t.Fatalf("reopening same episode re-fetched: manifest=%d segs=%v, want 1 and [w0]", mCalls, segs)
+	}
+	if got := st.page.comments.Peek(); got.why != commentReady || len(got.items) != 1 || got.items[0].Text != "intro" {
+		t.Fatalf("comments after reopen = %+v", got)
+	}
+
+	// Opening a different episode must still reset and fetch the new episode.
+	st.page.Open(source.Detail{Ref: filmRef, Title: "Edgerunners"}, list, 1, "")
+	st.settle()
+	mCalls, _ = wf.calls()
+	if mCalls != 2 {
+		t.Fatalf("opening another episode manifest=%d, want 2", mCalls)
+	}
+}
+
+func TestWindowedManifestRetriesInitialFailureAfterCooldownAndCapsAttempts(t *testing.T) {
+	fw := &flakyWindowFilm{
+		film: newFilm(t, season(5)),
+		windows: []source.DanmakuWindow{
+			{From: 0, To: 5 * time.Minute, URL: "w0", Count: 1},
+			{From: 5 * time.Minute, To: 10 * time.Minute, URL: "w1", Count: 1},
+		},
+		data: map[string][]source.Danmaku{
+			"w0": {{At: 10 * time.Second, Text: "recovered"}},
+			"w1": {{At: 6 * time.Minute, Text: "later"}},
+		},
+		failCount: map[string]int{
+			"w0": 1,
+			"w1": 5,
+		},
+	}
+	st := openWith(t, fw, nil)
+	// Immediate check must respect cooldown and not retry yet.
+	st.page.ensureCommentWindows(time.Second)
+	st.settle()
+	if segs := fw.segs(); slices.Contains(segs, "w0") && countItem(segs, "w0") != 1 {
+		t.Fatalf("retried w0 before cooldown: %v", segs)
+	}
+	if got := countItem(fw.segs(), "w1"); got != 1 {
+		t.Fatalf("expected 1 attempt for w1 before cooldown, got %d (%v)", got, fw.segs())
+	}
+
+	// After cooldown elapses, w0 recovers on retry 2 and w1 stops after 2 attempts.
+	st.tt.Advance(windowRetryDelay + time.Second)
+	st.page.ensureCommentWindows(time.Second)
+	st.settle()
+	if got := st.page.comments.Peek(); got.why != commentReady || len(got.items) != 1 || got.items[0].Text != "recovered" {
+		t.Fatalf("comments after w0 retry = %+v", got)
+	}
+	if got := countItem(fw.segs(), "w0"); got != 2 {
+		t.Fatalf("w0 attempts = %d, want 2 (%v)", got, fw.segs())
+	}
+	if got := countItem(fw.segs(), "w1"); got != 2 {
+		t.Fatalf("w1 attempts = %d, want 2 (%v)", got, fw.segs())
+	}
+
+	// Further advances must not retry w1 beyond maxWindowAttempts.
+	st.tt.Advance(windowRetryDelay * 3)
+	st.page.ensureCommentWindows(time.Second)
+	st.settle()
+	if got := countItem(fw.segs(), "w1"); got != 2 {
+		t.Fatalf("w1 retried past cap: %d (%v)", got, fw.segs())
+	}
+}
+
+func countItem(items []string, target string) int {
+	n := 0
+	for _, item := range items {
+		if item == target {
+			n++
+		}
+	}
+	return n
+}
+
 // lookup answers every title alike, keeping what it was asked.
 type lookup struct {
 	result danmaku.Result
@@ -180,6 +444,22 @@ func TestCommentsComeFromTheBestPlace(t *testing.T) {
 			}
 			st.wantNot(english.DanmakuNoMatch(), "review")
 		})
+	}
+}
+
+func TestSelectLineKeepsCommentsLoaded(t *testing.T) {
+	look := &lookup{result: danmaku.Result{Reason: danmaku.ReasonReady, Items: []source.Danmaku{{At: time.Second, Text: "kept"}}}}
+	st := openWith(t, newFilm(t, season(5)), look)
+	if len(look.asked) != 1 {
+		t.Fatalf("initial lookups = %v, want 1", look.asked)
+	}
+	st.page.SelectLine("l1")
+	st.settle()
+	if len(look.asked) != 1 {
+		t.Fatalf("switching line re-fetched comments: %v", look.asked)
+	}
+	if got := st.page.comments.Peek(); len(got.items) != 1 || got.items[0].Text != "kept" {
+		t.Fatalf("comments after line switch = %+v", got)
 	}
 }
 

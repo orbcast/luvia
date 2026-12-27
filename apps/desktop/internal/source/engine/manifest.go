@@ -39,11 +39,165 @@ func (s *sourceImpl) Manifest(ctx context.Context, episode source.Episode, limit
 	if limit <= 0 {
 		limit = defaultCommentLimit
 	}
-	address, err := s.manifestAddress(ctx, episode)
+	windows, err := s.DanmakuWindows(ctx, episode)
 	if err != nil {
 		return nil, err
 	}
-	return s.readWindows(ctx, episode, address, limit)
+	comments := make([]source.Danmaku, 0, min(limit, defaultCommentLimit))
+	for _, window := range windows {
+		if len(comments) >= limit {
+			break
+		}
+		if window.Count == 0 {
+			continue
+		}
+		items, err := s.DanmakuSegment(ctx, episode, window)
+		if err != nil {
+			continue
+		}
+		if left := limit - len(comments); len(items) > left {
+			items = items[:left]
+		}
+		comments = append(comments, items...)
+	}
+	sort.SliceStable(comments, func(i, j int) bool { return comments[i].At < comments[j].At })
+	return comments, nil
+}
+
+// DanmakuWindows fetches and parses the episode's timeline comment manifest so
+// the player can load only the windows around the playhead.
+func (s *sourceImpl) DanmakuWindows(ctx context.Context, episode source.Episode) ([]source.DanmakuWindow, error) {
+	if s.rule.Manifest == nil || s.rule.Segments == nil {
+		return nil, s.unsupported("manifest")
+	}
+	manifest, err := s.manifestAddress(ctx, episode)
+	if err != nil {
+		return nil, err
+	}
+	block := s.rule.Segments
+	spec := block.List
+	site := callSite{op: "segments", step: "segments.list"}
+
+	document, err := s.fetchDocument(ctx, site, manifest, "segments.list")
+	if err != nil {
+		return nil, err
+	}
+	raw, found := s.selectWindows(spec.From, map[string]any{"document": document, "source": manifest})
+	if !found {
+		return nil, s.fail(callSite{op: "segments", step: "segments.list.from"},
+			source.ErrInvalidResponse,
+			fmt.Sprintf("%q is missing from the manifest", spec.From), nil)
+	}
+	if spec.MaxSegments > 0 && len(raw) > spec.MaxSegments {
+		raw = raw[:spec.MaxSegments]
+	}
+
+	windows := make([]source.DanmakuWindow, 0, len(raw))
+	timed := false
+	for index, entry := range raw {
+		sc := itemScope(entry, index+1, map[string]any{"source": manifest})
+		address, ok := s.eval(spec.URL, sc)
+		if !ok {
+			continue
+		}
+		windowURL := resolveAgainst(manifest, strings.TrimSpace(toString(address)))
+		if windowURL == "" {
+			continue
+		}
+		w := source.DanmakuWindow{URL: windowURL, Count: -1}
+		if !spec.Count.IsZero() {
+			if value, ok := s.eval(spec.Count, sc); ok {
+				if count, ok := toInt(value); ok {
+					w.Count = count.(int)
+				}
+			}
+		}
+		if !spec.FromMs.IsZero() {
+			if value, ok := s.eval(spec.FromMs, sc); ok {
+				if ms, ok := toFloat(value); ok {
+					w.From = time.Duration(ms * float64(time.Millisecond))
+				}
+			}
+		}
+		if !spec.ToMs.IsZero() {
+			if value, ok := s.eval(spec.ToMs, sc); ok {
+				if ms, ok := toFloat(value); ok {
+					w.To = time.Duration(ms * float64(time.Millisecond))
+				}
+			}
+		}
+		if w.To > w.From {
+			timed = true
+		}
+		windows = append(windows, w)
+	}
+	if timed {
+		sort.SliceStable(windows, func(i, j int) bool { return windows[i].From < windows[j].From })
+	}
+	return windows, nil
+}
+
+// DanmakuSegment fetches and decodes every comment inside one manifest window,
+// oldest first, without truncating dense moments.
+func (s *sourceImpl) DanmakuSegment(ctx context.Context, episode source.Episode, window source.DanmakuWindow) ([]source.Danmaku, error) {
+	if s.rule.Manifest == nil || s.rule.Segments == nil {
+		return nil, s.unsupported("manifest")
+	}
+	block := s.rule.Segments
+	site := callSite{op: "segments", step: "segments.list"}
+	if strings.TrimSpace(window.URL) == "" {
+		return nil, s.fail(site, source.ErrInvalidResponse, "window names an empty address", nil)
+	}
+	body, err := s.fetchDocument(ctx, site, window.URL, "segments.list")
+	if err != nil {
+		return nil, err
+	}
+	vars, err := s.runSteps(ctx, "segments", block.Steps, map[string]any{
+		"id": episode.Media.ID, "payload": episode.ID,
+		"source": window.URL, "document": body,
+	})
+	if err != nil {
+		return nil, err
+	}
+	items, err := s.collectRows("segments", block.Output.From, vars)
+	if err != nil {
+		return nil, err
+	}
+	comments := make([]source.Danmaku, 0, len(items))
+	for itemIndex, item := range items {
+		sc := itemScope(item, itemIndex+1, vars)
+		text := strings.TrimSpace(s.evalString(field(block.Output.Fields, "text"), sc))
+		if text == "" {
+			continue
+		}
+		if want := s.evalString(field(block.Output.Fields, "episode"), sc); want != "" && want != episode.ID {
+			continue
+		}
+		comment := source.Danmaku{
+			Text:   text,
+			Author: s.evalString(field(block.Output.Fields, "author"), sc),
+		}
+		if value, ok := s.eval(field(block.Output.Fields, "at"), sc); ok {
+			// `at` is a duration, so a field written in whole seconds keeps
+			// its fraction instead of rounding to the nearest one.
+			if seconds, ok := toFloat(value); ok {
+				comment.At = time.Duration(seconds * float64(time.Second))
+			}
+		}
+		if value, ok := s.eval(field(block.Output.Fields, "color"), sc); ok {
+			if color, ok := toInt(value); ok {
+				comment.Color = uint32(color.(int)) & 0xFFFFFF
+			}
+		}
+		if value, ok := s.eval(field(block.Output.Fields, "mode"), sc); ok {
+			if mode, ok := toInt(value); ok {
+				comment.Mode = mode.(int)
+			}
+		}
+		comments = append(comments, comment)
+	}
+	sort.SliceStable(comments, func(i, j int) bool { return comments[i].At < comments[j].At })
+	return comments, nil
 }
 
 // manifestAddress asks the catalogue where one episode's comments live.
@@ -68,96 +222,6 @@ func (s *sourceImpl) manifestAddress(ctx context.Context, episode source.Episode
 		return "", s.fail(site, source.ErrInvalidResponse, "manifest names an empty address", nil)
 	}
 	return address, nil
-}
-
-// readWindows fetches the manifest and reads its windows until limit comments
-// are collected or the list is used up.
-//
-// The manifest is the only document the caller cannot skip: it is what names
-// every other one. A window that fails to arrive is skipped instead, because
-// the comments already collected are worth showing and one bad file says little
-// about the rest.
-func (s *sourceImpl) readWindows(ctx context.Context, episode source.Episode, manifest string, limit int) ([]source.Danmaku, error) {
-	block := s.rule.Segments
-	spec := block.List
-	site := callSite{op: "segments", step: "segments.list"}
-
-	document, err := s.fetchDocument(ctx, site, manifest, "segments.list")
-	if err != nil {
-		return nil, err
-	}
-	windows, found := s.selectWindows(spec.From, map[string]any{"document": document, "source": manifest})
-	if !found {
-		return nil, s.fail(callSite{op: "segments", step: "segments.list.from"},
-			source.ErrInvalidResponse,
-			fmt.Sprintf("%q is missing from the manifest", spec.From), nil)
-	}
-	if spec.MaxSegments > 0 && len(windows) > spec.MaxSegments {
-		windows = windows[:spec.MaxSegments]
-	}
-
-	comments := make([]source.Danmaku, 0, limit)
-	for index, window := range windows {
-		if len(comments) >= limit {
-			break
-		}
-		sc := itemScope(window, index+1, map[string]any{"source": manifest})
-		address, ok := s.eval(spec.URL, sc)
-		if !ok {
-			continue
-		}
-		windowURL := resolveAgainst(manifest, strings.TrimSpace(toString(address)))
-		if windowURL == "" {
-			continue
-		}
-		body, err := s.fetchDocument(ctx, site, windowURL, "segments.list")
-		if err != nil {
-			continue
-		}
-		vars, err := s.runSteps(ctx, "segments", block.Steps, map[string]any{
-			"id": episode.Media.ID, "payload": episode.ID,
-			"source": windowURL, "document": body,
-		})
-		if err != nil {
-			continue
-		}
-		items, err := s.collectRows("segments", block.Output.From, vars)
-		if err != nil {
-			continue
-		}
-		for itemIndex, item := range items {
-			if len(comments) >= limit {
-				break
-			}
-			sc := itemScope(item, itemIndex+1, vars)
-			text := strings.TrimSpace(s.evalString(field(block.Output.Fields, "text"), sc))
-			if text == "" {
-				continue
-			}
-			if want := s.evalString(field(block.Output.Fields, "episode"), sc); want != "" && want != episode.ID {
-				continue
-			}
-			comment := source.Danmaku{
-				Text:   text,
-				Author: s.evalString(field(block.Output.Fields, "author"), sc),
-			}
-			if value, ok := s.eval(field(block.Output.Fields, "at"), sc); ok {
-				// `at` is a duration, so a field written in whole seconds keeps
-				// its fraction instead of rounding to the nearest one.
-				if seconds, ok := toFloat(value); ok {
-					comment.At = time.Duration(seconds * float64(time.Second))
-				}
-			}
-			if value, ok := s.eval(field(block.Output.Fields, "color"), sc); ok {
-				if color, ok := toInt(value); ok {
-					comment.Color = uint32(color.(int)) & 0xFFFFFF
-				}
-			}
-			comments = append(comments, comment)
-		}
-	}
-	sort.SliceStable(comments, func(i, j int) bool { return comments[i].At < comments[j].At })
-	return comments, nil
 }
 
 // selectWindows resolves the list selector. Its root is the block's variables,
@@ -288,10 +352,10 @@ func readLimited(reader io.Reader) ([]byte, error) {
 	return unpacked, nil
 }
 
-// zlibHeader reports whether b can be the second byte of a zlib header: deflate
-// with its check bits making 0x78xx a multiple of 31.
+// zlibHeader reports whether b can be the second byte of a 0x78 zlib header:
+// the check bits must make 0x78xx a multiple of 31.
 func zlibHeader(b byte) bool {
-	return (b&0x0f) == 8 && (int(b)<<8|0x78)%31 == 0
+	return (0x78<<8|int(b))%31 == 0
 }
 
 func boolPtr(value bool) *bool { return &value }

@@ -413,6 +413,11 @@ func (s *sourceImpl) Comments(ctx context.Context, episode source.Episode, limit
 				comment.Color = uint32(color.(int)) & 0xFFFFFF
 			}
 		}
+		if value, ok := s.eval(field(block.Output.Fields, "mode"), sc); ok {
+			if mode, ok := toInt(value); ok {
+				comment.Mode = mode.(int)
+			}
+		}
 		comments = append(comments, comment)
 	}
 	sort.SliceStable(comments, func(i, j int) bool { return comments[i].At < comments[j].At })
