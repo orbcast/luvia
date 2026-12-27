@@ -117,16 +117,18 @@ func (v *view) still() {
 	v.turning()
 }
 
-// turning moves the slides on their own while the pointer is off the still.
+// turning moves the slides on their own while the pointer is off the still and
+// the window is the one in use: each turn draws the whole window for a second,
+// and has a picture decoded.
 func (v *view) turning() {
 	if v.deps.Interval <= 0 {
 		return
 	}
 	type turn struct {
-		held, hidden bool
+		held, away   bool
 		slide, count int
 	}
-	hidden := v.c.WindowHidden()
+	hidden, active := v.c.WindowHidden(), v.c.WindowActive()
 	var cancel func()
 	stop := func() {
 		if cancel != nil {
@@ -135,10 +137,10 @@ func (v *view) turning() {
 		}
 	}
 	ui.Watch(func() turn {
-		return turn{v.held.Get(), hidden.Get(), v.slide.Get(), len(v.featured.Get())}
+		return turn{v.held.Get(), hidden.Get() || !active.Get(), v.slide.Get(), len(v.featured.Get())}
 	}, func(t, _ turn) {
 		stop()
-		if !t.held && !t.hidden && t.count > 1 {
+		if !t.held && !t.away && t.count > 1 {
 			cancel = v.c.After(v.deps.Interval, v.turn)
 		}
 	})

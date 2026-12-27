@@ -195,7 +195,8 @@ type Page struct {
 	scrubbing *ui.Signal[bool]
 	scrub     *ui.Signal[float64]
 
-	bars bars
+	bars   bars
+	frames frames
 	// now and playhead stand in for the clock and the picture's place where a
 	// test owns them.
 	now      func() time.Time
@@ -220,7 +221,7 @@ func New(deps Deps) *Page {
 	}
 	return &Page{
 		aim: ui.NewSignal(noAim), answers: newAnswers(time.Now),
-		deps: deps, prefs: pr, now: time.Now, restore: restore, bars: newBars(),
+		deps: deps, prefs: pr, now: time.Now, restore: restore, bars: newBars(), frames: newFrames(),
 		title: ui.NewSignalFunc(source.Detail{}, nil), items: ui.NewSignalFunc[[]episodes.Item](nil, nil),
 		index: ui.NewSignal(-1), line: ui.NewSignal(""), lines: ui.NewSignalFunc[[]source.Line](nil, nil),
 		player: ui.NewSignal[*ui.VideoPlayer](nil), notice: ui.NewSignal(noticeNone), failure: ui.NewSignalFunc[error](nil, nil),

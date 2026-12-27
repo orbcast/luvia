@@ -37,6 +37,10 @@ type stream struct {
 	openedURL string
 }
 
+// playerAhead is how much of a video the engine holds in memory, where the cache
+// keeps what comes after it on disk.
+const playerAhead = 10 * time.Second
+
 // drop gives up what is being resolved or opened, and the picture.
 func (p *Page) drop() {
 	p.gen++
@@ -143,6 +147,9 @@ func (p *Page) openStream(episode source.Episode) {
 		p.nextLine()
 		return
 	}
+	if p.deps.Cache != nil {
+		limitBuffer(v, playerAhead)
+	}
 	p.bufferedAt = p.now()
 	p.frameProgressAt = p.bufferedAt
 	p.frameBytes = 0
@@ -204,6 +211,7 @@ func (p *Page) giveUp() {
 // picture that never comes nor one that stopped, so the player times both.
 func (p *Page) tick() {
 	p.look()
+	p.countFrames()
 	if p.waiting.Peek() != waitNone {
 		p.ticks.Set(p.ticks.Peek() + 1)
 	}
