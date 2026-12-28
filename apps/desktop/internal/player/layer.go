@@ -65,25 +65,39 @@ func seats(items []source.Danmaku, pl plan) []seat {
 	if len(items) == 0 || pl.rows < 1 {
 		return nil
 	}
-	set, window := pl.settings, pl.settings.crossing()
-	at := func(i int) time.Duration { return items[i].At }
 	if !timed(items) {
-		at = func(i int) time.Duration { return spread(i, len(items), pl.length, window) }
+		return reviewSeats(items, pl)
 	}
+	set := pl.settings
+	window := set.crossing()
 	order := make([]int, len(items))
 	for i := range order {
 		order[i] = i
 	}
-	slices.SortStableFunc(order, func(a, b int) int { return int(at(a) - at(b)) })
+	slices.SortStableFunc(order, func(a, b int) int { return int(items[a].At - items[b].At) })
 
 	scroll, top, bottom := laneShare(set, pl.rows)
 	free := make([]time.Duration, pl.rows)
 	taken := make([]bool, pl.rows)
+	cursor := 0
 	// find takes the first free row from first, counting by step.
 	find := func(first, count, step int, from, until time.Duration) int {
 		for n := range count {
 			if row := first + n*step; row >= 0 && row < pl.rows && (!taken[row] || from >= free[row]) {
 				free[row], taken[row] = until, true
+				return row
+			}
+		}
+		return -1
+	}
+	// roll takes the next free scrolling row in turn, so sparse comments use
+	// different rows instead of queueing in the top one.
+	roll := func(from, until time.Duration) int {
+		for n := range scroll {
+			row := top + (cursor+n)%scroll
+			if !taken[row] || from >= free[row] {
+				free[row], taken[row] = until, true
+				cursor = (cursor + n + 1) % scroll
 				return row
 			}
 		}
@@ -96,12 +110,12 @@ func seats(items []source.Danmaku, pl plan) []seat {
 		if !set.allows(kind) {
 			continue
 		}
-		entry := at(i)
+		entry := items[i].At
 		row := -1
 		switch kind {
 		case kindScroll:
 			occupy := clampF((textWidth(items[i].Text, set.Size)+64)/float64(pl.width+laneTail), 0.12, 0.9)
-			row = find(top, scroll, 1, entry, entry+fraction(window, occupy))
+			row = roll(entry, entry+fraction(window, occupy))
 		case kindTop:
 			row = find(0, top, 1, entry, entry+stay)
 		default:
@@ -112,6 +126,79 @@ func seats(items []source.Danmaku, pl plan) []seat {
 		}
 	}
 	return out
+}
+
+// reviewSeats lays out reviews that carry no moment. They fan out over the
+// rows of their band and spread across the episode, so a review list does not
+// queue up in the same top row one after another.
+func reviewSeats(items []source.Danmaku, pl plan) []seat {
+	set := pl.settings
+	scroll, top, bottom := laneShare(set, pl.rows)
+	window := set.crossing()
+	var out []seat
+	group := func(kind, lanes, first int, stay time.Duration) {
+		if lanes <= 0 {
+			return
+		}
+		var picks []source.Danmaku
+		for _, item := range items {
+			if commentKind(item) == kind && set.allows(kind) {
+				picks = append(picks, item)
+			}
+		}
+		entries, laneOf := fan(len(picks), lanes, pl.length, stay)
+		for i, entry := range entries {
+			item := picks[i]
+			out = append(out, seat{text: item.Text, color: item.Color, kind: kind, row: first + laneOf[i], entry: entry})
+		}
+	}
+	group(kindScroll, scroll, top, window)
+	group(kindTop, top, 0, min(window, pinnedStay))
+	group(kindBottom, bottom, pl.rows-bottom, min(window, pinnedStay))
+	slices.SortStableFunc(out, func(a, b seat) int { return int(a.entry - b.entry) })
+	return out
+}
+
+// fan spreads count comments evenly over the episode across lanes parallel
+// rows, each holding its row for stay. Same-row comments never overlap, and
+// comments that cannot fit inside the episode are left out rather than shown
+// after it ends.
+func fan(count, lanes int, length, stay time.Duration) (entries []time.Duration, laneOf []int) {
+	if count <= 0 || lanes <= 0 || stay <= 0 {
+		return nil, nil
+	}
+	if length <= 0 {
+		for i := range count {
+			entries = append(entries, stay/2+time.Duration(i/lanes)*stay)
+			laneOf = append(laneOf, i%lanes)
+		}
+		return entries, laneOf
+	}
+	if length <= stay {
+		return []time.Duration{0}, []int{0}
+	}
+	first := min(stay/2, length/2)
+	span := length - stay - first
+	kept := 1
+	if span > 0 {
+		kept = min(count, 1+int(span*time.Duration(lanes)/stay))
+	}
+	if kept == 1 {
+		return []time.Duration{max(0, (length-stay)/2)}, []int{0}
+	}
+	// The step never runs past the episode's end nor lets a row be reused
+	// before its last comment has left. Near an exact fit the integer step
+	// can miss one of the bounds by a nanosecond, so give up a comment.
+	step := span / time.Duration(kept-1)
+	for kept > 1 && time.Duration(lanes)*step < stay {
+		kept--
+		step = span / time.Duration(kept-1)
+	}
+	for i := range kept {
+		entries = append(entries, first+time.Duration(i)*step)
+		laneOf = append(laneOf, i%lanes)
+	}
+	return entries, laneOf
 }
 
 // laneShare is how many rows each kind of comment may use without leaving gaps:
@@ -172,12 +259,6 @@ func textWidth(text string, size float32) float64 {
 // timed reports whether the comments carry moments. A list of reviews does not.
 func timed(items []source.Danmaku) bool {
 	return slices.ContainsFunc(items, func(c source.Danmaku) bool { return c.At > 0 })
-}
-
-// spread places a comment without a moment evenly across the episode.
-func spread(i, count int, length, window time.Duration) time.Duration {
-	step := max(length/time.Duration(count), window)
-	return time.Duration(i)*step + step/2
 }
 
 // danmakuLayer paints the comments over the picture, on every frame while they

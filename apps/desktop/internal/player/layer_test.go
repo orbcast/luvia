@@ -116,17 +116,90 @@ func TestSeatsFollowTheirMoments(t *testing.T) {
 	}
 }
 
-// TestSeatsSpreadReviews covers comments without a moment: one after another
-// across the episode, not all at its start.
+func TestSeatsSpreadSparseCommentsAcrossRows(t *testing.T) {
+	var items []source.Danmaku
+	for i := range 5 {
+		items = append(items, source.Danmaku{At: time.Duration(i) * 20 * time.Second, Text: fmt.Sprintf("sparse %d", i), Mode: 1})
+	}
+	got := seats(items, plan{settings: DefaultSettings(), width: 1280, rows: 8})
+	if len(got) != len(items) {
+		t.Fatalf("seated %+v", got)
+	}
+	rows := map[int]bool{}
+	for _, c := range got {
+		rows[c.row] = true
+	}
+	if len(rows) < 3 {
+		t.Fatalf("sparse comments pile into rows %v", rows)
+	}
+}
+
+// TestSeatsSpreadReviews covers comments without a moment: fanned across the
+// scrolling rows and spread over the episode instead of queued in one row.
 func TestSeatsSpreadReviews(t *testing.T) {
+	items := make([]source.Danmaku, 20)
+	for i := range items {
+		items[i] = source.Danmaku{Text: fmt.Sprintf("review %02d", i)}
+	}
+	set := DefaultSettings()
+	set.Area = areaTop
+	length := 178 * time.Second
+	got := seats(items, plan{settings: set, width: 350, rows: 6, length: length})
+	if len(got) != len(items) {
+		t.Fatalf("seated %d of %d reviews", len(got), len(items))
+	}
+	window := set.crossing()
+	rows := map[int]bool{}
+	seen := map[int][]time.Duration{}
+	for i, c := range got {
+		rows[c.row] = true
+		if c.entry < 0 || c.entry+window > length {
+			t.Fatalf("review %d enters at %v and runs past %v", i, c.entry, length)
+		}
+		for _, before := range seen[c.row] {
+			if c.entry-before < window {
+				t.Fatalf("row %d has reviews %v apart, closer than a crossing %v", c.row, c.entry-before, window)
+			}
+		}
+		seen[c.row] = append(seen[c.row], c.entry)
+	}
+	if len(rows) < 2 {
+		t.Fatalf("all reviews share rows %v", rows)
+	}
+	for i := 1; i < len(got); i++ {
+		if got[i].entry < got[i-1].entry {
+			t.Fatalf("reviews are out of order at %d: %v then %v", i, got[i-1].entry, got[i].entry)
+		}
+	}
+}
+
+func TestSeatsReviewsLeaveOutWhatDoesNotFit(t *testing.T) {
+	items := make([]source.Danmaku, 300)
+	for i := range items {
+		items[i] = source.Danmaku{Text: fmt.Sprintf("review %03d", i)}
+	}
+	set := DefaultSettings()
+	length := 178 * time.Second
+	got := seats(items, plan{settings: set, width: 350, rows: 6, length: length})
+	if len(got) == 0 || len(got) >= len(items) {
+		t.Fatalf("seated %d of %d reviews, want a bounded queue", len(got), len(items))
+	}
+	for _, c := range got {
+		if c.entry+set.crossing() > length {
+			t.Fatalf("%q enters at %v and runs past the episode", c.text, c.entry)
+		}
+	}
+}
+
+func TestSeatsReviewsWithoutLength(t *testing.T) {
 	items := []source.Danmaku{{Text: "first"}, {Text: "second"}, {Text: "third"}}
-	got := seats(items, plan{settings: DefaultSettings(), width: 1280, rows: 8, length: 30 * time.Minute})
+	got := seats(items, plan{settings: DefaultSettings(), width: 1280, rows: 8})
 	if len(got) != 3 {
 		t.Fatalf("seated %+v", got)
 	}
-	for i := 1; i < 3; i++ {
-		if gap := got[i].entry - got[i-1].entry; gap != 10*time.Minute {
-			t.Fatalf("review %d comes %v after the one before", i, gap)
+	for i := 1; i < len(got); i++ {
+		if got[i].entry != got[i-1].entry {
+			t.Fatalf("reviews in one round enter at differ times: %v", got)
 		}
 	}
 }
