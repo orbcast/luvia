@@ -191,6 +191,7 @@ type Page struct {
 	cstream       commentStream
 	layer         layerClock
 
+	danmakuOpen  *ui.Signal[bool]
 	settingsOpen *ui.Signal[bool]
 	panelOpen    *ui.Signal[bool]
 	toast        *ui.Signal[string]
@@ -246,7 +247,7 @@ func New(deps Deps) *Page {
 		boosting: ui.NewSignal(false), boostRate: ui.NewSignal(2.0),
 		buffered: ui.NewSignalFunc[[]bufferSpan](nil, nil),
 		danmaku:  ui.NewSignal(pr.danmaku), settings: ui.NewSignal(pr.settings), comments: ui.NewSignalFunc(comments{}, nil),
-		settingsOpen: ui.NewSignal(false), panelOpen: ui.NewSignal(false), toast: ui.NewSignal(""), expanded: ui.NewSignal(false),
+		danmakuOpen: ui.NewSignal(false), settingsOpen: ui.NewSignal(false), panelOpen: ui.NewSignal(false), toast: ui.NewSignal(""), expanded: ui.NewSignal(false),
 		choice: ui.NewSignal(PanelChoice{}), search: ui.NewSignal(""), kind: ui.NewSignal(0), segment: ui.NewSignal(0),
 		edition: ui.NewSignal(0), watched: ui.NewSignalFunc[map[string]watchlog.Entry](nil, nil),
 		scrubbing: ui.NewSignal(false), scrub: ui.NewSignal(0.0),
@@ -299,7 +300,7 @@ func (p *Page) reset(d source.Detail, list []source.Episode, index int, line str
 	p.playing.Set(true)
 	p.cinema.Set(false)
 	p.panelOpen.Set(false)
-	p.settingsOpen.Set(false)
+	p.closePanes()
 	p.miniRestorePanel = false
 	p.expanded.Set(false)
 	p.toast.Set("")
@@ -482,13 +483,40 @@ func (p *Page) heard() float64 {
 	return p.volume.Get()
 }
 
-// ToggleDanmaku shows or hides the comments, saying which.
-func (p *Page) ToggleDanmaku() {
-	on := !p.danmaku.Peek()
+// SetDanmaku shows or hides the comments and says which.
+func (p *Page) SetDanmaku(on bool) {
 	p.danmaku.Set(on)
 	p.prefs.danmaku = on
 	p.prefs.save()
 	p.bars.say(p, on)
+}
+
+// ToggleDanmaku shows or hides the comments, saying which.
+func (p *Page) ToggleDanmaku() { p.SetDanmaku(!p.danmaku.Peek()) }
+
+// ToggleDanmakuPane opens or closes the comment layer's popover.
+func (p *Page) ToggleDanmakuPane() {
+	open := !p.danmakuOpen.Peek()
+	p.closePanes()
+	p.panelOpen.Set(false)
+	if open {
+		p.danmakuOpen.Set(true)
+	}
+}
+
+// ToggleVideoSettings opens or closes the player's video settings popover.
+func (p *Page) ToggleVideoSettings() {
+	open := !p.settingsOpen.Peek()
+	p.closePanes()
+	p.panelOpen.Set(false)
+	if open {
+		p.settingsOpen.Set(true)
+	}
+}
+
+func (p *Page) closePanes() {
+	p.danmakuOpen.Set(false)
+	p.settingsOpen.Set(false)
 }
 
 // SetDanmakuSettings changes the comment layer and keeps the choice.
@@ -536,7 +564,7 @@ func (p *Page) TogglePanel() {
 		return
 	}
 	p.panelOpen.Set(!p.panelOpen.Peek())
-	p.settingsOpen.Set(false)
+	p.closePanes()
 }
 
 // ToggleMini enters or leaves always-on-top mini-window playback.
@@ -571,7 +599,7 @@ func (p *Page) setMini(on bool) {
 		}
 		p.miniRestorePanel = p.panelOpen.Peek()
 		p.panelOpen.Set(false)
-		p.settingsOpen.Set(false)
+		p.closePanes()
 		p.mini.Set(true)
 		if p.deps.SetMini != nil {
 			p.deps.SetMini(true)
@@ -588,13 +616,15 @@ func (p *Page) setMini(on bool) {
 	}
 }
 
-// ToggleSharpen turns GPU adaptive sharpening on or off and keeps the choice.
-func (p *Page) ToggleSharpen() {
-	on := !p.sharpen.Peek()
+// SetSharpen turns GPU adaptive sharpening on or off and keeps the choice.
+func (p *Page) SetSharpen(on bool) {
 	p.sharpen.Set(on)
 	p.prefs.sharpen = on
 	p.prefs.save()
 }
+
+// ToggleSharpen turns GPU adaptive sharpening on or off and keeps the choice.
+func (p *Page) ToggleSharpen() { p.SetSharpen(!p.sharpen.Peek()) }
 
 // ToggleFullScreen takes the window in or out of full screen.
 func (p *Page) ToggleFullScreen() {
@@ -646,8 +676,8 @@ func (p *Page) Close() {
 // escape closes what lies over the picture, then leaves.
 func (p *Page) escape() {
 	switch {
-	case p.settingsOpen.Peek():
-		p.settingsOpen.Set(false)
+	case p.danmakuOpen.Peek() || p.settingsOpen.Peek():
+		p.closePanes()
 	case p.panelOpen.Peek():
 		p.panelOpen.Set(false)
 	case p.mini.Peek():

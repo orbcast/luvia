@@ -215,12 +215,17 @@ func TestSharpenShaderCompilesAndPersists(t *testing.T) {
 	if st.page.sharpen.Peek() {
 		t.Fatal("sharpen should default to false")
 	}
-	st.click(english.SharpenOff())
+	st.wantNot(english.SharpenLabel())
+	st.click(english.VideoSettings())
+	st.tt.Advance(time.Second)
+	if !st.page.settingsOpen.Peek() {
+		t.Fatal("the settings button did not open video settings")
+	}
+	st.click(english.SharpenLabel())
 	st.tt.Frame()
 	if !st.page.sharpen.Peek() {
 		t.Fatal("clicking sharpen did not turn it on")
 	}
-	st.want(english.SharpenOn())
 	prefs.Flush()
 
 	reloaded := New(Deps{Prefs: OpenPrefs(path)})
@@ -232,6 +237,35 @@ func TestSharpenShaderCompilesAndPersists(t *testing.T) {
 	if !st.page.sharpen.Peek() {
 		t.Fatal("sharpen changed when opening another episode")
 	}
+}
+
+func TestVideoSettingsAndDanmakuPanesSwap(t *testing.T) {
+	st := play(t, newFilm(t, season(1)), nil)
+	p := st.page
+	st.wantNot(english.SharpenLabel())
+	st.click(english.DanmakuLabel())
+	st.tt.Advance(time.Second)
+	st.want(english.DanmakuOpacity())
+	st.click(english.VideoSettings())
+	st.tt.Advance(time.Second)
+	if p.danmakuOpen.Peek() || !p.settingsOpen.Peek() {
+		t.Fatalf("danmaku popover %v, video settings %v", p.danmakuOpen.Peek(), p.settingsOpen.Peek())
+	}
+	st.want(english.SharpenLabel())
+	st.wantNot(english.DanmakuOpacity())
+	st.tt.Key(0, ui.KeyEscape)
+	st.tt.Frame()
+	if p.settingsOpen.Peek() {
+		t.Fatal("escape did not close video settings")
+	}
+	st.click(english.VideoSettings())
+	st.tt.Advance(time.Second)
+	st.click(english.ExpandPanel())
+	st.tt.Advance(time.Second)
+	if p.settingsOpen.Peek() || !p.panelOpen.Peek() {
+		t.Fatalf("opening episodes left video settings %v, panel %v", p.settingsOpen.Peek(), p.panelOpen.Peek())
+	}
+	st.want(english.PanelView())
 }
 
 func TestPinButtonAndShortcutToggleAlwaysOnTop(t *testing.T) {

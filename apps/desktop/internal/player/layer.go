@@ -363,35 +363,33 @@ func (v *view) why() string {
 	}
 }
 
-// settingsPane is the comment layer's settings, over the controls that open it.
-func (v *view) settingsPane() {
+// danmakuPane is the comment layer's settings, over the controls that open it.
+func (v *view) danmakuPane() {
 	edit := func(change func(*Settings)) {
 		set := v.settings.Peek()
 		change(&set)
 		v.SetDanmakuSettings(set)
 	}
-	pane := ui.Column().Role(ui.RoleGroup).Label(func() string { return v.m().DanmakuSettings() }).Style(
-		s.Position(s.Absolute), s.Right(0), s.Bottom(128), s.Width(func() float32 { return min(376, v.size.Get().Width-2*v.edge()) }),
-		s.Padding(24), s.Origin(0.4, 1), s.TextColor(design.OnPicture),
-		s.Enter(s.Opacity(0), s.Scale(0.8), s.Y(20)), s.Exit(s.Opacity(0), s.Scale(0.9), s.Y(12)),
-		ui.Animate(&ui.Transition{Animation: design.Water, Pose: true, Opacity: true}))
-	pane.OnPressInside(func() {})
-	shape.Glaze(pane, shape.Pane{Outline: shape.Round(30), Blur: design.BlurPane, Lift: 30,
-		Tone: shape.Solid(design.PictureInk.Alpha(0.8))})
+	pane := v.popover(func() string { return v.m().DanmakuSettings() }, 376)
 	head := func(text func() string) ui.Element {
 		return ui.Text(text).Role(ui.RoleHeading).Level(2).Style(design.Body(16, 24, design.Semibold))
 	}
 	pane.Children(func() {
-		head(func() string { return v.m().DanmakuGroupDisplay() })
+		ui.Row().Style(s.Height(36), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(16)).Children(func() {
+			ui.Text(func() string { return v.m().DanmakuEnable() }).
+				Style(design.Body(16, 24, design.Semibold), s.TextColor(design.OnPicture))
+			controls.Switch(v.danmaku, func() string { return v.m().DanmakuEnable() }, func(on bool) { v.SetDanmaku(on) })
+		})
+		head(func() string { return v.m().DanmakuGroupDisplay() }).Style(s.MarginTop(12))
 		ui.Text(func() string { return v.m().DanmakuArea() }).
-			Style(design.Body(14, 21, design.Regular), s.TextColor(design.OnPicture.Alpha(0.7)), s.MarginTop(12), s.MarginBottom(8))
+			Style(design.Body(14, 21, design.Regular), s.TextColor(design.OnPicture.Alpha(0.7)), s.MarginTop(8), s.MarginBottom(6))
 		ui.Box().Style(s.Columns(s.Repeat(4, s.Fr(1))), s.Gap(4)).Children(func() {
 			id := new(int)
 			for i := range areas {
 				v.areaChoice(id, i, func() { edit(func(s *Settings) { s.Area = i }) })
 			}
 		})
-		ui.Column().Style(s.MarginTop(16), s.Gap(10)).Children(func() {
+		ui.Column().Style(s.MarginTop(12), s.Gap(8)).Children(func() {
 			level := func(name func() string, from, to float64, read func(Settings) float64, write func(*Settings, float64), unit string) {
 				value := ui.NewSignal(read(v.settings.Peek()))
 				ui.Watch(value.Get, func(x, before float64) {
@@ -410,7 +408,7 @@ func (v *view) settingsPane() {
 			level(func() string { return v.m().DanmakuLanes() }, 1, 14,
 				func(set Settings) float64 { return float64(set.Lanes) }, func(set *Settings, x float64) { set.Lanes = int(x) }, "")
 		})
-		ui.Row().Style(s.MarginTop(12), s.Height(40), s.Align(s.Center), s.Justify(s.SpaceBetween)).Children(func() {
+		ui.Row().Style(s.MarginTop(8), s.Height(40), s.Align(s.Center), s.Justify(s.SpaceBetween)).Children(func() {
 			ui.Text(func() string { return v.m().DanmakuBold() }).
 				Style(design.Body(14, 21, design.Regular), s.TextColor(design.OnPicture.Alpha(0.85)))
 			bold := ui.NewSignal(v.settings.Peek().Bold)
@@ -419,7 +417,7 @@ func (v *view) settingsPane() {
 				edit(func(set *Settings) { set.Bold = on })
 			})
 		})
-		head(func() string { return v.m().DanmakuGroupFilter() }).Style(s.MarginTop(20), s.MarginBottom(12))
+		head(func() string { return v.m().DanmakuGroupFilter() }).Style(s.MarginTop(14), s.MarginBottom(8))
 		ui.Box().Style(s.Columns(s.Repeat(3, s.Fr(1))), s.Gap(8)).Children(func() {
 			kind := func(name func() string, field func(*Settings) *bool, invert bool) {
 				v.kindChoice(name, func() bool {
@@ -447,7 +445,7 @@ func (v *view) areaChoice(id any, i int, choose func()) {
 		return [...]string{m.DanmakuAreaFull(), m.DanmakuAreaTop(), m.DanmakuAreaMiddle(), m.DanmakuAreaBottom()}[i]
 	}
 	b := ui.ButtonBase().Label(name).Role(ui.RoleSwitch).Checked(on).OnClick(choose).
-		Style(s.Direction(s.Vertical), s.Height(76), s.Gap(8), s.Align(s.Center), s.Justify(s.Center), s.MinWidth(0))
+		Style(s.Direction(s.Vertical), s.Height(72), s.Gap(8), s.Align(s.Center), s.Justify(s.Center), s.MinWidth(0))
 	controls.Focused(b, shape.Round(20)).Children(func() {
 		controls.Slide(on, areaDrop{id}, shape.Round(22, 18, 21, 19), onVeilStrong)
 		tone := shape.NewTone(func() s.Color {

@@ -559,6 +559,8 @@ func TestAnEmptyLayerSaysWhy(t *testing.T) {
 	st.lets(english.DanmakuUnsupported())
 	st.click(english.DanmakuLabel())
 	st.tt.Advance(time.Second)
+	st.click(english.DanmakuEnable())
+	st.tt.Advance(time.Second)
 	st.wantNot(english.DanmakuUnsupported())
 }
 
@@ -652,15 +654,25 @@ func TestDanmakuSettingsPane(t *testing.T) {
 	p := st.page
 	st.wantNot(english.DanmakuOpacity())
 	st.click(english.DanmakuLabel())
-	if p.danmaku.Peek() || p.settingsOpen.Peek() {
-		t.Fatal("the switch did not only turn the layer off")
-	}
-	st.click(english.DanmakuLabel())
-	st.click(english.DanmakuPanelUnfold())
 	st.tt.Advance(time.Second)
-	st.want(english.DanmakuGroupDisplay(), english.DanmakuGroupFilter(), english.DanmakuAreaFull(), english.DanmakuAreaTop(),
+	if !p.danmakuOpen.Peek() || !p.danmaku.Peek() {
+		t.Fatalf("the button opened %v and comments %v", p.danmakuOpen.Peek(), p.danmaku.Peek())
+	}
+	st.want(english.DanmakuEnable(), english.DanmakuGroupDisplay(), english.DanmakuGroupFilter(), english.DanmakuAreaFull(), english.DanmakuAreaTop(),
 		english.DanmakuAreaMiddle(), english.DanmakuAreaBottom(), english.DanmakuOpacity(), english.DanmakuSize(), english.DanmakuSpeed(),
 		english.DanmakuLanes(), english.DanmakuBlockScroll(), english.DanmakuBlockTop(), english.DanmakuBlockBottom(), english.DanmakuBold())
+	if enable, display := st.find(english.DanmakuEnable()), st.find(english.DanmakuGroupDisplay()); enable.Y >= display.Y {
+		t.Fatalf("the enable switch at %v is not above the display group at %v", enable, display)
+	}
+	// The switch at the top of the popover turns the layer off and on again.
+	st.click(english.DanmakuEnable())
+	if p.danmaku.Peek() || !p.danmakuOpen.Peek() {
+		t.Fatalf("turn off: comments %v, popover %v", p.danmaku.Peek(), p.danmakuOpen.Peek())
+	}
+	st.click(english.DanmakuEnable())
+	if !p.danmaku.Peek() {
+		t.Fatal("the switch did not turn the comments back on")
+	}
 	st.click(english.DanmakuAreaBottom())
 	st.click(english.DanmakuBold())
 	for name, share := range map[string]float32{english.DanmakuOpacity(): 0.02, english.DanmakuLanes(): 0.98, english.DanmakuSize(): 0.98, english.DanmakuSpeed(): 0.98} {
@@ -689,15 +701,15 @@ func TestDanmakuSettingsPane(t *testing.T) {
 		}
 		st.click(name)
 	}
-	st.click(english.DanmakuPanelFold())
+	st.click(english.DanmakuLabel())
 	st.tt.Advance(time.Second)
 	st.wantNot(english.DanmakuOpacity())
 	// Pressing the picture closes the pane and leaves it playing.
-	st.click(english.DanmakuPanelUnfold())
+	st.click(english.DanmakuLabel())
 	st.tt.Advance(time.Second)
 	st.tt.ClickAt(ui.Point{X: 300, Y: 300})
-	if p.settingsOpen.Peek() || !p.playing.Peek() {
-		t.Fatalf("open %v, playing %v", p.settingsOpen.Peek(), p.playing.Peek())
+	if p.danmakuOpen.Peek() || p.settingsOpen.Peek() || !p.playing.Peek() {
+		t.Fatalf("open %v/%v, playing %v", p.danmakuOpen.Peek(), p.settingsOpen.Peek(), p.playing.Peek())
 	}
 	if strings.Contains(strings.Join(st.tt.Texts(), " "), "%!") {
 		t.Fatal("a level is badly written")

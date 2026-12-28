@@ -32,7 +32,7 @@ func (p *Page) effectiveRate() float64 {
 // startBoost temporarily speeds up playback without altering the viewer's
 // chosen rate setting. It only engages while a ready video is playing.
 func (p *Page) startBoost() {
-	if !p.playing.Peek() || p.settingsOpen.Peek() || p.notice.Peek() != noticeNone {
+	if !p.playing.Peek() || p.danmakuOpen.Peek() || p.settingsOpen.Peek() || p.notice.Peek() != noticeNone {
 		return
 	}
 	v := p.player.Peek()
