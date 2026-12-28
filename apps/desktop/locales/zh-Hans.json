@@ -137,6 +137,8 @@
   "danmakuFailed": "弹幕源没连上",
   "danmakuUnsupported": "这个源没有弹幕",
   "danmakuSettings": "弹幕设置",
+  "danmakuEnable": "开启弹幕",
+  "videoSettings": "视频设置",
   "danmakuOpacity": "不透明度",
   "danmakuSize": "字号",
   "danmakuLanes": "行数",

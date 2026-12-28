@@ -1844,6 +1844,30 @@ func (msgs Messages) DanmakuSettings() string {
 	return Catalog.Format(msgs.locale, "danmakuSettings", nil)
 }
 
+// DanmakuEnable says "Enable danmaku"
+// in the language the app shows.
+func DanmakuEnable() string {
+	return Catalog.Say("danmakuEnable", nil)
+}
+
+// DanmakuEnable says "Enable danmaku"
+// in the language of msgs.
+func (msgs Messages) DanmakuEnable() string {
+	return Catalog.Format(msgs.locale, "danmakuEnable", nil)
+}
+
+// VideoSettings says "Video settings"
+// in the language the app shows.
+func VideoSettings() string {
+	return Catalog.Say("videoSettings", nil)
+}
+
+// VideoSettings says "Video settings"
+// in the language of msgs.
+func (msgs Messages) VideoSettings() string {
+	return Catalog.Format(msgs.locale, "videoSettings", nil)
+}
+
 // DanmakuOpacity says "Opacity"
 // in the language the app shows.
 func DanmakuOpacity() string {

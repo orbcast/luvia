@@ -116,17 +116,90 @@ func TestSeatsFollowTheirMoments(t *testing.T) {
 	}
 }
 
-// TestSeatsSpreadReviews covers comments without a moment: one after another
-// across the episode, not all at its start.
+func TestSeatsSpreadSparseCommentsAcrossRows(t *testing.T) {
+	var items []source.Danmaku
+	for i := range 5 {
+		items = append(items, source.Danmaku{At: time.Duration(i) * 20 * time.Second, Text: fmt.Sprintf("sparse %d", i), Mode: 1})
+	}
+	got := seats(items, plan{settings: DefaultSettings(), width: 1280, rows: 8})
+	if len(got) != len(items) {
+		t.Fatalf("seated %+v", got)
+	}
+	rows := map[int]bool{}
+	for _, c := range got {
+		rows[c.row] = true
+	}
+	if len(rows) < 3 {
+		t.Fatalf("sparse comments pile into rows %v", rows)
+	}
+}
+
+// TestSeatsSpreadReviews covers comments without a moment: fanned across the
+// scrolling rows and spread over the episode instead of queued in one row.
 func TestSeatsSpreadReviews(t *testing.T) {
+	items := make([]source.Danmaku, 20)
+	for i := range items {
+		items[i] = source.Danmaku{Text: fmt.Sprintf("review %02d", i)}
+	}
+	set := DefaultSettings()
+	set.Area = areaTop
+	length := 178 * time.Second
+	got := seats(items, plan{settings: set, width: 350, rows: 6, length: length})
+	if len(got) != len(items) {
+		t.Fatalf("seated %d of %d reviews", len(got), len(items))
+	}
+	window := set.crossing()
+	rows := map[int]bool{}
+	seen := map[int][]time.Duration{}
+	for i, c := range got {
+		rows[c.row] = true
+		if c.entry < 0 || c.entry+window > length {
+			t.Fatalf("review %d enters at %v and runs past %v", i, c.entry, length)
+		}
+		for _, before := range seen[c.row] {
+			if c.entry-before < window {
+				t.Fatalf("row %d has reviews %v apart, closer than a crossing %v", c.row, c.entry-before, window)
+			}
+		}
+		seen[c.row] = append(seen[c.row], c.entry)
+	}
+	if len(rows) < 2 {
+		t.Fatalf("all reviews share rows %v", rows)
+	}
+	for i := 1; i < len(got); i++ {
+		if got[i].entry < got[i-1].entry {
+			t.Fatalf("reviews are out of order at %d: %v then %v", i, got[i-1].entry, got[i].entry)
+		}
+	}
+}
+
+func TestSeatsReviewsLeaveOutWhatDoesNotFit(t *testing.T) {
+	items := make([]source.Danmaku, 300)
+	for i := range items {
+		items[i] = source.Danmaku{Text: fmt.Sprintf("review %03d", i)}
+	}
+	set := DefaultSettings()
+	length := 178 * time.Second
+	got := seats(items, plan{settings: set, width: 350, rows: 6, length: length})
+	if len(got) == 0 || len(got) >= len(items) {
+		t.Fatalf("seated %d of %d reviews, want a bounded queue", len(got), len(items))
+	}
+	for _, c := range got {
+		if c.entry+set.crossing() > length {
+			t.Fatalf("%q enters at %v and runs past the episode", c.text, c.entry)
+		}
+	}
+}
+
+func TestSeatsReviewsWithoutLength(t *testing.T) {
 	items := []source.Danmaku{{Text: "first"}, {Text: "second"}, {Text: "third"}}
-	got := seats(items, plan{settings: DefaultSettings(), width: 1280, rows: 8, length: 30 * time.Minute})
+	got := seats(items, plan{settings: DefaultSettings(), width: 1280, rows: 8})
 	if len(got) != 3 {
 		t.Fatalf("seated %+v", got)
 	}
-	for i := 1; i < 3; i++ {
-		if gap := got[i].entry - got[i-1].entry; gap != 10*time.Minute {
-			t.Fatalf("review %d comes %v after the one before", i, gap)
+	for i := 1; i < len(got); i++ {
+		if got[i].entry != got[i-1].entry {
+			t.Fatalf("reviews in one round enter at differ times: %v", got)
 		}
 	}
 }
@@ -486,6 +559,8 @@ func TestAnEmptyLayerSaysWhy(t *testing.T) {
 	st.lets(english.DanmakuUnsupported())
 	st.click(english.DanmakuLabel())
 	st.tt.Advance(time.Second)
+	st.click(english.DanmakuEnable())
+	st.tt.Advance(time.Second)
 	st.wantNot(english.DanmakuUnsupported())
 }
 
@@ -579,15 +654,25 @@ func TestDanmakuSettingsPane(t *testing.T) {
 	p := st.page
 	st.wantNot(english.DanmakuOpacity())
 	st.click(english.DanmakuLabel())
-	if p.danmaku.Peek() || p.settingsOpen.Peek() {
-		t.Fatal("the switch did not only turn the layer off")
-	}
-	st.click(english.DanmakuLabel())
-	st.click(english.DanmakuPanelUnfold())
 	st.tt.Advance(time.Second)
-	st.want(english.DanmakuGroupDisplay(), english.DanmakuGroupFilter(), english.DanmakuAreaFull(), english.DanmakuAreaTop(),
+	if !p.danmakuOpen.Peek() || !p.danmaku.Peek() {
+		t.Fatalf("the button opened %v and comments %v", p.danmakuOpen.Peek(), p.danmaku.Peek())
+	}
+	st.want(english.DanmakuEnable(), english.DanmakuGroupDisplay(), english.DanmakuGroupFilter(), english.DanmakuAreaFull(), english.DanmakuAreaTop(),
 		english.DanmakuAreaMiddle(), english.DanmakuAreaBottom(), english.DanmakuOpacity(), english.DanmakuSize(), english.DanmakuSpeed(),
 		english.DanmakuLanes(), english.DanmakuBlockScroll(), english.DanmakuBlockTop(), english.DanmakuBlockBottom(), english.DanmakuBold())
+	if enable, display := st.find(english.DanmakuEnable()), st.find(english.DanmakuGroupDisplay()); enable.Y >= display.Y {
+		t.Fatalf("the enable switch at %v is not above the display group at %v", enable, display)
+	}
+	// The switch at the top of the popover turns the layer off and on again.
+	st.click(english.DanmakuEnable())
+	if p.danmaku.Peek() || !p.danmakuOpen.Peek() {
+		t.Fatalf("turn off: comments %v, popover %v", p.danmaku.Peek(), p.danmakuOpen.Peek())
+	}
+	st.click(english.DanmakuEnable())
+	if !p.danmaku.Peek() {
+		t.Fatal("the switch did not turn the comments back on")
+	}
 	st.click(english.DanmakuAreaBottom())
 	st.click(english.DanmakuBold())
 	for name, share := range map[string]float32{english.DanmakuOpacity(): 0.02, english.DanmakuLanes(): 0.98, english.DanmakuSize(): 0.98, english.DanmakuSpeed(): 0.98} {
@@ -616,15 +701,15 @@ func TestDanmakuSettingsPane(t *testing.T) {
 		}
 		st.click(name)
 	}
-	st.click(english.DanmakuPanelFold())
+	st.click(english.DanmakuLabel())
 	st.tt.Advance(time.Second)
 	st.wantNot(english.DanmakuOpacity())
 	// Pressing the picture closes the pane and leaves it playing.
-	st.click(english.DanmakuPanelUnfold())
+	st.click(english.DanmakuLabel())
 	st.tt.Advance(time.Second)
 	st.tt.ClickAt(ui.Point{X: 300, Y: 300})
-	if p.settingsOpen.Peek() || !p.playing.Peek() {
-		t.Fatalf("open %v, playing %v", p.settingsOpen.Peek(), p.playing.Peek())
+	if p.danmakuOpen.Peek() || p.settingsOpen.Peek() || !p.playing.Peek() {
+		t.Fatalf("open %v/%v, playing %v", p.danmakuOpen.Peek(), p.settingsOpen.Peek(), p.playing.Peek())
 	}
 	if strings.Contains(strings.Join(st.tt.Texts(), " "), "%!") {
 		t.Fatal("a level is badly written")

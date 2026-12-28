@@ -1,8 +1,14 @@
 package tests
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
+	"image"
+	"image/color"
+	"image/png"
+	"net/http"
+	"net/http/httptest"
 	"slices"
 	"testing"
 	"time"
@@ -12,6 +18,7 @@ import (
 	"luvia/apps/desktop/internal/design"
 	"luvia/apps/desktop/internal/home"
 	"luvia/apps/desktop/internal/library"
+	"luvia/apps/desktop/internal/media"
 	"luvia/apps/desktop/internal/source"
 )
 
@@ -76,6 +83,90 @@ func TestDiscoverShowsTheFeaturedTitle(t *testing.T) {
 	click(t, tt, english.ViewAll())
 	if !slices.Equal(played, []source.Ref{fakeRef("dune")}) || !slices.Equal(opened, played) || all != 1 {
 		t.Fatalf("played %v, opened %v, the library %d times", played, opened, all)
+	}
+}
+
+func TestDiscoverShowsCoverOverABlurredStill(t *testing.T) {
+	solid := func(w, h int, c color.RGBA) []byte {
+		img := image.NewRGBA(image.Rect(0, 0, w, h))
+		for i := 0; i < len(img.Pix); i += 4 {
+			img.Pix[i], img.Pix[i+1], img.Pix[i+2], img.Pix[i+3] = c.R, c.G, c.B, c.A
+		}
+		var buf bytes.Buffer
+		if err := png.Encode(&buf, img); err != nil {
+			t.Fatal(err)
+		}
+		return buf.Bytes()
+	}
+	render := func(backdropW, backdropH int) (*ui.Tester, image.Rectangle) {
+		st := newStand(t)
+		backdrop := solid(backdropW, backdropH, color.RGBA{R: 20, G: 60, B: 180, A: 255})
+		poster := solid(300, 400, color.RGBA{R: 255, G: 0, B: 0, A: 255})
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "image/png")
+			if r.URL.Path == "/poster.png" {
+				_, _ = w.Write(poster)
+				return
+			}
+			_, _ = w.Write(backdrop)
+		}))
+		t.Cleanup(srv.Close)
+		loader := media.New(t.TempDir(), media.Options{Client: srv.Client()})
+		done := make(chan struct{}, 4)
+		loader.SetRunner(func(fn func()) {
+			fn()
+			done <- struct{}{}
+		})
+		card := dune()
+		card.BackdropURL = srv.URL + "/backdrop.png"
+		card.PosterURL = srv.URL + "/poster.png"
+		loader.BackdropArt(card.BackdropURL)
+		loader.CoverArt(card.PosterURL)
+		for range 2 {
+			select {
+			case <-done:
+			case <-time.After(5 * time.Second):
+				t.Fatal("timed out waiting for artwork")
+			}
+		}
+		st.images = loader
+		tt := discover(st, &stub{home: homeOf(card)}, nil, 1440, 900)
+		shot := tt.Image()
+		var box image.Rectangle
+		for y := shot.Bounds().Min.Y; y < shot.Bounds().Max.Y; y++ {
+			for x := shot.Bounds().Min.X; x < shot.Bounds().Max.X; x++ {
+				r, g, b, _ := shot.At(x, y).RGBA()
+				if r>>8 > 200 && g>>8 < 60 && b>>8 < 60 {
+					pt := image.Pt(x, y)
+					if box.Empty() {
+						box = image.Rectangle{Min: pt, Max: pt}
+					}
+					box = box.Union(image.Rectangle{Min: pt, Max: pt.Add(image.Pt(1, 1))})
+				}
+			}
+		}
+		return tt, box
+	}
+	tt, box := render(300, 200)
+	skew := 4*box.Dx() - 3*box.Dy()
+	if skew < 0 {
+		skew = -skew
+	}
+	if box.Empty() || skew > 4 {
+		t.Fatalf("low-res still did not show a 3:4 clear cover: %v", box)
+	}
+	k := float32(tt.Image().Bounds().Dx()) / 1440
+	got := ui.Rect{X: float32(box.Min.X) / k, Y: float32(box.Min.Y) / k,
+		W: float32(box.Dx()) / k, H: float32(box.Dy()) / k}
+	title, ok := tt.AccessByRole(ui.RoleHeading, "Dune")
+	if !ok {
+		t.Fatal("no title")
+	}
+	if got.X != design.PageGutter(1440) || got.W < 199 || got.W > 201 || got.Y+got.H > title.Bounds.Y+2 {
+		t.Fatalf("cover at %v, want it above the title at %v", got, title.Bounds)
+	}
+	if _, box := render(1920, 1080); !box.Empty() {
+		t.Fatalf("sharp still showed the cover anyway: %v", box)
 	}
 }
 

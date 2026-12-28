@@ -245,6 +245,7 @@ func (v *view) keys(c *ui.Context) {
 	key(ui.KeySpace, v.TogglePlay)
 	key(ui.KeyLeft, func() { v.SeekBy(-seekStep) })
 	var cancelKeyBoost func()
+	pendingKeySeek := false
 	stopKeyBoost := func() {
 		if cancelKeyBoost != nil {
 			cancelKeyBoost()
@@ -254,18 +255,31 @@ func (v *view) keys(c *ui.Context) {
 	}
 	ui.Shortcut(0, ui.KeyRight, func() {
 		if c.ShortcutRepeated() {
-			v.startBoost()
+			// A held key boosts from the start; only a short tap seeks.
+			if pendingKeySeek {
+				pendingKeySeek = false
+				v.startBoost()
+				if !v.boosting.Peek() {
+					v.SeekBy(seekStep)
+				}
+			} else {
+				v.startBoost()
+			}
 			if cancelKeyBoost != nil {
 				cancelKeyBoost()
 			}
 			cancelKeyBoost = c.After(boostKeyIdle, stopKeyBoost)
 			return
 		}
-		v.SeekBy(seekStep)
+		pendingKeySeek = true
 		v.bars.wake(v.Page)
 	})
 	ui.Watch(func() bool { return c.KeyDown(ui.KeyRight) }, func(down, _ bool) {
 		if !down {
+			if pendingKeySeek {
+				pendingKeySeek = false
+				v.SeekBy(seekStep)
+			}
 			stopKeyBoost()
 		}
 	})
@@ -305,7 +319,7 @@ func (v *view) stageButton(c *ui.Context) {
 		}
 		swallowClick = false
 		boostFired = false
-		if !p.playing.Peek() || p.settingsOpen.Peek() {
+		if !p.playing.Peek() || p.danmakuOpen.Peek() || p.settingsOpen.Peek() {
 			return
 		}
 		cancelHold = c.After(boostDelay, func() {
@@ -319,8 +333,8 @@ func (v *view) stageButton(c *ui.Context) {
 			swallowClick = false
 			return
 		}
-		if p.settingsOpen.Peek() {
-			p.settingsOpen.Set(false)
+		if p.danmakuOpen.Peek() || p.settingsOpen.Peek() {
+			p.closePanes()
 			return
 		}
 		p.TogglePlay()
@@ -512,6 +526,19 @@ func (v *view) glass(el ui.Element, o shape.Outline) ui.Element {
 		Tone: shape.Solid(design.PictureGlass)})
 }
 
+// popover is a glass panel over the controls that open it.
+func (v *view) popover(label func() string, width float32) ui.Element {
+	pane := ui.Column().Role(ui.RoleGroup).Label(label).Style(
+		s.Position(s.Absolute), s.Right(0), s.Bottom(128), s.Width(func() float32 { return min(width, v.size.Get().Width-2*v.edge()) }),
+		s.Padding(20), s.Origin(0.4, 1), s.TextColor(design.OnPicture),
+		s.Enter(s.Opacity(0), s.Scale(0.8), s.Y(20)), s.Exit(s.Opacity(0), s.Scale(0.9), s.Y(12)),
+		ui.Animate(&ui.Transition{Animation: design.Water, Pose: true, Opacity: true}))
+	pane.OnPressInside(func() {})
+	shape.Glaze(pane, shape.Pane{Outline: shape.Round(30), Blur: design.BlurPane, Lift: 30,
+		Tone: shape.Solid(design.PictureInk.Alpha(0.8))})
+	return pane
+}
+
 // chrome is everything over the picture that leaves with the idle pointer. The
 // pane of episodes lies over it.
 func (v *view) chrome() {
@@ -658,19 +685,14 @@ func (v *view) footer() {
 		ui.Box().Children(func() {
 			bar := ui.Row().Style(s.Height(barLine), s.PaddingX(8), s.Gap(4), s.Align(s.Center))
 			v.glass(bar, barOutline).Children(v.tools)
-			ui.Show(v.settingsOpen.Get, v.settingsPane)
+			ui.Show(v.danmakuOpen.Get, v.danmakuPane)
+			ui.Show(v.settingsOpen.Get, v.videoSettingsPane)
 		})
 	})
 }
 
 func (v *view) tools() {
-	v.danmakuSwitch()
-	v.tool(toolSpec{icon: named("adjustments-horizontal"), on: v.settingsOpen.Get, label: func() string {
-		if v.settingsOpen.Get() {
-			return v.m().DanmakuPanelFold()
-		}
-		return v.m().DanmakuPanelUnfold()
-	}, click: func() { v.settingsOpen.Set(!v.settingsOpen.Peek()) }})
+	v.danmakuButton()
 	v.tool(toolSpec{icon: named("player-skip-back"), label: func() string { return v.m().PreviousEpisode() }, click: v.Previous})
 	v.tool(toolSpec{icon: named("player-skip-forward"), label: func() string { return v.m().NextEpisode() }, click: v.Next})
 	speed := func() string { return v.m().PlaybackSpeed() }
@@ -678,12 +700,9 @@ func (v *view) tools() {
 		Style(s.Height(40), s.MinWidth(48), s.PaddingX(6), s.Align(s.Center), s.Justify(s.Center), design.Body(15, 22.5, design.Semibold), design.Digits)
 	controls.Surface(b, shape.Drop(), controls.Always(design.Clear), controls.Always(onVeilStrong), design.Fade(design.Quick)).
 		Children(func() { ui.Text(func() string { return rateLabel(v.rate.Get()) }) })
-	v.tool(toolSpec{icon: named("sparkles"), on: v.sharpen.Get, label: func() string {
-		if v.sharpen.Get() {
-			return v.m().SharpenOn()
-		}
-		return v.m().SharpenOff()
-	}, click: v.ToggleSharpen})
+	v.tool(toolSpec{icon: named("settings"), on: v.settingsOpen.Get, label: func() string {
+		return v.m().VideoSettings()
+	}, click: v.ToggleVideoSettings})
 	v.tool(toolSpec{icon: func() string {
 		if v.mini.Get() {
 			return "picture-in-picture-off"
@@ -708,23 +727,32 @@ func (v *view) tools() {
 	}, click: v.ToggleFullScreen})
 }
 
-func (v *view) danmakuSwitch() {
-	on := v.danmaku.Get
+func (v *view) danmakuButton() {
+	opened := func() bool { return v.danmakuOpen.Get() }
 	pick := func(yes, no s.Color) func() s.Color {
 		return func() s.Color {
-			if on() {
+			if opened() {
 				return yes
 			}
 			return no
 		}
 	}
-	b := ui.ButtonBase().Label(func() string { return v.m().DanmakuLabel() }).Role(ui.RoleSwitch).Checked(on).Tooltip(func() string {
-		if on() {
-			return v.m().DanmakuTurnedOn()
+	b := ui.ButtonBase().Label(func() string { return v.m().DanmakuLabel() }).Tooltip(func() string {
+		if opened() {
+			return v.m().DanmakuPanelFold()
 		}
-		return v.m().DanmakuTurnedOff()
-	}).OnClick(v.ToggleDanmaku).Style(s.Height(40), s.MinWidth(40), s.Align(s.Center), s.Justify(s.Center), design.Body(15, 22.5, design.Bold),
-		s.Dynamic(func() s.Attr { return s.TextColor(pick(design.PictureInk, design.OnPicture.Alpha(0.5))()) }),
+		return v.m().DanmakuPanelUnfold()
+	}).OnClick(v.ToggleDanmakuPane).Style(s.Height(40), s.MinWidth(40), s.Align(s.Center), s.Justify(s.Center), design.Body(15, 22.5, design.Bold),
+		s.Dynamic(func() s.Attr {
+			switch {
+			case opened():
+				return s.TextColor(design.PictureInk)
+			case v.danmaku.Get():
+				return s.TextColor(design.OnPicture)
+			default:
+				return s.TextColor(design.OnPicture.Alpha(0.5))
+			}
+		}),
 		ui.Animate(&ui.Transition{Animation: design.Fade(design.Tone), Colors: true}))
 	controls.Surface(b, shape.Drop(), pick(design.OnPicture, design.Clear), pick(design.OnPicture, onVeilStrong), design.Fade(design.Tone)).
 		Children(func() { ui.Text(func() string { return v.m().DanmakuBadge() }) })

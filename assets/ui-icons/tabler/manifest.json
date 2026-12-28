@@ -1,20 +1,5 @@
 {
   "icons": {
-    "tabler:adjustments-horizontal": {
-      "author": {
-        "name": "Paweł Kuna",
-        "url": "https://github.com/tabler/tabler-icons"
-      },
-      "catalog": "https://icon-sets.iconify.design/tabler/adjustments-horizontal/",
-      "file": "tabler--adjustments-horizontal.svg",
-      "license": {
-        "spdx": "MIT",
-        "title": "MIT",
-        "url": "https://github.com/tabler/tabler-icons/blob/master/LICENSE"
-      },
-      "sha256": "6871c5a5b782b4d307dd5ca95b23f9b5e8ee38dcc98ec40cd91e65d39985a53b",
-      "source": "https://api.iconify.design/tabler/adjustments-horizontal.svg"
-    },
     "tabler:alert-circle": {
       "author": {
         "name": "Paweł Kuna",
@@ -435,20 +420,20 @@
       "sha256": "26977896e2914de2ce63275e363631a3b3e7d2349c094346beda5e4f749be5ec",
       "source": "https://api.iconify.design/tabler/search.svg"
     },
-    "tabler:sparkles": {
+    "tabler:settings": {
       "author": {
         "name": "Paweł Kuna",
         "url": "https://github.com/tabler/tabler-icons"
       },
-      "catalog": "https://icon-sets.iconify.design/tabler/sparkles/",
-      "file": "tabler--sparkles.svg",
+      "catalog": "https://icon-sets.iconify.design/tabler/settings/",
+      "file": "tabler--settings.svg",
       "license": {
         "spdx": "MIT",
         "title": "MIT",
         "url": "https://github.com/tabler/tabler-icons/blob/master/LICENSE"
       },
-      "sha256": "751d7cfb8a168d57ca6540a60e1df22353dbdc810ff44e9275e1468772152c78",
-      "source": "https://api.iconify.design/tabler/sparkles.svg"
+      "sha256": "e1611611934154e006abd4490ec03c4603e0a42fbe7d067710716819de0f4ee2",
+      "source": "https://api.iconify.design/tabler/settings.svg"
     },
     "tabler:square": {
       "author": {

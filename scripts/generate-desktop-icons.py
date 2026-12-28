@@ -5,7 +5,6 @@ import json
 import subprocess
 
 ICONS = (
-    "adjustments-horizontal",
     "alert-circle",
     "arrows-maximize",
     "arrows-minimize",
@@ -34,7 +33,7 @@ ICONS = (
     "rewind-backward-10",
     "rewind-forward-10",
     "search",
-    "sparkles",
+    "settings",
     "square",
     "volume",
     "volume-off",

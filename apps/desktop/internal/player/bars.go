@@ -27,7 +27,7 @@ func (b *bars) reset(p *Page) { b.wake(p) }
 // stay reports the states in which the controls never leave: nothing plays, or a
 // pane of them is open. It follows them in a binding.
 func (p *Page) stay() bool {
-	return !p.playing.Get() || p.settingsOpen.Get() || p.panelOpen.Get() ||
+	return !p.playing.Get() || p.danmakuOpen.Get() || p.settingsOpen.Get() || p.panelOpen.Get() ||
 		p.notice.Get() != noticeNone || p.waiting.Get() != waitNone
 }
 

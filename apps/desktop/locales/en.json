@@ -371,6 +371,8 @@
   "danmakuFailed": "The danmaku source did not answer",
   "danmakuUnsupported": "This source carries no danmaku",
   "danmakuSettings": "Danmaku settings",
+  "danmakuEnable": "Enable danmaku",
+  "videoSettings": "Video settings",
   "danmakuOpacity": "Opacity",
   "danmakuSize": "Text size",
   "danmakuLanes": "Rows",
