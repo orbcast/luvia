@@ -20,6 +20,7 @@ type Prefs struct {
 	volume   float64
 	muted    bool
 	danmaku  bool
+	sharpen  bool
 
 	// saves holds the newest state not yet on disk, one at most.
 	mu     sync.Mutex
@@ -57,6 +58,9 @@ func OpenPrefs(path string) *Prefs {
 	if prefs.DanmakuEnabled != nil {
 		p.danmaku = *prefs.DanmakuEnabled
 	}
+	if prefs.Sharpen != nil {
+		p.sharpen = *prefs.Sharpen
+	}
 	return p
 }
 
@@ -66,8 +70,8 @@ func (p *Prefs) save() {
 	if p.path == "" {
 		return
 	}
-	volume, muted, danmaku := p.volume, p.muted, p.danmaku
-	next := &playerState{p.settings, maps.Clone(p.panels), playerPrefs{Volume: &volume, Muted: &muted, DanmakuEnabled: &danmaku}}
+	volume, muted, danmaku, sharpen := p.volume, p.muted, p.danmaku, p.sharpen
+	next := &playerState{p.settings, maps.Clone(p.panels), playerPrefs{Volume: &volume, Muted: &muted, DanmakuEnabled: &danmaku, Sharpen: &sharpen}}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.next = next

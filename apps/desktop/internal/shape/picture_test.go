@@ -132,3 +132,27 @@ func TestFillCardAndDimCardRespectRoundedCorners(t *testing.T) {
 		t.Fatalf("expected rounded corner to stay dark, got %d", corner>>8)
 	}
 }
+
+func TestShineAndShineCardRespectRoundedCorners(t *testing.T) {
+	tt := ui.NewTester(func() {
+		ui.Box().Style(s.Width(100), s.Height(100), s.Background(s.RGB(0, 0, 0))).
+			Draw(func(p *ui.Painter, _ ui.Rect) {
+				FillCard(p, ui.Rect{X: 10, Y: 10, W: 80, H: 80}, 14, s.RGB(100, 100, 100))
+				ShineCard(p, ui.Rect{X: 10, Y: 10, W: 80, H: 80}, 14, 1.2)
+				ShineCard(p, ui.Rect{X: 10, Y: 10, W: 80, H: 80}, 14, 1.0)
+				Shine(p, Round(14), ui.Rect{X: 10, Y: 10, W: 80, H: 80}, 1.0)
+			})
+	}, 100, 100)
+	defer tt.Close()
+	tt.Frame()
+	shot := tt.Image()
+	k := shot.Bounds().Dx() / 100
+	mid, _, _, _ := shot.At(50*k, 50*k).RGBA()
+	if mid>>8 < 120 || mid>>8 > 145 {
+		t.Fatalf("shined card center = %d, want ~131", mid>>8)
+	}
+	corner, _, _, _ := shot.At(11*k, 11*k).RGBA()
+	if corner>>8 > 30 {
+		t.Fatalf("expected rounded corner to stay dark, got %d", corner>>8)
+	}
+}

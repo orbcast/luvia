@@ -41,7 +41,7 @@ func (p *Page) land(v *ui.VideoPlayer) {
 	}
 	at, since := ui.Untrack(p.shown), p.now().Sub(p.aimedAt)
 	if arrived(at, aim) {
-		gone := time.Duration(float64(at-aim) / p.rate.Peek())
+		gone := time.Duration(float64(at-aim) / p.effectiveRate())
 		log.Printf("player_landed at=%s elapsed=%s", aim.Round(time.Millisecond), max(since-gone, 0).Round(time.Millisecond))
 		p.aim.Set(noAim)
 	} else if !v.Playing() && since > time.Second {

@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
@@ -20,6 +21,7 @@ import (
 // The player's measures.
 const (
 	edgeX, edgeY = 40, 36
+	miniEdge     = 12
 	paneWidth    = 416
 	// paneLeast is the narrowest the pane goes to leave a small window half of
 	// its picture, and sheetShare how much of a portrait one it takes from
@@ -147,7 +149,7 @@ func round(f float64) float64 { return math.Round(f) }
 func (p *Page) View() {
 	c := ui.Current()
 	v := &view{p, page.Messages(), c.Size(), c.TitleBar(), ui.NewScrollState()}
-	v.keys()
+	v.keys(c)
 	// The first picture is answered at once, not at the next look.
 	ui.Watch(func() bool { e := p.player.Get(); return e != nil && e.Ready() }, func(on, _ bool) {
 		if on {
@@ -183,13 +185,7 @@ func (p *Page) View() {
 				ui.GradientFill(ui.LinearGradient{From: design.PictureInk.Alpha(0), To: design.PictureInk.Alpha(0.68), Angle: 180}))
 		})
 		v.leaving(shade)
-		ui.ButtonBase().FocusRing(false).TabStop(false).Label(v.playName).OnClick(func() {
-			if p.settingsOpen.Peek() {
-				p.settingsOpen.Set(false)
-				return
-			}
-			p.TogglePlay()
-		}).Style(controls.Fill)
+		v.stageButton(c)
 		// The top moves the window. The controls lie over it.
 		ui.Row().DragWindow().Style(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Top(0), s.Height(headY+barLine))
 		ui.Show(p.danmaku.Get, v.danmakuLayer)
@@ -200,15 +196,22 @@ func (p *Page) View() {
 			buttons := ui.Box().PassThrough(true).IgnoreInput(func() bool { return !shown() }).Style(controls.Fill)
 			v.leaving(buttons)
 			buttons.Children(func() {
-				ui.DynamicOn(v.buttonsOverPane, func(over bool) {
+				ui.DynamicOn(func() struct{ over, mini bool } {
+					return struct{ over, mini bool }{v.buttonsOverPane(), v.mini.Get()}
+				}, func(st struct{ over, mini bool }) {
 					look := titlebar.Look{Ink: design.OnPicture, Hover: onVeilStrong}
-					if over {
+					buttons := p.deps.Buttons
+					if st.mini && len(buttons.End) > 0 {
+						// In mini mode only keep close so users cannot maximize a pinned mini window.
+						buttons = mygo.WindowButtons{End: []string{"close"}}
+					}
+					if st.over {
 						// The pane has the theme's colors, and its top moves the
 						// window as the picture's does.
 						look = titlebar.Look{Ink: design.Ink, Hover: design.VeilStrong}
 						ui.Row().DragWindow().Style(s.Position(s.Absolute), s.Right(0), s.Top(0), s.Width(v.paneRoom), s.Height(headY+barLine))
 					}
-					titlebar.Buttons(p.deps.Buttons, p.deps.Window, look, titlebar.Middle(headX-8, headY, barLine))
+					titlebar.Buttons(buttons, p.deps.Window, look, titlebar.Middle(headX-8, headY, barLine))
 				})
 			})
 		})
@@ -232,7 +235,7 @@ func (v *view) leaving(el ui.Element) {
 	el.Style(ui.LiveOpacity(seen))
 }
 
-func (v *view) keys() {
+func (v *view) keys(c *ui.Context) {
 	key := func(k ui.Key, do func()) {
 		ui.Shortcut(0, k, func() {
 			do()
@@ -241,16 +244,94 @@ func (v *view) keys() {
 	}
 	key(ui.KeySpace, v.TogglePlay)
 	key(ui.KeyLeft, func() { v.SeekBy(-seekStep) })
-	key(ui.KeyRight, func() { v.SeekBy(seekStep) })
+	var cancelKeyBoost func()
+	stopKeyBoost := func() {
+		if cancelKeyBoost != nil {
+			cancelKeyBoost()
+			cancelKeyBoost = nil
+		}
+		v.stopBoost()
+	}
+	ui.Shortcut(0, ui.KeyRight, func() {
+		if c.ShortcutRepeated() {
+			v.startBoost()
+			if cancelKeyBoost != nil {
+				cancelKeyBoost()
+			}
+			cancelKeyBoost = c.After(boostKeyIdle, stopKeyBoost)
+			return
+		}
+		v.SeekBy(seekStep)
+		v.bars.wake(v.Page)
+	})
+	ui.Watch(func() bool { return c.KeyDown(ui.KeyRight) }, func(down, _ bool) {
+		if !down {
+			stopKeyBoost()
+		}
+	})
+	ui.OnCleanup(stopKeyBoost)
 	for _, k := range []ui.Key{ui.KeyUp, ui.KeyDown, ui.KeyPageUp, ui.KeyPageDown} {
 		key(k, func() { v.press(k) })
 	}
 	key(ui.KeyM, v.ToggleMute)
 	key(ui.KeyF, v.ToggleFullScreen)
+	key(ui.KeyP, v.ToggleMini)
+	key(ui.KeyT, v.TogglePinned)
 	key(ui.KeyD, v.ToggleDanmaku)
 	key(ui.KeyBracketLeft, func() { v.StepRate(-1) })
 	key(ui.KeyBracketRight, func() { v.StepRate(1) })
 	key(ui.KeyEscape, v.escape)
+}
+
+// stageButton handles click-to-toggle-play and long-press temporary fast-forward.
+func (v *view) stageButton(c *ui.Context) {
+	p := v.Page
+	stage := ui.ButtonBase().FocusRing(false).TabStop(false).Label(v.playName).Style(controls.Fill)
+	var cancelHold func()
+	swallowClick := false
+	boostFired := false
+	stage.OnPress(func(down bool) {
+		if cancelHold != nil {
+			cancelHold()
+			cancelHold = nil
+		}
+		if !down {
+			if boostFired || p.boosting.Peek() {
+				p.stopBoost()
+				swallowClick = true
+			}
+			boostFired = false
+			return
+		}
+		swallowClick = false
+		boostFired = false
+		if !p.playing.Peek() || p.settingsOpen.Peek() {
+			return
+		}
+		cancelHold = c.After(boostDelay, func() {
+			cancelHold = nil
+			p.startBoost()
+			boostFired = p.boosting.Peek()
+		})
+	})
+	stage.OnClick(func() {
+		if swallowClick {
+			swallowClick = false
+			return
+		}
+		if p.settingsOpen.Peek() {
+			p.settingsOpen.Set(false)
+			return
+		}
+		p.TogglePlay()
+	})
+	ui.OnCleanup(func() {
+		if cancelHold != nil {
+			cancelHold()
+			cancelHold = nil
+		}
+		p.stopBoost()
+	})
 }
 
 // press does what a key does wherever the focus is.
@@ -276,12 +357,19 @@ func (v *view) picture() {
 		}
 		return 1
 	}, ui.Animation{Duration: design.PictureSettle, Ease: design.EaseWater})
-	ui.Box().PassThrough(true).Style(controls.Fill, ui.LivePose(ui.AnimatedPose{Scale: near})).Children(func() {
+	frame := ui.Box().PassThrough(true).Style(controls.Fill, ui.LivePose(ui.AnimatedPose{Scale: near})).Children(func() {
 		ui.DynamicOn(v.player.Get, func(p *ui.VideoPlayer) {
 			if p != nil {
 				ui.DynamicOn(v.fit, func(fit ui.Fit) { ui.Video(p).Fit(fit).Style(s.Width(s.Fill), s.Height(s.Fill)) })
 			}
 		})
+	})
+	ui.Effect(func() {
+		if v.sharpen.Get() {
+			frame.Effect(getSharpenEffect())
+		} else {
+			frame.Effect(nil)
+		}
 	})
 }
 
@@ -352,8 +440,25 @@ func (v *view) states() {
 			})
 		})
 	})
+	ui.Show(func() bool { return v.boosting.Get() }, func() {
+		ui.Row().PassThrough(true).Style(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Top(func() float32 {
+			if v.mini.Get() {
+				return miniEdge
+			}
+			return headY + barLine + 12
+		}), s.Justify(s.Center)).Children(func() {
+			pill := ui.Row().Role(ui.RoleStatus).Style(s.Height(36), s.PaddingX(16), s.Gap(8), s.Align(s.Center),
+				design.Body(14, 21, design.Semibold), design.Digits)
+			v.glass(pill, shape.Pill()).Children(func() {
+				ui.Box().Style(s.TextColor(design.PictureMark), s.NoShrink(true)).Children(func() {
+					controls.Icon("player-track-next", 16)
+				})
+				ui.Text(func() string { return v.m().FastForwarding(rateLabel(v.boostRate.Get())) })
+			})
+		})
+	})
 	ui.Show(func() bool { return v.why() != "" && v.waiting.Get() == waitNone }, func() {
-		word := ui.Text(v.why).Role(ui.RoleStatus).Style(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Top(layerTop), s.TextAlign(s.Center),
+		word := ui.Text(v.why).Role(ui.RoleStatus).Style(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Top(headY+barLine+12), s.TextAlign(s.Center),
 			design.Body(14, 21, design.Medium), s.TextColor(design.OnPicture.Alpha(0.7)), ui.TextShadow(0, 1, 3, design.Shade.Alpha(0.8)))
 		word.PassThrough(true)
 		v.leaving(word)
@@ -423,13 +528,58 @@ func (v *view) chrome() {
 		}
 		return min(headX, v.edge())
 	}
-	ui.Column().PassThrough(true).IgnoreInput(hidden).Style(controls.Fill, s.Justify(s.SpaceBetween), s.PaddingTop(headY), s.PaddingBottom(edgeY)).Children(func() {
-		head := ui.Row().PassThrough(true).Style(s.PaddingLeft(headLeft), s.PaddingRight(headRight), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(16))
-		v.leaving(head)
-		head.Children(v.header)
-		foot := ui.Column().Style(s.PaddingLeft(v.edge), s.PaddingRight(v.edge))
+	ui.DynamicOn(v.mini.Get, func(mini bool) {
+		if mini {
+			v.miniChrome(hidden)
+			return
+		}
+		ui.Column().PassThrough(true).IgnoreInput(hidden).Style(controls.Fill, s.Justify(s.SpaceBetween), s.PaddingTop(headY), s.PaddingBottom(edgeY)).Children(func() {
+			head := ui.Row().PassThrough(true).Style(s.PaddingLeft(headLeft), s.PaddingRight(headRight), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(16))
+			v.leaving(head)
+			head.Children(v.header)
+			foot := ui.Column().Style(s.PaddingLeft(v.edge), s.PaddingRight(v.edge))
+			v.leaving(foot)
+			foot.Children(v.footer)
+		})
+	})
+}
+
+// miniChrome renders the compact overlay used in always-on-top mini-window mode.
+func (v *view) miniChrome(hidden func() bool) {
+	ui.Column().PassThrough(true).IgnoreInput(hidden).Style(controls.Fill, s.Justify(s.End), s.Padding(miniEdge)).Children(func() {
+		foot := ui.Column().Style(s.Gap(6))
 		v.leaving(foot)
-		foot.Children(v.footer)
+		foot.Children(func() {
+			ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
+				v.track()
+			})
+			ui.Row().Style(s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(8)).Children(func() {
+				bar := ui.Row().Style(s.Height(40), s.PaddingX(6), s.Gap(2), s.Align(s.Center))
+				v.glass(bar, barOutline).Children(func() {
+					v.tool(toolSpec{icon: func() string {
+						if v.playing.Get() {
+							return "player-pause-filled"
+						}
+						return "player-play-filled"
+					}, label: v.playName, click: v.TogglePlay})
+					v.tool(toolSpec{icon: func() string {
+						if v.heard() <= 0 {
+							return "volume-off"
+						}
+						return "volume"
+					}, label: func() string {
+						if v.heard() <= 0 {
+							return v.m().UnmuteLabel()
+						}
+						return v.m().MuteLabel()
+					}, click: v.ToggleMute})
+				})
+				exitBar := ui.Row().Style(s.Height(40), s.PaddingX(6), s.Align(s.Center))
+				v.glass(exitBar, barOutline).Children(func() {
+					v.tool(toolSpec{icon: named("picture-in-picture-off"), label: func() string { return v.m().MiniWindowExit() }, click: v.ToggleMini})
+				})
+			})
+		})
 	})
 }
 
@@ -454,6 +604,12 @@ func (v *view) header() {
 			}
 			return v.m().MuteLabel()
 		}, click: v.ToggleMute})
+		v.tool(toolSpec{icon: named("pin"), on: v.pinned.Get, label: func() string {
+			if v.pinned.Get() {
+				return v.m().UnpinWindow()
+			}
+			return v.m().PinWindow()
+		}, click: v.TogglePinned})
 		v.tool(toolSpec{icon: named("layout-grid"), label: func() string {
 			if v.panelOpen.Get() {
 				return v.m().CollapsePanel()
@@ -522,6 +678,23 @@ func (v *view) tools() {
 		Style(s.Height(40), s.MinWidth(48), s.PaddingX(6), s.Align(s.Center), s.Justify(s.Center), design.Body(15, 22.5, design.Semibold), design.Digits)
 	controls.Surface(b, shape.Drop(), controls.Always(design.Clear), controls.Always(onVeilStrong), design.Fade(design.Quick)).
 		Children(func() { ui.Text(func() string { return rateLabel(v.rate.Get()) }) })
+	v.tool(toolSpec{icon: named("sparkles"), on: v.sharpen.Get, label: func() string {
+		if v.sharpen.Get() {
+			return v.m().SharpenOn()
+		}
+		return v.m().SharpenOff()
+	}, click: v.ToggleSharpen})
+	v.tool(toolSpec{icon: func() string {
+		if v.mini.Get() {
+			return "picture-in-picture-off"
+		}
+		return "picture-in-picture"
+	}, label: func() string {
+		if v.mini.Get() {
+			return v.m().MiniWindowExit()
+		}
+		return v.m().MiniWindowEnter()
+	}, click: v.ToggleMini})
 	v.tool(toolSpec{icon: func() string {
 		if v.cinema.Get() {
 			return "arrows-minimize"
@@ -702,7 +875,7 @@ func (v *view) track() {
 	breath := &shape.Breath{}
 	sl.Draw(func(p *ui.Painter, r ui.Rect) {
 		f := float32(at.Peek())
-		vesselFill(p, r, deep.Peek(), f, design.PictureMark)
+		vesselFillBuffered(p, r, deep.Peek(), f, v.buffered.Peek(), design.PictureMark)
 		size := 24 * swell.Peek()
 		drop := ui.Rect{X: r.X + r.W*f - size/2, Y: r.Y + (r.H-size)/2, W: size, H: size}
 		o := breath.Hold(p)
@@ -721,21 +894,40 @@ func (v *view) track() {
 		}
 		return [4]float32{float32(at.Get()), deep.Get(), swell.Get(), on}
 	}, func(_, _ [4]float32) { sl.Repaint() })
+	ui.Effect(func() {
+		v.buffered.Get()
+		sl.Repaint()
+	})
 }
 
 // scrubEvery is how often the picture is asked to follow a hand on the track.
 const scrubEvery = 40 * time.Millisecond
 
 func vesselFill(p *ui.Painter, r ui.Rect, deep, share float32, c s.Color) {
+	vesselFillBuffered(p, r, deep, share, nil, c)
+}
+
+func vesselFillBuffered(p *ui.Painter, r ui.Rect, deep, share float32, buffered []bufferSpan, c s.Color) {
 	line := ui.Rect{X: r.X, Y: r.Y + (r.H-deep)/2, W: r.W, H: deep}
-	shape.Fill(p, shape.Pill(), line, design.OnPicture.Alpha(0.25))
-	if share <= 0 {
+	shape.Fill(p, shape.Pill(), line, design.OnPicture.Alpha(0.22))
+	if len(buffered) == 0 && share <= 0 {
 		return
 	}
 	var clip ui.Path
 	shape.Pill()(&clip, line)
-	line.W *= share
-	p.ClipPath(&clip, func() { p.Fill(line, c, 0) })
+	p.ClipPath(&clip, func() {
+		for _, sp := range buffered {
+			if sp.end <= sp.start {
+				continue
+			}
+			p.Fill(ui.Rect{X: line.X + line.W*sp.start, Y: line.Y, W: line.W * (sp.end - sp.start), H: line.H}, design.OnPicture.Alpha(0.42), 0)
+		}
+		if share > 0 {
+			played := line
+			played.W *= share
+			p.Fill(played, c, 0)
+		}
+	})
 }
 
 func (v *view) level() {

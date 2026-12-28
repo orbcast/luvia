@@ -622,5 +622,42 @@
   "automaticChecksSwitch": "Automatic update checks",
   "@automaticChecksSwitch": {
     "description": "Accessible name of the switch that turns background update checks on or off"
+  },
+  "fastForwarding": "Playing at {rate}",
+  "@fastForwarding": {
+    "description": "Status pill shown while holding to temporarily speed up playback",
+    "placeholders": {
+      "rate": {
+        "type": "String"
+      }
+    }
+  },
+  "miniWindowEnter": "Mini window",
+  "@miniWindowEnter": {
+    "description": "Tooltip and accessible name for entering always-on-top mini-window playback"
+  },
+  "miniWindowExit": "Exit mini window",
+  "@miniWindowExit": {
+    "description": "Tooltip and accessible name for leaving always-on-top mini-window playback"
+  },
+  "sharpenLabel": "Sharpen",
+  "@sharpenLabel": {
+    "description": "Tooltip and accessible name for the GPU contrast-adaptive sharpening toggle"
+  },
+  "sharpenOn": "Sharpening on",
+  "@sharpenOn": {
+    "description": "Toast shown when GPU sharpening is turned on"
+  },
+  "sharpenOff": "Sharpening off",
+  "@sharpenOff": {
+    "description": "Toast shown when GPU sharpening is turned off"
+  },
+  "pinWindow": "Always on top",
+  "@pinWindow": {
+    "description": "Tooltip and accessible name for pinning the player window above other windows"
+  },
+  "unpinWindow": "Unpin window",
+  "@unpinWindow": {
+    "description": "Tooltip and accessible name for unpinning an always-on-top player window"
   }
 }

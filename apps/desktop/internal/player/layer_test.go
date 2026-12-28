@@ -533,13 +533,23 @@ func (st *stage) lit(from, to int) int {
 func TestCommentsCrossThePicture(t *testing.T) {
 	items := burst(40)
 	st := openWith(t, commenting{newFilm(t, season(5)), items, nil}, nil)
+	st.tt.SetReduceMotion(true)
 	st.pass(2*time.Second, true)
-	// Rows start at layerTop: the top band is 104 to 384, the bottom one below.
-	const top, middle, foot = 104, 384, 664
-	if st.lit(top, middle) == 0 {
-		t.Fatal("no comment on the picture")
+	room := 900 - layerRest
+	top, middle, foot := layerTop, layerTop+room/2, layerTop+room
+	if st.lit(top, 100) == 0 {
+		t.Fatal("no comment in the top band near the upper edge")
 	}
 	set := st.page.settings.Peek()
+	set.Area = areaTop
+	st.page.SetDanmakuSettings(set)
+	st.tt.Frame()
+	if st.lit(top, middle) == 0 {
+		t.Fatal("the upper half is empty")
+	}
+	if n := st.lit(middle+10, foot); n != 0 {
+		t.Fatalf("the upper half still lights %d pixels below it", n)
+	}
 	set.Area = areaBottom
 	st.page.SetDanmakuSettings(set)
 	st.tt.Frame()
@@ -553,7 +563,6 @@ func TestCommentsCrossThePicture(t *testing.T) {
 		t.Fatal("moving comments ask for no frame")
 	}
 	// The drops of the controls breathe on; without them only the comments move.
-	st.tt.SetReduceMotion(true)
 	st.pass(time.Second, true)
 	if !st.tt.FrameRequested() {
 		t.Fatal("comments stop where less motion is asked for, and cannot be read")

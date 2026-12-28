@@ -3,6 +3,7 @@ package player
 import (
 	"context"
 	"log"
+	"slices"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -51,6 +52,7 @@ func (p *Page) drop() {
 }
 
 func (p *Page) release() {
+	p.stopBoost()
 	if v := p.player.Peek(); v != nil {
 		p.player.Set(nil)
 		v.Close()
@@ -64,6 +66,7 @@ func (p *Page) release() {
 	p.bufferedAt, p.frameProgressAt, p.frameBytes = time.Time{}, time.Time{}, 0
 	p.stallAt, p.stallPos, p.drew, p.lastPos = time.Time{}, 0, false, 0
 	p.aim.Set(noAim)
+	p.buffered.Set(nil)
 }
 
 // fail says why the episode does not play.
@@ -277,6 +280,9 @@ func (p *Page) look() {
 		p.waiting.Set(waitBuffering)
 	default:
 		p.waiting.Set(waitNone)
+	}
+	if next := bufferedSpans(v, ui.Untrack(v.Duration)); !slices.Equal(p.buffered.Peek(), next) {
+		p.buffered.Set(next)
 	}
 	p.noteWatched()
 	p.warmNext()

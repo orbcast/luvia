@@ -9,11 +9,12 @@ import (
 
 // shaped is a window that takes what it is given.
 type shaped struct {
-	at         mygo.Rectangle
-	ratio      float64
-	minW, minH int
-	filled     bool
-	moves      int
+	at          mygo.Rectangle
+	ratio       float64
+	minW, minH  int
+	filled      bool
+	alwaysOnTop bool
+	moves       int
 }
 
 func (w *shaped) ContentBounds() mygo.Rectangle { return w.at }
@@ -23,6 +24,7 @@ func (w *shaped) SetContentBounds(r mygo.Rectangle) {
 }
 func (w *shaped) SetAspectRatio(r float64)       { w.ratio = r }
 func (w *shaped) SetMinimumSize(width, high int) { w.minW, w.minH = width, high }
+func (w *shaped) SetAlwaysOnTop(on bool)         { w.alwaysOnTop = on }
 func (w *shaped) IsFullScreen() bool             { return w.filled }
 func (*shaped) IsMaximized() bool                { return false }
 
@@ -127,5 +129,116 @@ func TestThePlayerOpensAsideOfTheMainWindow(t *testing.T) {
 	w, s := &shaped{at: mygo.Rectangle{X: 1000, Y: 100, Width: 1440, Height: 810}}, playerShape{}
 	if s.aside(w, mygo.Rectangle{X: 100, Y: 100, Width: 1440, Height: 900}, nil); w.moves != 0 {
 		t.Fatalf("it went to %v", w.at)
+	}
+}
+
+func TestMiniWindowPinsAndRestoresBounds(t *testing.T) {
+	screen := mygo.Rectangle{X: 0, Y: 30, Width: 1920, Height: 1050}
+	room := func(mygo.Rectangle) mygo.Rectangle { return screen }
+	start := mygo.Rectangle{X: 200, Y: 120, Width: 1280, Height: 720}
+	w := &shaped{at: start}
+	var s playerShape
+	s.follow(w, 16.0/9, room)
+
+	s.enterMini(w, room)
+	if !w.alwaysOnTop || !s.mini {
+		t.Fatalf("enterMini did not pin window: alwaysOnTop=%v mini=%v", w.alwaysOnTop, s.mini)
+	}
+	if w.at.Width != miniWidth || w.at.X+w.at.Width != screen.X+screen.Width-miniMargin || w.at.Y+w.at.Height != screen.Y+screen.Height-miniMargin {
+		t.Fatalf("mini bounds = %v, want %d wide in bottom-right of %v", w.at, miniWidth, screen)
+	}
+	if w.minW > leastMiniWidth+1 || w.minH > leastMiniHeight+1 {
+		t.Fatalf("mini min size = %dx%d too large", w.minW, w.minH)
+	}
+
+	// Changing video ratio in mini mode stays compact and pinned.
+	dragged := mygo.Rectangle{X: 40, Y: 60, Width: w.at.Width, Height: w.at.Height}
+	w.at = dragged
+	movesBefore := w.moves
+	s.follow(w, 16.0/9, room)
+	if w.at != dragged || w.moves != movesBefore {
+		t.Fatalf("follow with same ratio teleported dragged mini window from %v to %v", dragged, w.at)
+	}
+	s.follow(w, 4.0/3, room)
+	if !w.alwaysOnTop || w.at.X > 200 {
+		t.Fatalf("follow in mini with new ratio moved away from dragged spot to %v alwaysOnTop=%v", w.at, w.alwaysOnTop)
+	}
+
+	s.leaveMini(w, room)
+	if w.alwaysOnTop || s.mini {
+		t.Fatalf("leaveMini left window pinned: alwaysOnTop=%v mini=%v", w.alwaysOnTop, s.mini)
+	}
+	if w.minW < leastPlayerWidth || w.minH < leastPlayerHeight {
+		t.Fatalf("restored min size = %dx%d too small", w.minW, w.minH)
+	}
+	if off := math.Abs(float64(w.at.Width) - float64(w.at.Height)*(4.0/3)); off > 2 {
+		t.Fatalf("restored window %v does not match current ratio 4/3", w.at)
+	}
+
+	// Entering mini from fullscreen defers until OnLeaveFullScreen and keeps normal bounds.
+	w.filled = true
+	w.at = screen
+	s.enterMini(w, room)
+	if !s.pendingMini || s.mini || w.alwaysOnTop {
+		t.Fatalf("enterMini during fullscreen should defer: pending=%v mini=%v top=%v", s.pendingMini, s.mini, w.alwaysOnTop)
+	}
+	w.filled = false
+	if !s.finishPendingMini(w, room) || !s.mini || !w.alwaysOnTop {
+		t.Fatalf("finishPendingMini failed: mini=%v top=%v", s.mini, w.alwaysOnTop)
+	}
+	if w.at.Width != miniWidth {
+		t.Fatalf("deferred mini width = %d, want %d", w.at.Width, miniWidth)
+	}
+	s.leaveMini(w, room)
+	if w.at.Width == screen.Width && w.at.Height == screen.Height {
+		t.Fatalf("leaving mini restored fullscreen bounds %v instead of normal size", w.at)
+	}
+}
+
+func TestManualPinIsIndependentOfMiniAndFullScreen(t *testing.T) {
+	screen := mygo.Rectangle{X: 0, Y: 30, Width: 1920, Height: 1050}
+	room := func(mygo.Rectangle) mygo.Rectangle { return screen }
+	w := &shaped{at: mygo.Rectangle{X: 200, Y: 120, Width: 1280, Height: 720}}
+	var s playerShape
+	s.follow(w, 16.0/9, room)
+
+	// Pinning keeps normal window on top.
+	s.setPinned(w, true)
+	if !w.alwaysOnTop {
+		t.Fatal("setPinned(true) did not pin window")
+	}
+
+	// Entering and leaving mini preserves manual pin.
+	s.enterMini(w, room)
+	if !w.alwaysOnTop {
+		t.Fatal("enterMini dropped alwaysOnTop")
+	}
+	s.leaveMini(w, room)
+	if !w.alwaysOnTop {
+		t.Fatal("leaveMini cleared manual pin")
+	}
+
+	// Unpinning while in mini keeps mini on top until mini exits.
+	s.enterMini(w, room)
+	s.setPinned(w, false)
+	if !w.alwaysOnTop {
+		t.Fatal("unpinning while in mini dropped mini's alwaysOnTop")
+	}
+	s.leaveMini(w, room)
+	if w.alwaysOnTop {
+		t.Fatal("leaveMini after unpinning left window on top")
+	}
+
+	// Fullscreen yields alwaysOnTop and restores manual pin upon leaving.
+	s.setPinned(w, true)
+	w.filled = true
+	s.syncAlwaysOnTop(w)
+	if w.alwaysOnTop {
+		t.Fatal("fullscreen should release alwaysOnTop")
+	}
+	w.filled = false
+	s.syncAlwaysOnTop(w)
+	if !w.alwaysOnTop {
+		t.Fatal("leaving fullscreen did not restore manual pin")
 	}
 }

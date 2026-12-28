@@ -1,7 +1,7 @@
 {
   "name": "Luvia",
   "identifier": "com.example.luvia",
-  "version": "0.7.9",
+  "version": "0.7.10",
   "out": "build",
   "i18n": {
     "dir": "locales",
@@ -31,6 +31,9 @@
   },
   "resources": [
     "../luvia-rules"
+  ],
+  "resourcesExclude": [
+    "icon.png"
   ],
   "updates": {
     "publicKey": "pIYIKW4Qne/6KXmSBr1SniVVF4KjFGd5HXj94Ij/3cw=",

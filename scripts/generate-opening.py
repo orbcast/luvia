@@ -9,9 +9,9 @@ assets/icons/mark.webp（透明底蓝色球+镂空播放键），换图标后重
 不同）。它和球不在一个重量上——球是柔和的弥散渐变，字是纯白硬边的无衬线，
 凑在一起像两张图拼起来的，所以整条字样链路连同 wordmark.ttf 一起删掉了。
 
-输出两份完全相同的文件：
+输出两份文件：
   - assets/brand/playintro/luvia-playintro.apng 动画母版（正式素材，体积不受限）
-  - apps/desktop/internal/playintro/playintro.apng 应用内嵌副本（go:embed 使用）
+  - apps/desktop/internal/playintro/mark.webp 应用内嵌单帧球体（由桌面端在绘制期做缩放与淡入动画，体积小且帧率跟随屏幕）
 
 用法（仓库根目录）：make brand，或 python3 -B scripts/generate-opening.py
 """
@@ -25,13 +25,14 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 BALL = os.path.join(ROOT, "assets", "icons", "mark.webp")
 MASTER_OUT = os.path.join(ROOT, "assets", "brand", "playintro", "luvia-playintro.apng")
-EMBED_OUT = os.path.join(ROOT, "apps", "desktop", "internal", "playintro", "playintro.apng")
+EMBED_OUT = os.path.join(ROOT, "apps", "desktop", "internal", "playintro", "mark.webp")
 
 CANVAS = 512          # 画布边长，与开屏动画素材一致
 FRAME_MS = 33         # 约 30fps
 DURATION = 1.05       # 总时长（秒）：球体 0.50s 回弹落定后再短暂停留，避免起播等待过久
 BALL_SIZE = 300       # 球体满尺寸边长
 BALL_CENTER_Y = 215   # 球心纵坐标
+EMBED_BALL_SIZE = 384 # 内嵌球体边长（保留 Retina 清晰度，无损 WebP 仅约 41 KB）
 
 
 def ease_out_back(t: float, s: float = 1.70158) -> float:
@@ -65,19 +66,36 @@ def build_frames() -> list:
     return frames
 
 
+def write_embed_mark() -> None:
+    from PIL import Image
+
+    if not os.path.exists(BALL):
+        sys.exit(f"generate-opening: 缺少母版 {BALL}")
+    os.makedirs(os.path.dirname(EMBED_OUT), exist_ok=True)
+    ball = Image.open(BALL).convert("RGBA").resize((EMBED_BALL_SIZE, EMBED_BALL_SIZE), Image.LANCZOS)
+    ball.save(EMBED_OUT, format="WEBP", lossless=True, quality=100, method=6)
+    print(
+        f"generate-opening: {EMBED_BALL_SIZE}x{EMBED_BALL_SIZE} -> "
+        f"{os.path.relpath(EMBED_OUT, ROOT)} ({os.path.getsize(EMBED_OUT)} 字节)"
+    )
+
+
 def main() -> int:
     frames = build_frames()
-    for out in (MASTER_OUT, EMBED_OUT):
-        os.makedirs(os.path.dirname(out), exist_ok=True)
-        frames[0].save(
-            out,
-            format="PNG",
-            save_all=True,
-            append_images=frames[1:],
-            duration=FRAME_MS,
-            loop=0,
-        )
-        print(f"generate-opening: {len(frames)} 帧 -> {os.path.relpath(out, ROOT)} ({os.path.getsize(out)} 字节)")
+    os.makedirs(os.path.dirname(MASTER_OUT), exist_ok=True)
+    frames[0].save(
+        MASTER_OUT,
+        format="PNG",
+        save_all=True,
+        append_images=frames[1:],
+        duration=FRAME_MS,
+        loop=0,
+    )
+    print(
+        f"generate-opening: {len(frames)} 帧 -> "
+        f"{os.path.relpath(MASTER_OUT, ROOT)} ({os.path.getsize(MASTER_OUT)} 字节)"
+    )
+    write_embed_mark()
     return 0
 
 

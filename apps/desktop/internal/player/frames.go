@@ -75,5 +75,5 @@ func (p *Page) countFrames() {
 	if fps <= 0 {
 		fps = usualRate
 	}
-	p.frames.passed(p.now(), w*h, fps*max(p.rate.Peek(), 1))
+	p.frames.passed(p.now(), w*h, fps*max(p.effectiveRate(), 1))
 }

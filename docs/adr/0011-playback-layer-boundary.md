@@ -26,3 +26,5 @@
 重新评估的触发条件：一，NVIDIA RTX Video SDK 的分发与许可条款被接受，那时超分可以只替换渲染端而不动解码；二，MyGo 提供带时间戳的解码帧通道，那时两条路都重新变得可行；三，产品要求改成"必须自带播放内核"，那就是引入 libmpv 的决策，与本文无关。
 
 探针只在 NVIDIA 上做过，Intel 的 `SetSuperResIntel` 与 AMD 的路径未验证；结论限定为"这条路在本项目当前播放层上不成立"，不是"NVIDIA 驱动永远不放行"。
+
+补充（2026-12-28）：播放页新增可选的 GPU 自适应锐化开关（`internal/player/sharpen.go`），通过 MyGo 的 `ui/shader` 在渲染后的画面层上做单通 FidelityFX CAS 后处理锐化；它不属于 AI 超分或驱动级 VSR，不改变解码与播放链，界面文案也如实命名为“画质锐化”。

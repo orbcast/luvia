@@ -264,5 +264,13 @@
   "updateVersion": "当前版本 {version}",
   "updateAvailable": "可更新到 {version}",
   "updateSettings": "应用版本",
-  "automaticChecksSwitch": "自动检查更新开关"
+  "automaticChecksSwitch": "自动检查更新开关",
+  "fastForwarding": "{rate} 快进中",
+  "miniWindowEnter": "小窗播放",
+  "miniWindowExit": "退出小窗",
+  "sharpenLabel": "画质锐化",
+  "sharpenOn": "画质锐化已开启",
+  "sharpenOff": "画质锐化已关闭",
+  "pinWindow": "置顶窗口",
+  "unpinWindow": "取消置顶"
 }

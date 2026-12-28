@@ -13,6 +13,15 @@ const (
 	clockLead = 100 * time.Millisecond
 )
 
+// clockJumpFor scales the jump threshold with playback speed above 1x so
+// clockLead of wall-time lead never exceeds the threshold at faster rates.
+func clockJumpFor(rate float64) time.Duration {
+	if rate <= 1 {
+		return clockJump
+	}
+	return fraction(clockJump, rate)
+}
+
 // layerClock is where the comments stand: at the picture's place, without the
 // unevenness of its reports. It runs at the pace being played and is drawn to
 // each report, so that it neither steps nor strays.
@@ -24,6 +33,7 @@ type layerClock struct {
 	last time.Duration
 	told time.Time
 	rate float64
+	jump time.Duration
 	ok   bool
 }
 
@@ -32,22 +42,35 @@ func (c *layerClock) read(sample time.Duration, now time.Time, rate float64) tim
 	if rate <= 0 {
 		rate = 1
 	}
-	if !c.ok || rate != c.rate {
+	jump := clockJumpFor(rate)
+	if !c.ok {
 		c.start(sample, now, rate)
 		return c.at
 	}
+	if rate != c.rate {
+		allow := max(c.jump, jump)
+		if (sample - c.at).Abs() > allow {
+			c.start(sample, now, rate)
+			return c.at
+		}
+		c.rate, c.sampled, c.jump = rate, now, allow
+		if sample != c.last {
+			c.last, c.told, c.jump = sample, now, jump
+		}
+		return c.at
+	}
 	if sample != c.last {
-		c.last, c.told = sample, now
+		c.last, c.told, c.jump = sample, now, jump
 	}
 	stood, step := max(now.Sub(c.told), 0), max(now.Sub(c.sampled), 0)
 	c.sampled = now
-	if stood > clockLead && sample <= c.at && c.at-sample <= clockJump {
+	if stood > clockLead && sample <= c.at && c.at-sample <= c.jump {
 		// The picture stands, and the comments with it.
 		return c.at
 	}
 	walked := c.at + fraction(step, rate)
 	off := sample + fraction(min(stood, clockLead), rate) - walked
-	if off.Abs() > clockJump {
+	if off.Abs() > c.jump {
 		c.start(sample, now, rate)
 		return c.at
 	}
@@ -57,7 +80,10 @@ func (c *layerClock) read(sample time.Duration, now time.Time, rate float64) tim
 
 // start puts the clock at a report.
 func (c *layerClock) start(sample time.Duration, now time.Time, rate float64) {
-	*c = layerClock{at: sample, sampled: now, last: sample, told: now, rate: rate, ok: true}
+	if rate <= 0 {
+		rate = 1
+	}
+	*c = layerClock{at: sample, sampled: now, last: sample, told: now, rate: rate, jump: clockJumpFor(rate), ok: true}
 }
 
 // advancing reports whether the picture moves, or is about to, and the comments
@@ -74,7 +100,7 @@ func (p *Page) advancing() bool {
 // hand while it holds the track, and at the place asked for until the picture is
 // there.
 func (p *Page) layerPosition(now time.Time) time.Duration {
-	at, rate := p.position(), p.rate.Peek()
+	at, rate := p.position(), p.effectiveRate()
 	switch aim := p.aim.Peek(); {
 	case p.scrubbing.Peek():
 		p.layer.ok = false
@@ -83,7 +109,7 @@ func (p *Page) layerPosition(now time.Time) time.Duration {
 		p.layer.start(at, now, rate)
 	case p.advancing():
 		return p.layer.read(at, now, rate)
-	case !p.layer.ok || (at-p.layer.at).Abs() > clockJump:
+	case !p.layer.ok || (at-p.layer.at).Abs() > max(p.layer.jump, clockJumpFor(rate)):
 		p.layer.start(at, now, rate)
 	default:
 		p.layer.sampled, p.layer.told = now, now

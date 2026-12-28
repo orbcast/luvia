@@ -35,9 +35,9 @@ Tabler 图标母版及来源清单位于 [assets/ui-icons/tabler](../../assets/u
 
 ## 应用图标与启播动画
 
-应用图标母版在仓库根目录 `assets/icons/`，`make icons` 生成 `resources/icon.png`（Windows/Linux/开发版）并同步 macOS 的 `AppIcon.icon/Assets/mark.svg`。启播动画由 `internal/playintro` 负责：在进入播放页开始播放时，在窗口上覆盖一层深色背景并用 `ui.Video` 播放内嵌的 `playintro.apng`（球体从小放大后淡入 Luvia 字样），放完再回到界面；它不随应用启动播放。动画内嵌、不依赖运行时文件或网络；解码失败时直接跳过，不阻塞播放动作。
+应用图标母版在仓库根目录 `assets/icons/`，`make icons` 生成 `resources/icon.png`（Windows/Linux/开发版图标源，发版时通过 `resourcesExclude` 避免重复打入产物）并同步 macOS 的 `AppIcon.icon/Assets/mark.svg`。启播动画由 `internal/playintro` 负责：在进入播放页开始播放时，在窗口上覆盖一层深色背景并用 `ui.LivePose` 与 `ui.LiveOpacity` 播放内嵌 `mark.webp` 的缩放淡入动画，放完再回到界面；它不随应用启动播放。动画内嵌、不依赖运行时文件或网络；解码失败时直接跳过，不阻塞播放动作。
 
-动画母版与生成脚本见 [assets/brand/playintro/README.md](../../assets/brand/playintro/README.md)，改图标或动画后运行 `make brand` 重新生成，不手改生成物。`internal/playintro` 的自检在 `go test ./...` 中解码内嵌动画，防止空资源；无窗口环境可用 `xvfb-run` 起虚拟屏后台验证启播动画，不干扰真实桌面。
+动画母版与生成脚本见 [assets/brand/playintro/README.md](../../assets/brand/playintro/README.md)，改图标或动画后运行 `make brand` 重新生成，不手改生成物。`internal/playintro` 的自检在 `go test ./...` 中解码内嵌球体，防止空资源；无窗口环境可用 `xvfb-run` 起虚拟屏后台验证启播动画，不干扰真实桌面。
 
 ## 源规则解析层
 

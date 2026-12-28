@@ -57,6 +57,7 @@ type playerPrefs struct {
 	Volume         *float64 `json:"volume,omitempty"`
 	Muted          *bool    `json:"muted,omitempty"`
 	DanmakuEnabled *bool    `json:"danmakuEnabled,omitempty"`
+	Sharpen        *bool    `json:"sharpen,omitempty"`
 }
 
 // playerFile is the document on disk: the comment layer's settings, whose field
@@ -96,7 +97,7 @@ func savePlayerState(path string, s Settings, panels map[string]PanelChoice, pre
 		return errors.New("no settings path")
 	}
 	file := playerFile{Settings: s.clamped(), Panels: panels}
-	if prefs.Volume != nil || prefs.Muted != nil || prefs.DanmakuEnabled != nil {
+	if prefs.Volume != nil || prefs.Muted != nil || prefs.DanmakuEnabled != nil || prefs.Sharpen != nil {
 		p := prefs
 		file.Prefs = &p
 	}
