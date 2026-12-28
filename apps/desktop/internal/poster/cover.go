@@ -60,11 +60,10 @@ func (v Cover) View() ui.Element {
 	return el.Children(func() {
 		still := ui.Box().Style(controls.Fill, ui.LiveOpacity(seen))
 		still.Draw(func(p *ui.Painter, r ui.Rect) {
-			pic := shape.Pick(shown.Sharp, shown.Blurred, r)
-			if pic == nil {
+			if shown.Sharp == nil {
 				return
 			}
-			shape.Card(p, pic, r, radius)
+			shape.Card(p, shown.Sharp, r, radius)
 			k := ui.Untrack(light)
 			shape.DimCard(p, r, radius, k)
 			shape.ShineCard(p, r, radius, k)

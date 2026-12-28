@@ -10,6 +10,7 @@ import (
 	"luvia/apps/desktop/internal/design"
 	"luvia/apps/desktop/internal/media"
 	"luvia/apps/desktop/internal/page"
+	"luvia/apps/desktop/internal/poster"
 	"luvia/apps/desktop/internal/shape"
 	"luvia/apps/desktop/internal/source"
 	"luvia/apps/desktop/internal/titles"
@@ -29,6 +30,9 @@ const (
 	// and letterStep how long after the one before.
 	letterRise = 46
 	letterStep = 45 * time.Millisecond
+	// coverWidth is the small clear poster above the title while the still
+	// itself is too low-resolution to show sharp.
+	coverWidth = 200
 )
 
 // still is the widest picture a card has.
@@ -151,6 +155,7 @@ func (v *view) caption() {
 	ui.Row().Style(s.Justify(s.SpaceBetween), s.Align(s.End), s.MarginBottom(40), s.PaddingTop(design.PageTop)).PassThrough(true).Children(func() {
 		copy := ui.Column().Style(s.Align(s.Start), s.MinWidth(0), s.Shrink(1))
 		copy.Children(func() {
+			v.cover()
 			ui.DynamicOn(func() source.Ref {
 				card, _ := v.card()
 				return card.Ref
@@ -163,6 +168,41 @@ func (v *view) caption() {
 			v.actions()
 		})
 		v.dots()
+	})
+}
+
+// blurred reports whether the featured still is drawn blurred because its
+// picture is too small for the window.
+func (v *view) blurred() bool {
+	card, ok := v.card()
+	if !ok {
+		return false
+	}
+	art := v.deps.Images.BackdropArt(still(card))
+	if art.Blurred == nil {
+		return false
+	}
+	size := v.size.Get()
+	box := ui.Rect{W: size.Width + 2*bleed, H: max(size.Height, 560) + 2*bleed}
+	return shape.LowRes(art.Sharp, box)
+}
+
+// cover is the small clear poster above the words when the still behind them
+// is blurred for being too low-resolution.
+func (v *view) cover() {
+	ui.DynamicOn(func() string {
+		if !v.blurred() {
+			return ""
+		}
+		card, _ := v.card()
+		return card.PosterURL
+	}, func(url string) {
+		if url == "" {
+			return
+		}
+		ui.Box().Style(s.Width(coverWidth), s.AspectRatio(3.0/4.0), s.NoShrink(true)).Children(func() {
+			poster.Cover{Images: v.deps.Images, URL: url}.View()
+		})
 	})
 }
 

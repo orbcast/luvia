@@ -75,10 +75,10 @@ func renderCover(t *testing.T, w, h int) (leftNear, rightNear uint8) {
 	return uint8(lr >> 8), uint8(rr >> 8)
 }
 
-func TestCoverBlursLowResAndKeepsHighResSharp(t *testing.T) {
+func TestCoverKeepsLowResAndHighResSharp(t *testing.T) {
 	lowL, lowR := renderCover(t, 60, 60)
-	if lowL < 20 || lowR > 235 {
-		t.Fatalf("expected low-res cover edge to be blurred, got left=%d right=%d", lowL, lowR)
+	if lowL > 10 || lowR < 245 {
+		t.Fatalf("expected low-res cover to stay sharp, got left=%d right=%d", lowL, lowR)
 	}
 
 	hiL, hiR := renderCover(t, 300, 300)
