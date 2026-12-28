@@ -121,19 +121,37 @@ func TestLongPressPointerBoostsWithoutPausing(t *testing.T) {
 func TestRightArrowHoldBoostsAndReleases(t *testing.T) {
 	st := play(t, newFilm(t, season(1)), nil)
 	p := st.page
+
+	// A short tap seeks forward once, on release.
+	start := ui.Untrack(p.position)
 	st.tt.KeyPress(0, ui.KeyRight)
-	if p.boosting.Peek() {
-		t.Fatal("single KeyRight press should seek, not boost")
+	if p.boosting.Peek() || ui.Untrack(p.position) != start {
+		t.Fatalf("KeyRight press: boosting=%v position=%v, want false/%v", p.boosting.Peek(), ui.Untrack(p.position), start)
 	}
+	st.tt.KeyRelease(0, ui.KeyRight)
+	st.tt.Frame()
+	if p.boosting.Peek() || ui.Untrack(p.position) != start+seekStep {
+		t.Fatalf("KeyRight tap: boosting=%v position=%v, want false/%v", p.boosting.Peek(), ui.Untrack(p.position), start+seekStep)
+	}
+
+	// Holding past the first repeat boosts without the initial seek.
+	held := ui.Untrack(p.position)
+	st.tt.KeyPress(0, ui.KeyRight)
 	st.tt.KeyRepeat(0, ui.KeyRight)
 	st.tt.Frame()
 	if !p.boosting.Peek() || p.effectiveRate() != 2 {
 		t.Fatalf("KeyRight repeat: boosting=%v effective=%v", p.boosting.Peek(), p.effectiveRate())
 	}
+	if got := ui.Untrack(p.position); got != held {
+		t.Fatalf("KeyRight hold seeked: position=%v, want %v", got, held)
+	}
 	st.tt.KeyRelease(0, ui.KeyRight)
 	st.tt.Frame()
 	if p.boosting.Peek() || p.effectiveRate() != 1 {
 		t.Fatalf("KeyRight release: boosting=%v effective=%v", p.boosting.Peek(), p.effectiveRate())
+	}
+	if got := ui.Untrack(p.position); got != held {
+		t.Fatalf("KeyRight release seeked: position=%v, want %v", got, held)
 	}
 
 	// Safety watchdog releases boost even if KeyRelease never arrives.

@@ -245,6 +245,7 @@ func (v *view) keys(c *ui.Context) {
 	key(ui.KeySpace, v.TogglePlay)
 	key(ui.KeyLeft, func() { v.SeekBy(-seekStep) })
 	var cancelKeyBoost func()
+	pendingKeySeek := false
 	stopKeyBoost := func() {
 		if cancelKeyBoost != nil {
 			cancelKeyBoost()
@@ -254,18 +255,31 @@ func (v *view) keys(c *ui.Context) {
 	}
 	ui.Shortcut(0, ui.KeyRight, func() {
 		if c.ShortcutRepeated() {
-			v.startBoost()
+			// A held key boosts from the start; only a short tap seeks.
+			if pendingKeySeek {
+				pendingKeySeek = false
+				v.startBoost()
+				if !v.boosting.Peek() {
+					v.SeekBy(seekStep)
+				}
+			} else {
+				v.startBoost()
+			}
 			if cancelKeyBoost != nil {
 				cancelKeyBoost()
 			}
 			cancelKeyBoost = c.After(boostKeyIdle, stopKeyBoost)
 			return
 		}
-		v.SeekBy(seekStep)
+		pendingKeySeek = true
 		v.bars.wake(v.Page)
 	})
 	ui.Watch(func() bool { return c.KeyDown(ui.KeyRight) }, func(down, _ bool) {
 		if !down {
+			if pendingKeySeek {
+				pendingKeySeek = false
+				v.SeekBy(seekStep)
+			}
 			stopKeyBoost()
 		}
 	})
