@@ -68,6 +68,14 @@ func (w *playerWindow) setMini(on bool) {
 	w.shape.leaveMini(w.native, roomOnScreen)
 }
 
+// setPinned toggles manual always-on-top independently of mini mode.
+func (w *playerWindow) setPinned(on bool) {
+	if w.native == nil {
+		return
+	}
+	w.shape.setPinned(w.native, on)
+}
+
 func newPlayerWindow(create func() appwindow.Window) *playerWindow {
 	return &playerWindow{Main: appwindow.New(create), plays: ui.NewSignal(0)}
 }
@@ -112,6 +120,7 @@ func (a *application) openPlayerWindow() appwindow.Window {
 	})
 	w.OnEnterFullScreen(func() {
 		a.player.shape.release(w)
+		a.player.shape.syncAlwaysOnTop(w)
 		a.pages.player.SyncFullScreen(true)
 	})
 	w.OnLeaveFullScreen(func() {
@@ -120,6 +129,7 @@ func (a *application) openPlayerWindow() appwindow.Window {
 		if !a.player.shape.finishPendingMini(w, roomOnScreen) {
 			a.player.shape.again(w, roomOnScreen)
 		}
+		a.player.shape.syncAlwaysOnTop(w)
 	})
 	w.OnUnmaximize(func() { a.player.shape.again(w, roomOnScreen) })
 	titlebar.GrowLights(w.NativeHandle())

@@ -270,5 +270,7 @@
   "miniWindowExit": "退出小窗",
   "sharpenLabel": "画质锐化",
   "sharpenOn": "画质锐化已开启",
-  "sharpenOff": "画质锐化已关闭"
+  "sharpenOff": "画质锐化已关闭",
+  "pinWindow": "置顶窗口",
+  "unpinWindow": "取消置顶"
 }

@@ -77,6 +77,7 @@ func newPageSet(a *application) *pageSet {
 		Shape:         a.player.follow,
 		SetFullScreen: a.player.setFullScreen,
 		SetMini:       a.player.setMini,
+		SetPinned:     a.player.setPinned,
 	})
 	return set
 }

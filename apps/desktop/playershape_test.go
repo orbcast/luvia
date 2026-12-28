@@ -194,3 +194,51 @@ func TestMiniWindowPinsAndRestoresBounds(t *testing.T) {
 		t.Fatalf("leaving mini restored fullscreen bounds %v instead of normal size", w.at)
 	}
 }
+
+func TestManualPinIsIndependentOfMiniAndFullScreen(t *testing.T) {
+	screen := mygo.Rectangle{X: 0, Y: 30, Width: 1920, Height: 1050}
+	room := func(mygo.Rectangle) mygo.Rectangle { return screen }
+	w := &shaped{at: mygo.Rectangle{X: 200, Y: 120, Width: 1280, Height: 720}}
+	var s playerShape
+	s.follow(w, 16.0/9, room)
+
+	// Pinning keeps normal window on top.
+	s.setPinned(w, true)
+	if !w.alwaysOnTop {
+		t.Fatal("setPinned(true) did not pin window")
+	}
+
+	// Entering and leaving mini preserves manual pin.
+	s.enterMini(w, room)
+	if !w.alwaysOnTop {
+		t.Fatal("enterMini dropped alwaysOnTop")
+	}
+	s.leaveMini(w, room)
+	if !w.alwaysOnTop {
+		t.Fatal("leaveMini cleared manual pin")
+	}
+
+	// Unpinning while in mini keeps mini on top until mini exits.
+	s.enterMini(w, room)
+	s.setPinned(w, false)
+	if !w.alwaysOnTop {
+		t.Fatal("unpinning while in mini dropped mini's alwaysOnTop")
+	}
+	s.leaveMini(w, room)
+	if w.alwaysOnTop {
+		t.Fatal("leaveMini after unpinning left window on top")
+	}
+
+	// Fullscreen yields alwaysOnTop and restores manual pin upon leaving.
+	s.setPinned(w, true)
+	w.filled = true
+	s.syncAlwaysOnTop(w)
+	if w.alwaysOnTop {
+		t.Fatal("fullscreen should release alwaysOnTop")
+	}
+	w.filled = false
+	s.syncAlwaysOnTop(w)
+	if !w.alwaysOnTop {
+		t.Fatal("leaving fullscreen did not restore manual pin")
+	}
+}

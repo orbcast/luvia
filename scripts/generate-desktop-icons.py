@@ -24,6 +24,7 @@ ICONS = (
     "minus",
     "picture-in-picture",
     "picture-in-picture-off",
+    "pin",
     "player-pause-filled",
     "player-play-filled",
     "player-skip-back",

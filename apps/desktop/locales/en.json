@@ -651,5 +651,13 @@
   "sharpenOff": "Sharpening off",
   "@sharpenOff": {
     "description": "Toast shown when GPU sharpening is turned off"
+  },
+  "pinWindow": "Always on top",
+  "@pinWindow": {
+    "description": "Tooltip and accessible name for pinning the player window above other windows"
+  },
+  "unpinWindow": "Unpin window",
+  "@unpinWindow": {
+    "description": "Tooltip and accessible name for unpinning an always-on-top player window"
   }
 }

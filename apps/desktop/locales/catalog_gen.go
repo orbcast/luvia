@@ -3197,3 +3197,37 @@ func SharpenOff() string {
 func (msgs Messages) SharpenOff() string {
 	return Catalog.Format(msgs.locale, "sharpenOff", nil)
 }
+
+// PinWindow says "Always on top"
+// in the language the app shows.
+//
+// Tooltip and accessible name for pinning the player window above other
+// windows
+func PinWindow() string {
+	return Catalog.Say("pinWindow", nil)
+}
+
+// PinWindow says "Always on top"
+// in the language of msgs.
+//
+// Tooltip and accessible name for pinning the player window above other
+// windows
+func (msgs Messages) PinWindow() string {
+	return Catalog.Format(msgs.locale, "pinWindow", nil)
+}
+
+// UnpinWindow says "Unpin window"
+// in the language the app shows.
+//
+// Tooltip and accessible name for unpinning an always-on-top player window
+func UnpinWindow() string {
+	return Catalog.Say("unpinWindow", nil)
+}
+
+// UnpinWindow says "Unpin window"
+// in the language of msgs.
+//
+// Tooltip and accessible name for unpinning an always-on-top player window
+func (msgs Messages) UnpinWindow() string {
+	return Catalog.Format(msgs.locale, "unpinWindow", nil)
+}

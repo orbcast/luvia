@@ -117,6 +117,8 @@ type Deps struct {
 	SetFullScreen func(bool)
 	// SetMini takes the window in and out of always-on-top mini-window mode.
 	SetMini func(bool)
+	// SetPinned pins or unpins the window above others independently of mini mode.
+	SetPinned func(bool)
 	// Shape is told the picture's width over its height, for the window to
 	// follow.
 	Shape func(ratio float64)
@@ -158,6 +160,7 @@ type Page struct {
 	rate    *ui.Signal[float64]
 	cinema  *ui.Signal[bool]
 	mini    *ui.Signal[bool]
+	pinned  *ui.Signal[bool]
 	// miniRestorePanel remembers whether the episode pane was open before
 	// entering mini-window mode so exiting restores it.
 	miniRestorePanel bool
@@ -238,7 +241,7 @@ func New(deps Deps) *Page {
 		waiting: ui.NewSignal(waitNone), ticks: ui.NewSignal(0),
 		playing: ui.NewSignal(true), volume: ui.NewSignal(pr.volume), muted: ui.NewSignal(pr.muted),
 		rate: ui.NewSignal(1.0), cinema: ui.NewSignal(false),
-		mini: ui.NewSignal(false), sharpen: ui.NewSignal(pr.sharpen),
+		mini: ui.NewSignal(false), pinned: ui.NewSignal(false), sharpen: ui.NewSignal(pr.sharpen),
 		boosting: ui.NewSignal(false), boostRate: ui.NewSignal(2.0),
 		buffered: ui.NewSignalFunc[[]bufferSpan](nil, nil),
 		danmaku:  ui.NewSignal(pr.danmaku), settings: ui.NewSignal(pr.settings), comments: ui.NewSignalFunc(comments{}, nil),
@@ -525,6 +528,22 @@ func (p *Page) TogglePanel() {
 // ToggleMini enters or leaves always-on-top mini-window playback.
 func (p *Page) ToggleMini() { p.setMini(!p.mini.Peek()) }
 
+// TogglePinned pins or unpins the player window above other windows.
+func (p *Page) TogglePinned() { p.setPinned(!p.pinned.Peek()) }
+
+// SyncPinned follows external changes to the window's pinned state.
+func (p *Page) SyncPinned(on bool) { p.pinned.Set(on) }
+
+func (p *Page) setPinned(on bool) {
+	if on == p.pinned.Peek() {
+		return
+	}
+	p.pinned.Set(on)
+	if p.deps.SetPinned != nil {
+		p.deps.SetPinned(on)
+	}
+}
+
 // SyncMini follows the window if mini-window mode changed outside the view.
 func (p *Page) SyncMini(on bool) { p.mini.Set(on) }
 
@@ -602,6 +621,7 @@ func (p *Page) Close() {
 	}
 	p.live = false
 	p.stopBoost()
+	p.pinned.Set(false)
 	p.keep()
 	p.noteWatched()
 	p.drop()

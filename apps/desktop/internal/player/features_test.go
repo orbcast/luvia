@@ -215,3 +215,33 @@ func TestSharpenShaderCompilesAndPersists(t *testing.T) {
 		t.Fatal("sharpen changed when opening another episode")
 	}
 }
+
+func TestPinButtonAndShortcutToggleAlwaysOnTop(t *testing.T) {
+	var calls []bool
+	st := play(t, newFilm(t, season(1)), func(d *Deps) {
+		d.SetPinned = func(on bool) { calls = append(calls, on) }
+	})
+	p := st.page
+	st.want(english.PinWindow())
+	st.click(english.PinWindow())
+	st.tt.Frame()
+	if !p.pinned.Peek() || !slices.Equal(calls, []bool{true}) {
+		t.Fatalf("pin click: pinned=%v calls=%v", p.pinned.Peek(), calls)
+	}
+	st.want(english.UnpinWindow())
+
+	// Shortcut T unpins.
+	st.tt.Key(0, ui.KeyT)
+	st.tt.Frame()
+	if p.pinned.Peek() || !slices.Equal(calls, []bool{true, false}) {
+		t.Fatalf("key T unpin: pinned=%v calls=%v", p.pinned.Peek(), calls)
+	}
+	st.want(english.PinWindow())
+
+	// Closing the player resets pinned state so the next window starts unpinned.
+	p.TogglePinned()
+	p.Close()
+	if p.pinned.Peek() {
+		t.Fatal("Close did not reset pinned state")
+	}
+}

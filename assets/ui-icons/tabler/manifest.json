@@ -285,6 +285,21 @@
       "sha256": "31ad445c5e8013580d83f79b3bbdbeb7ee38c136b185d8518b7213498b791549",
       "source": "https://api.iconify.design/tabler/picture-in-picture-off.svg"
     },
+    "tabler:pin": {
+      "author": {
+        "name": "Paweł Kuna",
+        "url": "https://github.com/tabler/tabler-icons"
+      },
+      "catalog": "https://icon-sets.iconify.design/tabler/pin/",
+      "file": "tabler--pin.svg",
+      "license": {
+        "spdx": "MIT",
+        "title": "MIT",
+        "url": "https://github.com/tabler/tabler-icons/blob/master/LICENSE"
+      },
+      "sha256": "853881c8a01d2e60f59a6531c4b65be335102afdd239ced1e04caa523f6a58d2",
+      "source": "https://api.iconify.design/tabler/pin.svg"
+    },
     "tabler:player-pause-filled": {
       "author": {
         "name": "Paweł Kuna",

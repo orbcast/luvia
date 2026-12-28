@@ -97,11 +97,25 @@ type playerShape struct {
 	surface float64
 	given   mygo.Rectangle
 	// mini records whether the window is in always-on-top mini mode,
-	// pendingMini waits for fullscreen exit to finish before shrinking, and
+	// pendingMini waits for fullscreen exit to finish before shrinking,
+	// pinned records manual always-on-top independent of mini mode, and
 	// beforeMini holds the last normal bounds to restore when leaving mini.
 	mini        bool
 	pendingMini bool
+	pinned      bool
 	beforeMini  mygo.Rectangle
+}
+
+// syncAlwaysOnTop keeps the window above others whenever either manual pin or
+// mini mode is active (unless the window is currently full screen).
+func (s *playerShape) syncAlwaysOnTop(w shapedWindow) {
+	w.SetAlwaysOnTop(!w.IsFullScreen() && (s.pinned || s.mini))
+}
+
+// setPinned toggles manual always-on-top independently of mini mode.
+func (s *playerShape) setPinned(w shapedWindow, on bool) {
+	s.pinned = on
+	s.syncAlwaysOnTop(w)
 }
 
 // follow gives the window the picture's ratio. One that fills the screen gets it
@@ -180,7 +194,7 @@ func (s *playerShape) enterMini(w shapedWindow, room func(mygo.Rectangle) mygo.R
 func (s *playerShape) applyMini(w shapedWindow, ratio float64, room mygo.Rectangle) {
 	s.pendingMini = false
 	s.mini = true
-	w.SetAlwaysOnTop(true)
+	s.syncAlwaysOnTop(w)
 	w.SetMinimumSize(leastMini(ratio))
 	w.SetAspectRatio(ratio)
 	s.given = miniBounds(ratio, room)
@@ -216,7 +230,7 @@ func (s *playerShape) leaveMini(w shapedWindow, room func(mygo.Rectangle) mygo.R
 		return
 	}
 	s.mini = false
-	w.SetAlwaysOnTop(false)
+	s.syncAlwaysOnTop(w)
 	ratio := s.ratio
 	if ratio <= 0 {
 		ratio = 16.0 / 9

@@ -276,6 +276,7 @@ func (v *view) keys(c *ui.Context) {
 	key(ui.KeyM, v.ToggleMute)
 	key(ui.KeyF, v.ToggleFullScreen)
 	key(ui.KeyP, v.ToggleMini)
+	key(ui.KeyT, v.TogglePinned)
 	key(ui.KeyD, v.ToggleDanmaku)
 	key(ui.KeyBracketLeft, func() { v.StepRate(-1) })
 	key(ui.KeyBracketRight, func() { v.StepRate(1) })
@@ -603,6 +604,12 @@ func (v *view) header() {
 			}
 			return v.m().MuteLabel()
 		}, click: v.ToggleMute})
+		v.tool(toolSpec{icon: named("pin"), on: v.pinned.Get, label: func() string {
+			if v.pinned.Get() {
+				return v.m().UnpinWindow()
+			}
+			return v.m().PinWindow()
+		}, click: v.TogglePinned})
 		v.tool(toolSpec{icon: named("layout-grid"), label: func() string {
 			if v.panelOpen.Get() {
 				return v.m().CollapsePanel()
