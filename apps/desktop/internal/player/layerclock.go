@@ -47,30 +47,41 @@ func (c *layerClock) read(sample time.Duration, now time.Time, rate float64) tim
 		c.start(sample, now, rate)
 		return c.at
 	}
-	if rate != c.rate {
-		allow := max(c.jump, jump)
+	prevRate := c.rate
+	allow := c.jump
+	if rate != prevRate {
+		allow = max(c.jump, jump)
 		if (sample - c.at).Abs() > allow {
 			c.start(sample, now, rate)
 			return c.at
 		}
-		c.rate, c.sampled, c.jump = rate, now, allow
-		if sample != c.last {
-			c.last, c.told, c.jump = sample, now, jump
-		}
-		return c.at
+		c.rate = rate
 	}
-	if sample != c.last {
+	moved := sample != c.last
+	if moved {
 		c.last, c.told, c.jump = sample, now, jump
+		allow = jump
+	} else if rate != prevRate {
+		c.jump = allow
 	}
 	stood, step := max(now.Sub(c.told), 0), max(now.Sub(c.sampled), 0)
 	c.sampled = now
-	if stood > clockLead && sample <= c.at && c.at-sample <= c.jump {
+	if stood > clockLead && sample <= c.at && c.at-sample <= allow {
 		// The picture stands, and the comments with it.
 		return c.at
 	}
-	walked := c.at + fraction(step, rate)
-	off := sample + fraction(min(stood, clockLead), rate) - walked
-	if off.Abs() > c.jump {
+	// Advance the elapsed frame at the previous rate, and do not project a
+	// standing report farther ahead just because the viewer bumped the rate.
+	walkRate, leadRate := rate, rate
+	if rate != prevRate {
+		walkRate = prevRate
+		if !moved {
+			leadRate = prevRate
+		}
+	}
+	walked := c.at + fraction(step, walkRate)
+	off := sample + fraction(min(stood, clockLead), leadRate) - walked
+	if off.Abs() > allow {
 		c.start(sample, now, rate)
 		return c.at
 	}

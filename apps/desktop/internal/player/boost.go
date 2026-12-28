@@ -45,7 +45,7 @@ func (p *Page) startBoost() {
 	target := boostRateFor(p.rate.Peek())
 	p.boostRate.Set(target)
 	p.boosting.Set(true)
-	v.SetRate(target)
+	p.applyRate(target)
 }
 
 // stopBoost ends temporary fast-forward and restores the viewer's chosen rate.
@@ -54,7 +54,5 @@ func (p *Page) stopBoost() {
 		return
 	}
 	p.boosting.Set(false)
-	if v := p.player.Peek(); v != nil {
-		v.SetRate(p.rate.Peek())
-	}
+	p.applyRate(p.rate.Peek())
 }

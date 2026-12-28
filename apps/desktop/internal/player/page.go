@@ -156,11 +156,12 @@ type Page struct {
 	volume  *ui.Signal[float64]
 	muted   *ui.Signal[bool]
 	// restore is the level unmuting returns to.
-	restore float64
-	rate    *ui.Signal[float64]
-	cinema  *ui.Signal[bool]
-	mini    *ui.Signal[bool]
-	pinned  *ui.Signal[bool]
+	restore   float64
+	rate      *ui.Signal[float64]
+	rateDirty bool
+	cinema    *ui.Signal[bool]
+	mini      *ui.Signal[bool]
+	pinned    *ui.Signal[bool]
 	// miniRestorePanel remembers whether the episode pane was open before
 	// entering mini-window mode so exiting restores it.
 	miniRestorePanel bool
@@ -417,9 +418,20 @@ func (p *Page) setRate(r float64) {
 		p.boosting.Set(false)
 	}
 	p.rate.Set(r)
-	if v := p.player.Peek(); v != nil {
-		v.SetRate(r)
+	p.applyRate(r)
+}
+
+func (p *Page) applyRate(r float64) {
+	v := p.player.Peek()
+	if v == nil {
+		return
 	}
+	if p.aim.Peek() == noAim && setRateInstant(v, r) {
+		p.rateDirty = r != v.Rate()
+		return
+	}
+	p.rateDirty = false
+	v.SetRate(r)
 }
 
 func indexOf(all []float64, v float64) int {
