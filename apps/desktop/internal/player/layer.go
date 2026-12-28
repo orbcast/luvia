@@ -398,6 +398,11 @@ func (v *view) danmakuPane() {
 					}
 				})
 				vessel(name, value, from, to, unit)
+				ui.Watch(func() float64 { return read(v.settings.Get()) }, func(x, _ float64) {
+					if x != ui.Untrack(value.Get) {
+						value.Set(x)
+					}
+				})
 			}
 			level(func() string { return v.m().DanmakuOpacity() }, 10, 100,
 				func(set Settings) float64 { return round(float64(set.Opacity) * 100) }, func(set *Settings, x float64) { set.Opacity = float32(x / 100) }, "%")
@@ -432,6 +437,12 @@ func (v *view) danmakuPane() {
 			kind(func() string { return v.m().DanmakuBlockScroll() }, func(set *Settings) *bool { return &set.Scroll }, true)
 			kind(func() string { return v.m().DanmakuBlockTop() }, func(set *Settings) *bool { return &set.Top }, true)
 			kind(func() string { return v.m().DanmakuBlockBottom() }, func(set *Settings) *bool { return &set.Bottom }, true)
+		})
+		ui.Row().Style(s.MarginTop(14), s.Justify(s.End)).Children(func() {
+			controls.Quiet(func() string { return v.m().DanmakuReset() }, func() {
+				v.SetDanmakuSettings(DefaultSettings())
+			}).Style(s.Height(32), s.PaddingX(14), design.Body(14, 21, design.Medium),
+				s.TextColor(design.OnPicture.Alpha(0.85)), s.Hover(s.TextColor(design.OnPicture)))
 		})
 	})
 }

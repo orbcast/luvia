@@ -30,9 +30,11 @@ const (
 	// and letterStep how long after the one before.
 	letterRise = 46
 	letterStep = 45 * time.Millisecond
-	// coverWidth is the small clear poster above the title while the still
-	// itself is too low-resolution to show sharp.
-	coverWidth = 200
+	// The clear poster beside the title matches the detail page's head.
+	coverWidth     = 244
+	coverGap       = 44
+	compactCover   = 180
+	narrowCoverGap = 24
 )
 
 // still is the widest picture a card has.
@@ -153,19 +155,26 @@ func (v *view) turning() {
 
 func (v *view) caption() {
 	ui.Row().Style(s.Justify(s.SpaceBetween), s.Align(s.End), s.MarginBottom(40), s.PaddingTop(design.PageTop)).PassThrough(true).Children(func() {
-		copy := ui.Column().Style(s.Align(s.Start), s.MinWidth(0), s.Shrink(1))
-		copy.Children(func() {
+		ui.Row().Style(s.MinWidth(0), s.Shrink(1), s.Dynamic(func() s.Attr {
+			if v.narrow() {
+				return s.Of(s.Direction(s.Vertical), s.Align(s.Start), s.Gap(narrowCoverGap))
+			}
+			return s.Of(s.Align(s.End), s.Gap(coverGap))
+		})).Children(func() {
 			v.cover()
-			ui.DynamicOn(func() source.Ref {
-				card, _ := v.card()
-				return card.Ref
-			}, func(source.Ref) {
-				card, ok := v.showing()
-				if ok {
-					v.words(card)
-				}
+			copy := ui.Column().Style(s.Align(s.Start), s.MinWidth(0), s.Shrink(1))
+			copy.Children(func() {
+				ui.DynamicOn(func() source.Ref {
+					card, _ := v.card()
+					return card.Ref
+				}, func(source.Ref) {
+					card, ok := v.showing()
+					if ok {
+						v.words(card)
+					}
+				})
+				v.actions()
 			})
-			v.actions()
 		})
 		v.dots()
 	})
@@ -187,20 +196,32 @@ func (v *view) blurred() bool {
 	return shape.LowRes(art.Sharp, box)
 }
 
-// cover is the small clear poster above the words when the still behind them
+// coverSize is the width of the clear poster beside the title, matching detail.
+func (v *view) coverSize() float32 {
+	if v.size.Get().Width < design.Compact {
+		return compactCover
+	}
+	return coverWidth
+}
+
+// coverURL is the clear poster beside the words when the still behind them is
+// blurred for being too low-resolution.
+func (v *view) coverURL() string {
+	if !v.blurred() {
+		return ""
+	}
+	card, _ := v.card()
+	return card.PosterURL
+}
+
+// cover is the small clear poster beside the words when the still behind them
 // is blurred for being too low-resolution.
 func (v *view) cover() {
-	ui.DynamicOn(func() string {
-		if !v.blurred() {
-			return ""
-		}
-		card, _ := v.card()
-		return card.PosterURL
-	}, func(url string) {
+	ui.DynamicOn(v.coverURL, func(url string) {
 		if url == "" {
 			return
 		}
-		ui.Box().Style(s.Width(coverWidth), s.AspectRatio(3.0/4.0), s.NoShrink(true)).Children(func() {
+		ui.Box().Style(s.Width(func() float32 { return v.coverSize() }), s.AspectRatio(3.0/4.0), s.NoShrink(true)).Children(func() {
 			poster.Cover{Images: v.deps.Images, URL: url}.View()
 		})
 	})
@@ -227,10 +248,14 @@ func (v *view) letters(title string) {
 	width := design.ContentWidth()
 	natural := v.c.ShapeText(title, s.Of(design.Title(full, full*1.1, design.Bold), design.Tight(full), s.NoWrap(true)), 0).Width
 	size := ui.NewMemo(func() float32 {
-		// The dots across keep their room.
-		room := width() - 260
+		room := width()
 		if v.narrow() {
-			room = width()
+			return min(full, max(full*room/max(natural, 1), 40))
+		}
+		// The dots across keep their room, and so does the cover beside them.
+		room -= 260
+		if v.coverURL() != "" {
+			room -= v.coverSize() + coverGap
 		}
 		return min(full, max(full*room/max(natural, 1), 40))
 	})

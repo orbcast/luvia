@@ -2024,6 +2024,18 @@ func (msgs Messages) DanmakuBlockBottom() string {
 	return Catalog.Format(msgs.locale, "danmakuBlockBottom", nil)
 }
 
+// DanmakuReset says "Reset to defaults"
+// in the language the app shows.
+func DanmakuReset() string {
+	return Catalog.Say("danmakuReset", nil)
+}
+
+// DanmakuReset says "Reset to defaults"
+// in the language of msgs.
+func (msgs Messages) DanmakuReset() string {
+	return Catalog.Format(msgs.locale, "danmakuReset", nil)
+}
+
 // PlayLabel says "Play"
 // in the language the app shows.
 func PlayLabel() string {

@@ -86,7 +86,7 @@ func TestDiscoverShowsTheFeaturedTitle(t *testing.T) {
 	}
 }
 
-func TestDiscoverShowsCoverOverABlurredStill(t *testing.T) {
+func TestDiscoverShowsCoverBesideABlurredStill(t *testing.T) {
 	solid := func(w, h int, c color.RGBA) []byte {
 		img := image.NewRGBA(image.Rect(0, 0, w, h))
 		for i := 0; i < len(img.Pix); i += 4 {
@@ -98,7 +98,7 @@ func TestDiscoverShowsCoverOverABlurredStill(t *testing.T) {
 		}
 		return buf.Bytes()
 	}
-	render := func(backdropW, backdropH int) (*ui.Tester, image.Rectangle) {
+	render := func(backdropW, backdropH, width, height int) (*ui.Tester, image.Rectangle) {
 		st := newStand(t)
 		backdrop := solid(backdropW, backdropH, color.RGBA{R: 20, G: 60, B: 180, A: 255})
 		poster := solid(300, 400, color.RGBA{R: 255, G: 0, B: 0, A: 255})
@@ -130,7 +130,7 @@ func TestDiscoverShowsCoverOverABlurredStill(t *testing.T) {
 			}
 		}
 		st.images = loader
-		tt := discover(st, &stub{home: homeOf(card)}, nil, 1440, 900)
+		tt := discover(st, &stub{home: homeOf(card)}, nil, width, height)
 		shot := tt.Image()
 		var box image.Rectangle
 		for y := shot.Bounds().Min.Y; y < shot.Bounds().Max.Y; y++ {
@@ -147,25 +147,48 @@ func TestDiscoverShowsCoverOverABlurredStill(t *testing.T) {
 		}
 		return tt, box
 	}
-	tt, box := render(300, 200)
-	skew := 4*box.Dx() - 3*box.Dy()
-	if skew < 0 {
-		skew = -skew
+	for _, tc := range []struct {
+		width, height, cover float32
+		stacked              bool
+	}{
+		{1440, 900, 244, false},
+		{1000, 900, 180, false},
+		{400, 760, 180, true},
+	} {
+		tt, box := render(300, 200, int(tc.width), int(tc.height))
+		skew := 4*box.Dx() - 3*box.Dy()
+		if skew < 0 {
+			skew = -skew
+		}
+		if box.Empty() || skew > 4 {
+			t.Fatalf("at %v, low-res still did not show a 3:4 clear cover: %v", tc.width, box)
+		}
+		k := float32(tt.Image().Bounds().Dx()) / tc.width
+		got := ui.Rect{X: float32(box.Min.X) / k, Y: float32(box.Min.Y) / k,
+			W: float32(box.Dx()) / k, H: float32(box.Dy()) / k}
+		title, ok := tt.AccessByRole(ui.RoleHeading, "Dune")
+		if !ok {
+			t.Fatal("no title")
+		}
+		if got.X != design.PageGutter(tc.width) || got.W < tc.cover-1 || got.W > tc.cover+1 {
+			t.Fatalf("at %v, cover at %v, want width %v at the gutter", tc.width, got, tc.cover)
+		}
+		if tc.stacked {
+			if got.Y+got.H > title.Bounds.Y+2 {
+				t.Fatalf("at %v, cover at %v overlaps title at %v", tc.width, got, title.Bounds)
+			}
+			continue
+		}
+		gap := title.Bounds.X - (got.X + got.W)
+		if gap < 42 || gap > 46 {
+			t.Fatalf("at %v, cover and title are %v apart: %v, title %v", tc.width, gap, got, title.Bounds)
+		}
+		play := find(t, tt, english.PlayAction())
+		if bottom := got.Y + got.H; bottom < play.Y+play.H-2 || bottom > play.Y+play.H+2 {
+			t.Fatalf("at %v, cover bottom %v does not align with actions bottom %v", tc.width, bottom, play.Y+play.H)
+		}
 	}
-	if box.Empty() || skew > 4 {
-		t.Fatalf("low-res still did not show a 3:4 clear cover: %v", box)
-	}
-	k := float32(tt.Image().Bounds().Dx()) / 1440
-	got := ui.Rect{X: float32(box.Min.X) / k, Y: float32(box.Min.Y) / k,
-		W: float32(box.Dx()) / k, H: float32(box.Dy()) / k}
-	title, ok := tt.AccessByRole(ui.RoleHeading, "Dune")
-	if !ok {
-		t.Fatal("no title")
-	}
-	if got.X != design.PageGutter(1440) || got.W < 199 || got.W > 201 || got.Y+got.H > title.Bounds.Y+2 {
-		t.Fatalf("cover at %v, want it above the title at %v", got, title.Bounds)
-	}
-	if _, box := render(1920, 1080); !box.Empty() {
+	if _, box := render(1920, 1080, 1440, 900); !box.Empty() {
 		t.Fatalf("sharp still showed the cover anyway: %v", box)
 	}
 }

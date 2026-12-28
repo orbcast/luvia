@@ -660,7 +660,8 @@ func TestDanmakuSettingsPane(t *testing.T) {
 	}
 	st.want(english.DanmakuEnable(), english.DanmakuGroupDisplay(), english.DanmakuGroupFilter(), english.DanmakuAreaFull(), english.DanmakuAreaTop(),
 		english.DanmakuAreaMiddle(), english.DanmakuAreaBottom(), english.DanmakuOpacity(), english.DanmakuSize(), english.DanmakuSpeed(),
-		english.DanmakuLanes(), english.DanmakuBlockScroll(), english.DanmakuBlockTop(), english.DanmakuBlockBottom(), english.DanmakuBold())
+		english.DanmakuLanes(), english.DanmakuBlockScroll(), english.DanmakuBlockTop(), english.DanmakuBlockBottom(), english.DanmakuBold(),
+		english.DanmakuReset())
 	if enable, display := st.find(english.DanmakuEnable()), st.find(english.DanmakuGroupDisplay()); enable.Y >= display.Y {
 		t.Fatalf("the enable switch at %v is not above the display group at %v", enable, display)
 	}
@@ -688,6 +689,28 @@ func TestDanmakuSettingsPane(t *testing.T) {
 	if got.Area != areaBottom || !got.Bold || got.Opacity > 0.2 || got.Lanes != 14 || got.Size != 30 || got.Speed > danmakuFastest+0.3 {
 		t.Fatalf("the settings became %+v", got)
 	}
+	st.click(english.DanmakuReset())
+	got = p.settings.Peek()
+	if got != DefaultSettings() {
+		t.Fatalf("reset left the settings %+v, want %+v", got, DefaultSettings())
+	}
+	if value := p.prefs.settings; value != DefaultSettings() {
+		t.Fatalf("reset saved %+v, want %+v", value, DefaultSettings())
+	}
+	// The levels follow the reset and still change the settings afterwards.
+	for name, share := range map[string]float32{english.DanmakuOpacity(): 0.02, english.DanmakuLanes(): 0.98} {
+		n, ok := st.tt.AccessByRole(ui.RoleSlider, name)
+		if !ok {
+			t.Fatalf("%q is no level", name)
+		}
+		at := ui.Point{X: n.Bounds.X + n.Bounds.W*share, Y: n.Bounds.Y + n.Bounds.H/2}
+		st.tt.Drag(at, at)
+	}
+	got = p.settings.Peek()
+	if got.Opacity > 0.2 || got.Lanes != 14 {
+		t.Fatalf("levels after reset and drag = %+v", got)
+	}
+	st.click(english.DanmakuReset())
 	// What a switch hides, it shows again.
 	for name, read := range map[string]func() bool{
 		english.DanmakuBlockScroll(): func() bool { return p.settings.Peek().Scroll },
