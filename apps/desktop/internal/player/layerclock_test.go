@@ -296,3 +296,30 @@ func TestLayerClockRateChangesDuringStallDoNotCreep(t *testing.T) {
 		}
 	}
 }
+
+// Clicking through playback rates on a smooth playing stream must not drop a
+// frame (zero step) on the frame where the rate changes.
+func TestLayerClockRateChangeDoesNotPauseForAFrame(t *testing.T) {
+	var c layerClock
+	now := time.Unix(0, 0)
+	frame := 16 * time.Millisecond
+	picture := 10 * time.Second
+	prev := c.read(picture, now, 1)
+	prevRate := 1.0
+	for _, rate := range []float64{1, 1.25, 1.5, 2, 0.75, 0.5, 1} {
+		for i := range 10 {
+			now = now.Add(frame)
+			expected := prev + fraction(frame, prevRate)
+			picture += fraction(frame, prevRate)
+			got := c.read(picture, now, rate)
+			if i == 0 && got-prev <= 0 {
+				t.Fatalf("rate %vx -> %vx paused on rate-change frame (prev=%v got=%v)", prevRate, rate, prev, got)
+			}
+			if diff := (got - expected).Abs(); diff > time.Millisecond {
+				t.Fatalf("rate %vx -> %vx frame %d drifted by %v (got=%v want=%v)", prevRate, rate, i, diff, got, expected)
+			}
+			prev = got
+			prevRate = rate
+		}
+	}
+}

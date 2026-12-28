@@ -66,6 +66,7 @@ func (p *Page) release() {
 	p.bufferedAt, p.frameProgressAt, p.frameBytes = time.Time{}, time.Time{}, 0
 	p.stallAt, p.stallPos, p.drew, p.lastPos = time.Time{}, 0, false, 0
 	p.aim.Set(noAim)
+	p.rateDirty = false
 	p.buffered.Set(nil)
 }
 
