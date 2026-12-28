@@ -39,5 +39,6 @@
 - [0025 播放页使用独立窗口](0025-player-in-its-own-window.md)
 - [0026 边下边播、提前取流与跳转](0026-playback-transfer-and-seeking.md)
 - [0027 按画面字节回收解码帧，限制内存缓冲，后台停止轮播](0027-reclaim-decoded-frames.md)
+- [0028 倍速切换时弹幕不被引擎的瞬时停顿带住](0028-danmaku-rides-out-a-rate-change.md)
 
 新增决策时在本列表补一行，写完跑 `make rules` 确认索引、文件名和链接都在。
