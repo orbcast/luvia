@@ -169,3 +169,130 @@ func TestLayerPositionFreezesWhenPausedOrBuffering(t *testing.T) {
 		t.Fatal("the comments move over no picture")
 	}
 }
+
+// At playback rates above 1.2x, a standing report (such as brief buffering or
+// a rate-change stall) must still freeze cleanly after clockLead instead of
+// running past an unscaled clockJump and snapping backward in a loop.
+func TestLayerClockHoldsStillOnAStandingReportAtHighRates(t *testing.T) {
+	for _, rate := range []float64{1, 1.25, 1.5, 2, 3} {
+		var c layerClock
+		now := time.Unix(0, 0)
+		sample := 10 * time.Second
+		frame := 16 * time.Millisecond
+		prev := c.read(sample, now, rate)
+		maxLead := sample + fraction(clockLead, rate) + fraction(frame, rate)
+		for i := range 60 {
+			now = now.Add(frame)
+			got := c.read(sample, now, rate)
+			if got < prev {
+				t.Fatalf("rate %vx frame %d: snapped backward from %v to %v", rate, i+1, prev, got)
+			}
+			if got > maxLead {
+				t.Fatalf("rate %vx frame %d: drifted to %v past max lead %v", rate, i+1, got, maxLead)
+			}
+			if now.Sub(time.Unix(0, 0)) > clockLead+frame && got != prev {
+				t.Fatalf("rate %vx frame %d: kept moving on standing report (%v -> %v)", rate, i+1, prev, got)
+			}
+			prev = got
+		}
+	}
+}
+
+// Stepping through rates (1 -> 1.25 -> 1.5 -> 2 -> 3 -> 2 -> 1) while the
+// engine lags slightly behind the smooth layer clock must not snap comments
+// backward on each rate change.
+func TestLayerClockRateSteppingDoesNotSnapBack(t *testing.T) {
+	var c layerClock
+	now := time.Unix(0, 0)
+	frame := 16 * time.Millisecond
+	picture := 10 * time.Second
+	reported := picture
+	lastReport := now
+	prev := c.read(reported, now, 1)
+	for _, rate := range []float64{1, 1.25, 1.5, 2, 3, 2, 1} {
+		for range 13 {
+			now = now.Add(frame)
+			picture += fraction(frame, rate)
+			if now.Sub(lastReport) >= 80*time.Millisecond {
+				reported, lastReport = picture, now
+			}
+			got := c.read(reported, now, rate)
+			if got < prev {
+				t.Fatalf("rate %vx at %v: snapped backward from %v to %v (reported=%v)", rate, now.Sub(time.Unix(0, 0)), prev, got, reported)
+			}
+			prev = got
+		}
+	}
+}
+
+// At 1.5x and 2x, an engine that reports in 200ms wall-time steps must not
+// cause sawtooth backward snaps or fail to stay near the picture.
+func TestLayerClockSteppedReportsAtHighRates(t *testing.T) {
+	for _, rate := range []float64{1.5, 2} {
+		var c layerClock
+		now := time.Unix(0, 0)
+		frame := 16 * time.Millisecond
+		picture := 30 * time.Second
+		reported := picture
+		lastReport := now
+		prev := c.read(reported, now, rate)
+		for range 200 {
+			now = now.Add(frame)
+			picture += fraction(frame, rate)
+			if now.Sub(lastReport) >= 200*time.Millisecond {
+				reported, lastReport = picture, now
+			}
+			got := c.read(reported, now, rate)
+			if got < prev {
+				t.Fatalf("rate %vx at %v: snapped backward from %v to %v (reported=%v)", rate, now.Sub(time.Unix(0, 0)), prev, got, reported)
+			}
+			prev = got
+		}
+	}
+}
+
+// Pausing at 2x while the layer clock leads a slightly lagging report by more
+// than the 1x clockJump must hold still instead of snapping backward.
+func TestLayerPositionPauseAtHighRateDoesNotSnapBack(t *testing.T) {
+	now := time.Unix(100, 0)
+	pos := 40 * time.Second
+	p := New(Deps{})
+	p.playhead = func() time.Duration { return pos }
+	p.rate.Set(2)
+	p.layerPosition(now)
+	now = now.Add(90 * time.Millisecond)
+	before := p.layerPosition(now)
+	if before-pos != 180*time.Millisecond {
+		t.Fatalf("expected 180ms lead at 2x, got %v", before-pos)
+	}
+	p.playing.Set(false)
+	now = now.Add(16 * time.Millisecond)
+	after := p.layerPosition(now)
+	if after != before {
+		t.Fatalf("pausing at 2x snapped comments from %v to %v", before, after)
+	}
+}
+
+// Repeatedly bumping the playback rate during a stall must not give the
+// comments extra lead each time.
+func TestLayerClockRateChangesDuringStallDoNotCreep(t *testing.T) {
+	var c layerClock
+	now := time.Unix(0, 0)
+	sample := 20 * time.Second
+	frame := 16 * time.Millisecond
+	prev := c.read(sample, now, 1)
+	maxAllowed := sample + clockLead + frame
+	for _, rate := range []float64{1, 1.25, 1.5, 2} {
+		for range 12 {
+			now = now.Add(frame)
+			got := c.read(sample, now, rate)
+			if got < prev {
+				t.Fatalf("rate %vx: snapped backward from %v to %v", rate, prev, got)
+			}
+			if got > maxAllowed {
+				t.Fatalf("rate %vx: crept to %v past %v during stall", rate, got, maxAllowed)
+			}
+			prev = got
+		}
+	}
+}

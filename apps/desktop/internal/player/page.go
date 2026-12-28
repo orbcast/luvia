@@ -413,7 +413,9 @@ func (p *Page) StepRate(delta int) {
 }
 
 func (p *Page) setRate(r float64) {
-	p.stopBoost()
+	if p.boosting.Peek() {
+		p.boosting.Set(false)
+	}
 	p.rate.Set(r)
 	if v := p.player.Peek(); v != nil {
 		v.SetRate(r)
