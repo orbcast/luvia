@@ -90,28 +90,30 @@ func (m WordMenu[T]) pane(panel ui.Element, sel *ui.SelectParts[T], origin float
 	panel.Style(s.MinWidth(144), s.Padding(8), s.Radius(22), s.Origin(origin, 0),
 		ui.Animate(paneMotion), s.Enter(s.Opacity(0), s.Scale(0.86), s.Y(-8)), s.Exit(s.Opacity(0), s.Scale(0.94), s.Y(-4)))
 	Raise(panel, shape.Round(22), 22)
-	for _, o := range ui.Untrack(m.Options) {
-		on := func() bool { return m.Value() == o.Value }
-		item := sel.Item(o.Value).Label(o.Label).Style(
-			s.Height(40), s.PaddingX(14), s.Gap(24), s.Align(s.Center), s.Justify(s.SpaceBetween), s.NoWrap(true),
-			s.Dynamic(func() s.Attr {
-				if on() {
-					return s.Of(design.Body(14, 21, design.Semibold), s.TextColor(design.Ink))
+	ui.ScrollView().Style(s.Grow(1)).Children(func() {
+		for _, o := range ui.Untrack(m.Options) {
+			on := func() bool { return m.Value() == o.Value }
+			item := sel.Item(o.Value).Label(o.Label).Style(
+				s.Height(40), s.PaddingX(14), s.Gap(24), s.Align(s.Center), s.Justify(s.SpaceBetween), s.NoWrap(true),
+				s.Dynamic(func() s.Attr {
+					if on() {
+						return s.Of(design.Body(14, 21, design.Semibold), s.TextColor(design.Ink))
+					}
+					return s.Of(design.Body(14, 21, design.Regular), s.TextColor(design.Ink.Alpha(0.75)))
+				}))
+			over := ui.NewSignal(false)
+			shape.Paint(item.FocusRing(false).OnHover(over.Set), shape.Round(16), shape.NewTone(func() s.Color {
+				if over.Get() || item.FocusVisible() {
+					return design.VeilStrong
 				}
-				return s.Of(design.Body(14, 21, design.Regular), s.TextColor(design.Ink.Alpha(0.75)))
-			}))
-		over := ui.NewSignal(false)
-		shape.Paint(item.FocusRing(false).OnHover(over.Set), shape.Round(16), shape.NewTone(func() s.Color {
-			if over.Get() || item.FocusVisible() {
-				return design.VeilStrong
-			}
-			return design.Clear
-		}, design.Fade(design.Quick)))
-		item.Children(func() {
-			ui.Text(o.Label)
-			ui.Show(on, func() { shape.Plain(ui.Box().Style(s.Size(8)), shape.Drop(), design.Accent) })
-		})
-	}
+				return design.Clear
+			}, design.Fade(design.Quick)))
+			item.Children(func() {
+				ui.Text(o.Label)
+				ui.Show(on, func() { shape.Plain(ui.Box().Style(s.Size(8)), shape.Drop(), design.Accent) })
+			})
+		}
+	})
 }
 
 // Raise makes el an open pane: glass over a blurred backdrop, casting the
