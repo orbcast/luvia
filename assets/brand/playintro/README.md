@@ -9,10 +9,10 @@
 
 ## 生成
 
-母版由 [scripts/generate-opening.py](../../../scripts/generate-opening.py) 生成，输出两份完全相同的文件：
+生成脚本 [scripts/generate-opening.py](../../../scripts/generate-opening.py) 输出两份文件：
 
 - `assets/brand/playintro/luvia-playintro.apng` —— 动画母版；
-- `apps/desktop/internal/playintro/playintro.apng` —— 桌面应用 `go:embed` 的内嵌副本。
+- `apps/desktop/internal/playintro/mark.webp` —— 桌面应用 `go:embed` 的单帧无损球体。
 
 生成依赖 Pillow（`pip install pillow`）。
 
@@ -24,4 +24,4 @@
 make brand
 ```
 
-APNG 为透明底，桌面应用在点击播放时把它覆盖在窗口上（`design.PlayIntroBackground` 深色底）用 `ui.Video` 播放一次，放完再回到界面；`internal/playintro` 的自检会解码内嵌动画，确认它不是空文件。
+APNG 母版为透明底；桌面应用在点击播放时把内嵌的 `mark.webp` 覆盖在深色底（`design.Intro`）上，通过 `ui.LivePose` 与 `ui.LiveOpacity` 按同样曲线完成缩放与淡入，播放完回到界面；`internal/playintro` 的自检会解码内嵌球体，确认它不是空文件。

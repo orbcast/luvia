@@ -32,6 +32,9 @@
   "resources": [
     "../luvia-rules"
   ],
+  "resourcesExclude": [
+    "icon.png"
+  ],
   "updates": {
     "publicKey": "pIYIKW4Qne/6KXmSBr1SniVVF4KjFGd5HXj94Ij/3cw=",
     "github": "orbcast/luvia",

@@ -151,7 +151,8 @@ jobs:
           # 它自己没有 -tags / -ldflags 开关。少了 tag 会编译进 seeddev 的
           # 开发盐；少了 -X，releaseSeedSalt 是空串，种子在用户机器上打不开
           # （盐必须在构建时固化，用户的进程环境里没有 LUVIA_SEED_SALT）。
-          GOFLAGS: -tags=prodseed
+          # -gcflags=all=-l 关闭全量内联，可将各平台生产二进制再缩减约 2 MB。
+          GOFLAGS: -tags=prodseed -gcflags=all=-l
           MYGO_LDFLAGS: -X luvia/apps/desktop/internal/preferences.releaseSeedSalt=${{ vars.LUVIA_SEED_SALT }}
         run: |
           set -euo pipefail

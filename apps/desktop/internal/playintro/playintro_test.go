@@ -1,42 +1,34 @@
 package playintro
 
 import (
-	"io"
 	"testing"
-	"time"
 
 	"github.com/egoist/mygo/ui"
 )
 
-// TestIntroAnimationValid guards the embedded play-intro asset: it must decode
-// as an animated APNG of a sensible length, so a broken regeneration fails the
-// build instead of showing a blank or frozen intro.
-func TestIntroAnimationValid(t *testing.T) {
-	decoder, err := ui.NewAPNGDecoder(intro)
+// TestIntroMarkValid guards the embedded play-intro sphere: it must decode
+// as a square bitmap, so a broken regeneration fails the build instead of
+// showing a blank intro.
+func TestIntroMarkValid(t *testing.T) {
+	bitmap, err := decodeMark()
 	if err != nil {
-		t.Fatalf("playintro.apng does not decode: %v", err)
+		t.Fatalf("mark.webp does not decode: %v", err)
 	}
-	frames := 0
-	var total time.Duration
-	for {
-		frame, err := decoder.Next()
-		if err == io.EOF {
-			break
-		}
-		if err != nil {
-			t.Fatalf("frame %d: %v", frames, err)
-		}
-		if frame.Image == nil || frame.Duration <= 0 {
-			t.Fatalf("frame %d is empty", frames)
-		}
-		frames++
-		total += frame.Duration
+	w, h := bitmap.Size()
+	if w < 128 || h < 128 || w != h {
+		t.Fatalf("unexpected mark size: %dx%d", w, h)
 	}
-	if frames < 2 {
-		t.Fatalf("want an animated intro, got %d frame(s)", frames)
+}
+
+func TestEaseOutBackEndpoints(t *testing.T) {
+	if got := easeOutBack(0); got < -0.001 || got > 0.001 {
+		t.Fatalf("easeOutBack(0) = %v, want 0", got)
 	}
-	if total < time.Second {
-		t.Fatalf("intro is too short: %v", total)
+	if got := easeOutBack(1); got < 0.999 || got > 1.001 {
+		t.Fatalf("easeOutBack(1) = %v, want 1", got)
+	}
+	if got := easeOutBack(0.75); got <= 1 {
+		t.Fatalf("easeOutBack(0.75) = %v, want overshoot > 1", got)
 	}
 }
 
