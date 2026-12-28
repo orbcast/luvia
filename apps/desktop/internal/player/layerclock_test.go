@@ -323,3 +323,143 @@ func TestLayerClockRateChangeDoesNotPauseForAFrame(t *testing.T) {
 		}
 	}
 }
+
+// Changing the rate while the engine briefly holds its report (as Media
+// Foundation does while it re-seeks to retime) must not stand the comments
+// with the stale report, and the lead they take is given back smoothly
+// instead of being snapped away.
+func TestLayerClockChangeOfPaceRidesOutAStalledReport(t *testing.T) {
+	var c layerClock
+	now := time.Unix(0, 0)
+	frame := 16 * time.Millisecond
+	pos := 10 * time.Second
+	prev := c.read(pos, now, 1)
+	for range 10 {
+		now = now.Add(frame)
+		pos += frame
+		prev = c.read(pos, now, 1)
+	}
+	rate := 2.0
+	stall := now.Add(320 * time.Millisecond)
+	for first := true; now.Before(stall); first = false {
+		now = now.Add(frame)
+		got := c.read(pos, now, rate)
+		step := got - prev
+		if step <= 0 {
+			t.Fatalf("at %v the comments stood with the stale report", now.Sub(time.Unix(0, 0)))
+		}
+		if !first && step < fraction(frame, 0.7*rate) {
+			t.Fatalf("at %v the comments crawled at %v over the stall", now.Sub(time.Unix(0, 0)), step)
+		}
+		prev = got
+	}
+	for range 150 {
+		now = now.Add(frame)
+		pos += fraction(frame, rate)
+		got := c.read(pos, now, rate)
+		if step := got - prev; step <= 0 {
+			t.Fatalf("after the stall the comments stepped back from %v to %v", prev, got)
+		}
+		prev = got
+	}
+	if off := (pos - prev).Abs(); off > 20*time.Millisecond {
+		t.Fatalf("the comments are still %v from the picture after the stall", off)
+	}
+}
+
+// An engine that re-seeks on a pace change can report a place a little
+// behind where it just was. The comments walk on and take the difference up
+// without stepping backward.
+func TestLayerClockChangeOfPaceTakesABackwardReportSmoothly(t *testing.T) {
+	var c layerClock
+	now := time.Unix(0, 0)
+	frame := 16 * time.Millisecond
+	pos := 20 * time.Second
+	prev := c.read(pos, now, 1)
+	for range 8 {
+		now = now.Add(frame)
+		pos += frame
+		prev = c.read(pos, now, 1)
+	}
+	pos -= 200 * time.Millisecond
+	rate := 2.0
+	for i := range 150 {
+		now = now.Add(frame)
+		pos += fraction(frame, rate)
+		got := c.read(pos, now, rate)
+		if step := got - prev; step <= 0 {
+			t.Fatalf("frame %d: the comments stepped back from %v to %v", i, prev, got)
+		}
+		prev = got
+	}
+	if off := (pos - prev).Abs(); off > 20*time.Millisecond {
+		t.Fatalf("the comments are still %v from the picture", off)
+	}
+}
+
+// Changing the rate while the picture stands takes effect on the first frame
+// it goes on: the comments already walk at the new pace there.
+func TestLayerPositionRateChangeWhilePausedResumesAtTheNewPace(t *testing.T) {
+	at, pos := time.Unix(100, 0), 5*time.Second
+	p := New(Deps{})
+	p.playhead = func() time.Duration { return pos }
+	ms := time.Millisecond
+	if got := p.layerPosition(at); got != 5*time.Second {
+		t.Fatalf("at first = %v", got)
+	}
+	p.playing.Set(false)
+	at = at.Add(100 * ms)
+	held := p.layerPosition(at)
+	p.rate.Set(2)
+	at = at.Add(100 * ms)
+	if got := p.layerPosition(at); got != held {
+		t.Fatalf("paused at the new rate = %v, want %v", got, held)
+	}
+	p.playing.Set(true)
+	at = at.Add(16 * ms)
+	pos += 32 * ms
+	if got, want := p.layerPosition(at), held+32*ms; got != want {
+		t.Fatalf("resumed at 2x = %v, want %v", got, want)
+	}
+}
+
+// The page's clock keeps the comments moving when a rate change holds the
+// engine's position report for a moment, whichever engine is under it, and
+// settles back beside the picture once the report runs again.
+func TestLayerPositionRidesOutAStallAfterRateChange(t *testing.T) {
+	at, pos := time.Unix(100, 0), 30*time.Second
+	p := New(Deps{})
+	p.playhead = func() time.Duration { return pos }
+	frame := 16 * time.Millisecond
+	prev := p.layerPosition(at)
+	for range 10 {
+		at = at.Add(frame)
+		pos += frame
+		prev = p.layerPosition(at)
+	}
+	p.rate.Set(2)
+	stall := at.Add(220 * time.Millisecond)
+	for first := true; at.Before(stall); first = false {
+		at = at.Add(frame)
+		got := p.layerPosition(at)
+		if got <= prev {
+			t.Fatalf("at %v the comments stood while the engine retimed", at.Sub(time.Unix(100, 0)))
+		}
+		if !first && got-prev < fraction(frame, 1.4) {
+			t.Fatalf("at %v the comments crawled at %v over the stall", at.Sub(time.Unix(100, 0)), got-prev)
+		}
+		prev = got
+	}
+	for i := range 150 {
+		at = at.Add(frame)
+		pos += 2 * frame
+		got := p.layerPosition(at)
+		if got <= prev {
+			t.Fatalf("frame %d: the comments stepped back from %v to %v", i, prev, got)
+		}
+		prev = got
+	}
+	if off := (pos - prev).Abs(); off > 20*time.Millisecond {
+		t.Fatalf("the comments are still %v from the picture", off)
+	}
+}
