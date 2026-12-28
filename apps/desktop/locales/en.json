@@ -386,6 +386,7 @@
   "danmakuBlockScroll": "Hide scrolling",
   "danmakuBlockTop": "Hide pinned above",
   "danmakuBlockBottom": "Hide pinned below",
+  "danmakuReset": "Reset to defaults",
   "playLabel": "Play",
   "danmakuPanelUnfold": "Show danmaku settings",
   "danmakuPanelFold": "Hide danmaku settings",

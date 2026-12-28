@@ -152,6 +152,7 @@
   "danmakuBlockScroll": "屏蔽滚动弹幕",
   "danmakuBlockTop": "屏蔽顶部弹幕",
   "danmakuBlockBottom": "屏蔽底部弹幕",
+  "danmakuReset": "恢复默认",
   "playLabel": "播放",
   "danmakuPanelUnfold": "展开弹幕设置",
   "danmakuPanelFold": "收起弹幕设置",
