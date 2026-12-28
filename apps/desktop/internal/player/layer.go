@@ -15,9 +15,10 @@ import (
 	"luvia/apps/desktop/internal/source"
 )
 
-// The layer's place in the picture: clear of the controls above and below.
+// The layer's place in the picture: close to the top and bottom edges so
+// "Top" truly hugs the top of the frame instead of sitting below the header.
 const (
-	layerTop, layerRest = 104, 340
+	layerTop, layerRest = 12, 24
 	laneHeight          = 44
 	// laneTail is how much farther than the picture is wide a comment goes in
 	// one crossing, so that most have left by its end.

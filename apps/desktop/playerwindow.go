@@ -51,6 +51,23 @@ func (w *playerWindow) setFullScreen(on bool) {
 	at.SetFullScreen(on)
 }
 
+// setMini toggles always-on-top mini-window playback.
+func (w *playerWindow) setMini(on bool) {
+	if w.native == nil {
+		return
+	}
+	if on {
+		if at := w.Current(); at != nil && w.native.IsFullScreen() {
+			w.shape.enterMini(w.native, roomOnScreen)
+			at.SetFullScreen(false)
+			return
+		}
+		w.shape.enterMini(w.native, roomOnScreen)
+		return
+	}
+	w.shape.leaveMini(w.native, roomOnScreen)
+}
+
 func newPlayerWindow(create func() appwindow.Window) *playerWindow {
 	return &playerWindow{Main: appwindow.New(create), plays: ui.NewSignal(0)}
 }
@@ -100,7 +117,9 @@ func (a *application) openPlayerWindow() appwindow.Window {
 	w.OnLeaveFullScreen(func() {
 		a.pages.player.SyncFullScreen(false)
 		titlebar.GrowLights(w.NativeHandle())
-		a.player.shape.again(w, roomOnScreen)
+		if !a.player.shape.finishPendingMini(w, roomOnScreen) {
+			a.player.shape.again(w, roomOnScreen)
+		}
 	})
 	w.OnUnmaximize(func() { a.player.shape.again(w, roomOnScreen) })
 	titlebar.GrowLights(w.NativeHandle())
@@ -120,6 +139,7 @@ func (a *application) openPlayerWindow() appwindow.Window {
 // page show what was watched.
 func (a *application) playerClosed() {
 	a.player.native = nil
+	a.player.shape = playerShape{}
 	a.intro.Stop()
 	a.pages.player.Close()
 	a.pages.detail.RefreshWatch()

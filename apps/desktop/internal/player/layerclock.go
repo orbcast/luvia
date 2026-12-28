@@ -74,7 +74,7 @@ func (p *Page) advancing() bool {
 // hand while it holds the track, and at the place asked for until the picture is
 // there.
 func (p *Page) layerPosition(now time.Time) time.Duration {
-	at, rate := p.position(), p.rate.Peek()
+	at, rate := p.position(), p.effectiveRate()
 	switch aim := p.aim.Peek(); {
 	case p.scrubbing.Peek():
 		p.layer.ok = false

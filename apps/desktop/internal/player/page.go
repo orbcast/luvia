@@ -115,6 +115,8 @@ type Deps struct {
 	OpenVideo func(string) (*ui.VideoPlayer, error)
 	// SetFullScreen takes the window in and out of full screen.
 	SetFullScreen func(bool)
+	// SetMini takes the window in and out of always-on-top mini-window mode.
+	SetMini func(bool)
 	// Shape is told the picture's width over its height, for the window to
 	// follow.
 	Shape func(ratio float64)
@@ -155,6 +157,14 @@ type Page struct {
 	restore float64
 	rate    *ui.Signal[float64]
 	cinema  *ui.Signal[bool]
+	mini    *ui.Signal[bool]
+	// miniRestorePanel remembers whether the episode pane was open before
+	// entering mini-window mode so exiting restores it.
+	miniRestorePanel bool
+	sharpen          *ui.Signal[bool]
+	boosting         *ui.Signal[bool]
+	boostRate        *ui.Signal[float64]
+	buffered         *ui.Signal[[]bufferSpan]
 	// resume is where the stream begins.
 	resume time.Duration
 	// aim is where the picture was last sent and has not arrived, asked at
@@ -228,7 +238,10 @@ func New(deps Deps) *Page {
 		waiting: ui.NewSignal(waitNone), ticks: ui.NewSignal(0),
 		playing: ui.NewSignal(true), volume: ui.NewSignal(pr.volume), muted: ui.NewSignal(pr.muted),
 		rate: ui.NewSignal(1.0), cinema: ui.NewSignal(false),
-		danmaku: ui.NewSignal(pr.danmaku), settings: ui.NewSignal(pr.settings), comments: ui.NewSignalFunc(comments{}, nil),
+		mini: ui.NewSignal(false), sharpen: ui.NewSignal(pr.sharpen),
+		boosting: ui.NewSignal(false), boostRate: ui.NewSignal(2.0),
+		buffered: ui.NewSignalFunc[[]bufferSpan](nil, nil),
+		danmaku:  ui.NewSignal(pr.danmaku), settings: ui.NewSignal(pr.settings), comments: ui.NewSignalFunc(comments{}, nil),
 		settingsOpen: ui.NewSignal(false), panelOpen: ui.NewSignal(false), toast: ui.NewSignal(""), expanded: ui.NewSignal(false),
 		choice: ui.NewSignal(PanelChoice{}), search: ui.NewSignal(""), kind: ui.NewSignal(0), segment: ui.NewSignal(0),
 		edition: ui.NewSignal(0), watched: ui.NewSignalFunc[map[string]watchlog.Entry](nil, nil),
@@ -283,6 +296,7 @@ func (p *Page) reset(d source.Detail, list []source.Episode, index int, line str
 	p.cinema.Set(false)
 	p.panelOpen.Set(false)
 	p.settingsOpen.Set(false)
+	p.miniRestorePanel = false
 	p.expanded.Set(false)
 	p.toast.Set("")
 	p.choice.Set(p.prefs.panel(d.Ref))
@@ -324,6 +338,9 @@ func (p *Page) itemAt(i int) (episodes.Item, bool) {
 // TogglePlay pauses or goes on.
 func (p *Page) TogglePlay() {
 	on := !p.playing.Peek()
+	if !on {
+		p.stopBoost()
+	}
 	p.playing.Set(on)
 	if v := p.player.Peek(); v != nil {
 		if on {
@@ -393,6 +410,7 @@ func (p *Page) StepRate(delta int) {
 }
 
 func (p *Page) setRate(r float64) {
+	p.stopBoost()
 	p.rate.Set(r)
 	if v := p.player.Peek(); v != nil {
 		v.SetRate(r)
@@ -497,12 +515,61 @@ func (p *Page) seek(at time.Duration) {
 
 // TogglePanel opens or closes the pane of episodes.
 func (p *Page) TogglePanel() {
+	if p.mini.Peek() {
+		return
+	}
 	p.panelOpen.Set(!p.panelOpen.Peek())
 	p.settingsOpen.Set(false)
 }
 
+// ToggleMini enters or leaves always-on-top mini-window playback.
+func (p *Page) ToggleMini() { p.setMini(!p.mini.Peek()) }
+
+// SyncMini follows the window if mini-window mode changed outside the view.
+func (p *Page) SyncMini(on bool) { p.mini.Set(on) }
+
+func (p *Page) setMini(on bool) {
+	if on == p.mini.Peek() {
+		return
+	}
+	if on {
+		if p.cinema.Peek() {
+			p.setCinema(false)
+		}
+		p.miniRestorePanel = p.panelOpen.Peek()
+		p.panelOpen.Set(false)
+		p.settingsOpen.Set(false)
+		p.mini.Set(true)
+		if p.deps.SetMini != nil {
+			p.deps.SetMini(true)
+		}
+		return
+	}
+	p.mini.Set(false)
+	if p.deps.SetMini != nil {
+		p.deps.SetMini(false)
+	}
+	if p.miniRestorePanel {
+		p.miniRestorePanel = false
+		p.panelOpen.Set(true)
+	}
+}
+
+// ToggleSharpen turns GPU adaptive sharpening on or off and keeps the choice.
+func (p *Page) ToggleSharpen() {
+	on := !p.sharpen.Peek()
+	p.sharpen.Set(on)
+	p.prefs.sharpen = on
+	p.prefs.save()
+}
+
 // ToggleFullScreen takes the window in or out of full screen.
-func (p *Page) ToggleFullScreen() { p.setCinema(!p.cinema.Peek()) }
+func (p *Page) ToggleFullScreen() {
+	if p.mini.Peek() {
+		p.setMini(false)
+	}
+	p.setCinema(!p.cinema.Peek())
+}
 
 // SyncFullScreen follows the window when the desktop changed it.
 func (p *Page) SyncFullScreen(on bool) { p.cinema.Set(on) }
@@ -516,6 +583,9 @@ func (p *Page) setCinema(on bool) {
 
 // Back leaves the player, and full screen with it.
 func (p *Page) Back() {
+	if p.mini.Peek() {
+		p.setMini(false)
+	}
 	if p.cinema.Peek() {
 		p.setCinema(false)
 	}
@@ -531,6 +601,7 @@ func (p *Page) Close() {
 		return
 	}
 	p.live = false
+	p.stopBoost()
 	p.keep()
 	p.noteWatched()
 	p.drop()
@@ -545,6 +616,8 @@ func (p *Page) escape() {
 		p.settingsOpen.Set(false)
 	case p.panelOpen.Peek():
 		p.panelOpen.Set(false)
+	case p.mini.Peek():
+		p.setMini(false)
 	case p.cinema.Peek():
 		p.ToggleFullScreen()
 	default:

@@ -76,6 +76,7 @@ func newPageSet(a *application) *pageSet {
 		Window:        func() titlebar.Window { return a.player.native },
 		Shape:         a.player.follow,
 		SetFullScreen: a.player.setFullScreen,
+		SetMini:       a.player.setMini,
 	})
 	return set
 }

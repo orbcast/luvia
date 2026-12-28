@@ -3095,3 +3095,105 @@ func AutomaticChecksSwitch() string {
 func (msgs Messages) AutomaticChecksSwitch() string {
 	return Catalog.Format(msgs.locale, "automaticChecksSwitch", nil)
 }
+
+// FastForwarding says "Playing at {rate}"
+// in the language the app shows.
+//
+// Status pill shown while holding to temporarily speed up playback
+func FastForwarding(rate string) string {
+	return Catalog.Say("fastForwarding", map[string]any{"rate": rate})
+}
+
+// FastForwarding says "Playing at {rate}"
+// in the language of msgs.
+//
+// Status pill shown while holding to temporarily speed up playback
+func (msgs Messages) FastForwarding(rate string) string {
+	return Catalog.Format(msgs.locale, "fastForwarding", map[string]any{"rate": rate})
+}
+
+// MiniWindowEnter says "Mini window"
+// in the language the app shows.
+//
+// Tooltip and accessible name for entering always-on-top mini-window
+// playback
+func MiniWindowEnter() string {
+	return Catalog.Say("miniWindowEnter", nil)
+}
+
+// MiniWindowEnter says "Mini window"
+// in the language of msgs.
+//
+// Tooltip and accessible name for entering always-on-top mini-window
+// playback
+func (msgs Messages) MiniWindowEnter() string {
+	return Catalog.Format(msgs.locale, "miniWindowEnter", nil)
+}
+
+// MiniWindowExit says "Exit mini window"
+// in the language the app shows.
+//
+// Tooltip and accessible name for leaving always-on-top mini-window
+// playback
+func MiniWindowExit() string {
+	return Catalog.Say("miniWindowExit", nil)
+}
+
+// MiniWindowExit says "Exit mini window"
+// in the language of msgs.
+//
+// Tooltip and accessible name for leaving always-on-top mini-window
+// playback
+func (msgs Messages) MiniWindowExit() string {
+	return Catalog.Format(msgs.locale, "miniWindowExit", nil)
+}
+
+// SharpenLabel says "Sharpen"
+// in the language the app shows.
+//
+// Tooltip and accessible name for the GPU contrast-adaptive sharpening
+// toggle
+func SharpenLabel() string {
+	return Catalog.Say("sharpenLabel", nil)
+}
+
+// SharpenLabel says "Sharpen"
+// in the language of msgs.
+//
+// Tooltip and accessible name for the GPU contrast-adaptive sharpening
+// toggle
+func (msgs Messages) SharpenLabel() string {
+	return Catalog.Format(msgs.locale, "sharpenLabel", nil)
+}
+
+// SharpenOn says "Sharpening on"
+// in the language the app shows.
+//
+// Toast shown when GPU sharpening is turned on
+func SharpenOn() string {
+	return Catalog.Say("sharpenOn", nil)
+}
+
+// SharpenOn says "Sharpening on"
+// in the language of msgs.
+//
+// Toast shown when GPU sharpening is turned on
+func (msgs Messages) SharpenOn() string {
+	return Catalog.Format(msgs.locale, "sharpenOn", nil)
+}
+
+// SharpenOff says "Sharpening off"
+// in the language the app shows.
+//
+// Toast shown when GPU sharpening is turned off
+func SharpenOff() string {
+	return Catalog.Say("sharpenOff", nil)
+}
+
+// SharpenOff says "Sharpening off"
+// in the language of msgs.
+//
+// Toast shown when GPU sharpening is turned off
+func (msgs Messages) SharpenOff() string {
+	return Catalog.Format(msgs.locale, "sharpenOff", nil)
+}
