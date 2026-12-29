@@ -306,21 +306,15 @@ public actor BilibiliDanmakuSource: DanmakuSource {
     }
 
     private func fetchBody(url: URL) async throws -> Data {
-        let request = HTTPRequest(
-            method: "GET",
-            url: url,
-            headers: [
-                "User-Agent": Self.browserUA,
-                "Referer": Self.referer,
-            ],
-            body: nil,
-            timeout: timeoutSeconds
-        )
+        var request = URLRequest(url: url, timeoutInterval: timeoutSeconds)
+        request.httpMethod = "GET"
+        request.setValue(Self.browserUA, forHTTPHeaderField: "User-Agent")
+        request.setValue(Self.referer, forHTTPHeaderField: "Referer")
         let response = try await transport.send(request)
         guard response.statusCode == 200 else {
             throw RuleError.invalid("upstream answered \(response.statusCode)")
         }
-        let encoding = response.header("Content-Encoding")?.lowercased() ?? ""
+        let encoding = response.headerValue(for: "Content-Encoding")?.lowercased() ?? ""
         let decoded: Data
         if encoding.contains("deflate") {
             decoded = try DanmakuProtobuf.decompressDeflate(response.body, maxBytes: Self.maxBodyBytes)

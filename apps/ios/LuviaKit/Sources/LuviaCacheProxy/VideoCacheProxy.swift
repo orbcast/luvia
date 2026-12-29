@@ -87,22 +87,35 @@ public final class VideoCacheProxy: @unchecked Sendable {
 
     public var sessionToken: String { token }
 
-    /// Starts the loopback listener if not already active and returns the base URL (`http://127.0.0.1:<port>`).
+    private final class StartOnceContinuation: @unchecked Sendable {
+    private let lock = NSLock()
+    private var resumed = false
+    private let continuation: CheckedContinuation<String, Error>
+
+    init(_ continuation: CheckedContinuation<String, Error>) {
+        self.continuation = continuation
+    }
+
+    func finish(_ result: Result<String, Error>) {
+        let shouldResume = lock.withLock { () -> Bool in
+            guard !resumed else { return false }
+            resumed = true
+            return true
+        }
+        if shouldResume {
+            continuation.resume(with: result)
+        }
+    }
+}
+
+/// Starts the loopback listener if not already active and returns the base URL (`http://127.0.0.1:<port>`).
     @discardableResult
     public func start() async throws -> String {
         if let existing = baseURL {
             return existing
         }
         return try await withCheckedThrowingContinuation { continuation in
-            let resumeLock = NSLock()
-            var resumed = false
-            func finish(_ result: Result<String, Error>) {
-                resumeLock.lock()
-                defer { resumeLock.unlock() }
-                guard !resumed else { return }
-                resumed = true
-                continuation.resume(with: result)
-            }
+            let once = StartOnceContinuation(continuation)
 
             do {
                 let params = NWParameters.tcp
@@ -112,38 +125,38 @@ public final class VideoCacheProxy: @unchecked Sendable {
 
                 newListener.stateUpdateHandler = { [weak self] state in
                     guard let self else {
-                        finish(.failure(ProxyGuardError.badURL))
+                        once.finish(.failure(ProxyGuardError.badURL))
                         return
                     }
                     switch state {
                     case .ready:
                         if let port = newListener.port?.rawValue {
                             let url = "http://127.0.0.1:\(port)"
-                            self.stateLock.lock()
-                            self.listener = newListener
-                            self.currentBaseURL = url
-                            self.isStopped = false
-                            self.stateLock.unlock()
-                            finish(.success(url))
+                            self.stateLock.withLock {
+                                self.listener = newListener
+                                self.currentBaseURL = url
+                                self.isStopped = false
+                            }
+                            once.finish(.success(url))
                         } else {
-                            finish(.failure(ProxyGuardError.badURL))
+                            once.finish(.failure(ProxyGuardError.badURL))
                         }
                     case let .failed(error):
-                        self.stateLock.lock()
-                        if self.listener === newListener {
-                            self.listener = nil
-                            self.currentBaseURL = nil
+                        self.stateLock.withLock {
+                            if self.listener === newListener {
+                                self.listener = nil
+                                self.currentBaseURL = nil
+                            }
                         }
-                        self.stateLock.unlock()
-                        finish(.failure(error))
+                        once.finish(.failure(error))
                     case .cancelled:
-                        self.stateLock.lock()
-                        if self.listener === newListener {
-                            self.listener = nil
-                            self.currentBaseURL = nil
+                        self.stateLock.withLock {
+                            if self.listener === newListener {
+                                self.listener = nil
+                                self.currentBaseURL = nil
+                            }
                         }
-                        self.stateLock.unlock()
-                        finish(.failure(CancellationError()))
+                        once.finish(.failure(CancellationError()))
                     default:
                         break
                     }
@@ -153,14 +166,14 @@ public final class VideoCacheProxy: @unchecked Sendable {
                     self?.handleConnection(connection)
                 }
 
-                stateLock.lock()
-                self.listener = newListener
-                self.isStopped = false
-                stateLock.unlock()
+                stateLock.withLock {
+                    self.listener = newListener
+                    self.isStopped = false
+                }
 
                 newListener.start(queue: queue)
             } catch {
-                finish(.failure(error))
+                once.finish(.failure(error))
             }
         }
     }
@@ -259,10 +272,10 @@ public final class VideoCacheProxy: @unchecked Sendable {
     }
 
     public func clearCache() async {
-        stateLock.lock()
-        headerBook.removeAll()
-        headerOrder.removeAll()
-        stateLock.unlock()
+        stateLock.withLock {
+            headerBook.removeAll()
+            headerOrder.removeAll()
+        }
         await store.clearAll()
     }
 
@@ -489,10 +502,9 @@ public final class VideoCacheProxy: @unchecked Sendable {
         publishProgress: Bool
     ) async -> CachedDiskObject? {
         let key = DiskCacheStore.key(for: rawURL)
-        let existingTask: Task<CachedDiskObject?, Never>?
-        stateLock.lock()
-        existingTask = inflight[key]
-        stateLock.unlock()
+        let existingTask: Task<CachedDiskObject?, Never>? = stateLock.withLock {
+            inflight[key]
+        }
 
         if let existingTask {
             let result = await existingTask.value
@@ -571,15 +583,15 @@ public final class VideoCacheProxy: @unchecked Sendable {
             }
         }
 
-        stateLock.lock()
-        inflight[key] = task
-        stateLock.unlock()
+        stateLock.withLock {
+            inflight[key] = task
+        }
 
         let result = await task.value
 
-        stateLock.lock()
-        inflight.removeValue(forKey: key)
-        stateLock.unlock()
+        stateLock.withLock {
+            inflight.removeValue(forKey: key)
+        }
 
         return result
     }
