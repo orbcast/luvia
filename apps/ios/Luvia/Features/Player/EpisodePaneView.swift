@@ -365,7 +365,7 @@ struct EpisodePaneView: View {
             let haystack = (item.raw + item.topic).lowercased().replacingOccurrences(of: " ", with: "")
             return haystack.contains(normalizedQuery)
         }
-        let kinds = EpisodeCutKind.allCases.filter { kind in matchingQuery.contains { $0.kind == kind } }
+        let kinds = EpisodePresentation.availableKinds(in: matchingQuery)
         let selectedKind = model.filterKindRaw == -1 ? nil : EpisodeCutKind(rawValue: model.filterKindRaw)
         let filtered = selectedKind == nil ? matchingQuery : matchingQuery.filter { $0.kind == selectedKind }
 
