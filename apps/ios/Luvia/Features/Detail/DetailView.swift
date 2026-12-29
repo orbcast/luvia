@@ -74,10 +74,12 @@ struct DetailView: View {
         }
         .navigationTitle(model.detail.title.isEmpty ? model.card.title : model.detail.title)
         .navigationBarTitleDisplayMode(.inline)
-        .sheet(item: $model.pendingPlayback) { playback in
-            PlaybackEntrySheet(playback: playback, appState: appState)
-                .presentationDetents([.medium])
-                .presentationDragIndicator(.visible)
+        .fullScreenCover(item: $model.activePlayback, onDismiss: {
+            Task {
+                await model.refreshLocalState()
+            }
+        }) { playback in
+            PlayerView(request: playback, appState: appState)
         }
         .onAppear {
             model.startIfNeeded()
@@ -1072,64 +1074,6 @@ private struct FlowTags: View {
                         CircularRoundedRect(radius: 16)
                             .fill(LuviaPalette.veil)
                     }
-            }
-        }
-    }
-}
-
-/// Phase 4 playback handoff sheet reserving the entry point for `fullScreenCover` AVPlayer.
-private struct PlaybackEntrySheet: View {
-    let playback: PendingPlayback
-    let appState: AppState
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        NavigationStack {
-            VStack(alignment: .leading, spacing: 18) {
-                HStack(spacing: 10) {
-                    BreathingDrop(color: LuviaPalette.accent)
-                        .frame(width: 14, height: 11)
-                    Text(playback.title)
-                        .font(LuviaFonts.display(size: 22, weight: .bold))
-                        .foregroundStyle(LuviaPalette.ink)
-                        .lineLimit(1)
-                }
-
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(playback.episodeTitle)
-                        .font(LuviaFonts.body(size: 16, weight: .semibold))
-                        .foregroundStyle(LuviaPalette.ink)
-
-                    HStack(spacing: 10) {
-                        Text(playback.sourceName)
-                        if !playback.lineLabel.isEmpty {
-                            Text(playback.lineLabel)
-                        }
-                        if playback.resumeSeconds > 0 {
-                            Text(EpisodePresentation.formatClock(playback.resumeSeconds))
-                                .monospacedDigit()
-                        }
-                    }
-                    .font(LuviaFonts.body(size: 13, weight: .medium))
-                    .foregroundStyle(LuviaPalette.ink.opacity(0.68))
-                }
-
-                Text(appState.tr("detail.playerPending"))
-                    .font(LuviaFonts.body(size: 14, weight: .regular))
-                    .foregroundStyle(LuviaPalette.ink.opacity(0.65))
-                    .padding(.top, 8)
-
-                Spacer(minLength: 0)
-            }
-            .padding(24)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(LuviaPalette.ground.ignoresSafeArea())
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button(appState.tr("action.done")) {
-                        dismiss()
-                    }
-                }
             }
         }
     }

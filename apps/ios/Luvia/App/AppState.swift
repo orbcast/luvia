@@ -1,6 +1,8 @@
 import Foundation
+import LuviaCacheProxy
 import LuviaCore
 import LuviaMedia
+import LuviaPlayer
 import SwiftUI
 
 enum AppTab: String, CaseIterable, Identifiable, Hashable, Sendable {
@@ -50,6 +52,10 @@ final class AppState {
     let preferences: AppPreferences
     let secretStore: KeychainSecretStore
     let artworkCache: ArtworkCache
+    let videoCache: VideoCacheProxy
+    let playerSettings: PlayerSettingsStore
+    let playbackAnswerCache: PlaybackAnswerCache
+    let danmakuSource: BilibiliDanmakuSource
     let libraryStore: LibraryStore
     let watchLogStore: WatchLogStore
 
@@ -89,6 +95,15 @@ final class AppState {
 
         let artworkDir = cachesDir?.appendingPathComponent("artwork", isDirectory: true)
         self.artworkCache = ArtworkCache(directory: artworkDir)
+
+        let videoDir = (cachesDir ?? FileManager.default.temporaryDirectory)
+            .appendingPathComponent("video", isDirectory: true)
+        self.videoCache = VideoCacheProxy(directory: videoDir)
+
+        let playerURL = supportDir?.appendingPathComponent("player.json")
+        self.playerSettings = PlayerSettingsStore(fileURL: playerURL)
+        self.playbackAnswerCache = PlaybackAnswerCache()
+        self.danmakuSource = BilibiliDanmakuSource()
 
         let libraryURL = supportDir?.appendingPathComponent("library.json")
         self.libraryStore = (try? LibraryStore(fileURL: libraryURL)) ?? (try! LibraryStore(fileURL: nil))

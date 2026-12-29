@@ -5,6 +5,7 @@ import UIKit
 @main
 struct LuviaApp: App {
     @State private var appState: AppState
+    @Environment(\.scenePhase) private var scenePhase
 
     init() {
         LuviaFonts.registerBundledFonts(in: .main)
@@ -19,6 +20,14 @@ struct LuviaApp: App {
                 .environment(\.locale, appState.preferences.language.locale)
                 .task {
                     await appState.refreshLibrary()
+                    await appState.videoCache.restartIfNeeded()
+                }
+                .onChange(of: scenePhase) { _, phase in
+                    if phase == .active {
+                        Task {
+                            await appState.videoCache.restartIfNeeded()
+                        }
+                    }
                 }
                 .onReceive(
                     NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)
