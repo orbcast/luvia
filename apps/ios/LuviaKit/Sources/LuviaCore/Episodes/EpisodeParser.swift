@@ -144,6 +144,12 @@ public struct EpisodeEdition: Sendable, Hashable {
     public var day: EpisodeDate?
     public var items: [EpisodeItem]
 
+    public init(ep: Int, day: EpisodeDate? = nil, items: [EpisodeItem] = []) {
+        self.ep = ep
+        self.day = day
+        self.items = items
+    }
+
     public var id: Int {
         if ep > 0 { return ep }
         guard let day else { return 0 }
