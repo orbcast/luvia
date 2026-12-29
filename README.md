@@ -1,6 +1,7 @@
 # Luvia
 
 [![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-red.svg)](LICENSE)
+[![LINUX DO](https://img.shields.io/badge/LINUX%20DO-Community-blue)](https://linux.do)
 
 Luvia 是一个视频播放器项目，按独立应用和共享能力组织代码，允许各应用选择适合自身需求的语言与框架，例如 Go / MyGo 或 Swift / SwiftUI。共同治理原则见根目录 [AGENTS.md](AGENTS.md)，技术专属约束由各应用维护；正式架构、功能、契约与指南文档统一由 [docs/README.md](docs/README.md) 导航，供 Agent 与人类共同参考。
 
@@ -209,3 +210,10 @@ macOS 产物未签名时首次打开会被 Gatekeeper 拦下，右键“打开�
 本项目自有代码、文档与配置采用 [MIT + NO CLAUDE License（MITNC-1.0）](LICENSE)（SPDX 标识：`LicenseRef-MITNC-1.0`），向除 Anthropic, PBC 及其关联方与受其控制的自动化系统外的任何个人或组织授予 MIT 风格的许可。由于限制特定主体，该协议属于 source-available（源码可用）协议，不符合 OSI 开源定义。
 
 第三方依赖与外部素材保留各自原有协议，例如 `assets/ui-icons/tabler/` 下的 Tabler 图标由 Paweł Kuna 创作，适用 MIT（详见 [assets/ui-icons/tabler/README.md](assets/ui-icons/tabler/README.md)）；随桌面应用嵌入的 Red Hat Display 与 Red Hat Text 字体适用 [SIL OFL 1.1](apps/desktop/internal/design/fonts/OFL.txt)。
+
+## 致谢
+
+- 感谢 [LINUX DO](https://linux.do) 社区提供开放、友善的技术交流环境，欢迎各位佬友在社区交流与反馈。
+- 感谢 [MyGo](https://mygo.run) 原生桌面框架。
+- 界面设计与面板方案使用 [open-vetta](https://github.com/openvetta/open-vetta)（Vetta）打磨。
+- 视频源上游与思路参考 [openhongguo](https://github.com/beilunyang/openhongguo)（红果短剧）与 [看剧（kanju1.com）](https://kanju1.com/)。
