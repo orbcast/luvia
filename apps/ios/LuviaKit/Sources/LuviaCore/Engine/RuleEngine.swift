@@ -636,13 +636,13 @@ public final class RuleSource: SourceProvider, Sendable {
         guard let path = render(req.path, scope: scope, anonID: anonID), !path.isEmpty else {
             throw fail(site, .invalidRule, "path \"\(req.path)\" did not resolve")
         }
-        let base = trimTrailingSlash(rule.baseURL)
+        let base = Self.trimTrailingSlash(rule.baseURL)
         var bases = [base]
         let ownPath: Bool
         if path.hasPrefix("/") {
             ownPath = true
             for fb in rule.fallbackBaseURLs {
-                let trimmed = trimTrailingSlash(fb)
+                let trimmed = Self.trimTrailingSlash(fb)
                 if !trimmed.isEmpty && trimmed != base {
                     bases.append(trimmed)
                 }
@@ -743,7 +743,7 @@ public final class RuleSource: SourceProvider, Sendable {
         guard let path = render(spec.request.path, scope: sc, anonID: anonID), !path.isEmpty else {
             throw fail(site, .invalidRule, "session.request.path \"\(spec.request.path)\" did not resolve")
         }
-        let target = trimTrailingSlash(rule.baseURL) + path
+        let target = Self.trimTrailingSlash(rule.baseURL) + path
         let payload = try encodeBody(spec.request.body, scope: sc, anonID: anonID, site: site)
         var headers: [String: String] = [:]
         for header in rule.http.headers {
