@@ -180,22 +180,6 @@ func (v *view) caption() {
 	})
 }
 
-// blurred reports whether the featured still is drawn blurred because its
-// picture is too small for the window.
-func (v *view) blurred() bool {
-	card, ok := v.card()
-	if !ok {
-		return false
-	}
-	art := v.deps.Images.BackdropArt(still(card))
-	if art.Blurred == nil {
-		return false
-	}
-	size := v.size.Get()
-	box := ui.Rect{W: size.Width + 2*bleed, H: max(size.Height, 560) + 2*bleed}
-	return shape.LowRes(art.Sharp, box)
-}
-
 // coverSize is the width of the clear poster beside the title, matching detail.
 func (v *view) coverSize() float32 {
 	if v.size.Get().Width < design.Compact {
@@ -204,18 +188,14 @@ func (v *view) coverSize() float32 {
 	return coverWidth
 }
 
-// coverURL is the clear poster beside the words when the still behind them is
-// blurred for being too low-resolution.
+// coverURL is the poster shown beside the words on the featured hero.
 func (v *view) coverURL() string {
-	if !v.blurred() {
-		return ""
-	}
 	card, _ := v.card()
 	return card.PosterURL
 }
 
-// cover is the small clear poster beside the words when the still behind them
-// is blurred for being too low-resolution.
+// cover is the small clear poster beside the words, regardless of whether the
+// still behind them is sharp or blurred.
 func (v *view) cover() {
 	ui.DynamicOn(v.coverURL, func(url string) {
 		if url == "" {

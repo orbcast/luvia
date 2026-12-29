@@ -370,11 +370,10 @@ func (v *view) danmakuPane() {
 		change(&set)
 		v.SetDanmakuSettings(set)
 	}
-	pane := v.popover(func() string { return v.m().DanmakuSettings() }, 376)
 	head := func(text func() string) ui.Element {
 		return ui.Text(text).Role(ui.RoleHeading).Level(2).Style(design.Body(16, 24, design.Semibold))
 	}
-	pane.Children(func() {
+	v.popover(func() string { return v.m().DanmakuSettings() }, 376, func() {
 		ui.Row().Style(s.Height(36), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(16)).Children(func() {
 			ui.Text(func() string { return v.m().DanmakuEnable() }).
 				Style(design.Body(16, 24, design.Semibold), s.TextColor(design.OnPicture))
