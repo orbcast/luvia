@@ -1,0 +1,255 @@
+import Foundation
+import Network
+import Testing
+@testable import LuviaCacheProxy
+
+@Suite("LuviaCacheProxy Guard, HLS Rewrite, LRU & Loopback Integration")
+struct VideoCacheProxyTests {
+    @Test("ProxyGuard validates tokens in constant time and blocks private/loopback targets")
+    func guardRules() {
+        let token = ProxyGuard.generateToken()
+        #expect(token.count == 32)
+        #expect(ProxyGuard.constantTimeEqual(token, token))
+        #expect(!ProxyGuard.constantTimeEqual(token, String(repeating: "0", count: 32)))
+        #expect(!ProxyGuard.constantTimeEqual("", ""))
+
+        let blocked = [
+            "http://localhost/video.m3u8",
+            "http://sub.localhost:8080/a.ts",
+            "http://127.0.0.1/a.ts",
+            "http://10.0.0.5/a.ts",
+            "http://172.16.0.1/a.ts",
+            "http://192.168.1.2/a.ts",
+            "http://169.254.169.254/latest/meta-data",
+            "http://0.0.0.0/a.ts",
+            "http://[::1]/a.ts",
+            "http://[fe80::1]/a.ts",
+            "http://[fc00::1]/a.ts",
+            "http://[::ffff:127.0.0.1]/a.ts",
+            "file:///etc/passwd",
+        ]
+        for raw in blocked {
+            #expect(throws: ProxyGuardError.self) {
+                try ProxyGuard.validateTarget(URL(string: raw), allowPrivate: false)
+            }
+        }
+
+        #expect(throws: Never.self) {
+            try ProxyGuard.validateTarget(URL(string: "https://cdn.example.com/hls/index.m3u8"), allowPrivate: false)
+        }
+        #expect(throws: Never.self) {
+            try ProxyGuard.validateTarget(URL(string: "http://127.0.0.1:9999/test.m3u8"), allowPrivate: true)
+        }
+    }
+
+    @Test("HLSRewriter rewrites variants, segments, keys and maps and rebinds stale proxy URLs")
+    func hlsRewriteAndRebind() {
+        let playlist = """
+        #EXTM3U
+        #EXT-X-VERSION:3
+        #EXT-X-KEY:METHOD=AES-128,URI="keys/enc.key"
+        #EXT-X-MAP:URI="init.mp4"
+        #EXTINF:5.0,
+        seg0.ts
+        #EXTINF:5.0,
+        https://other.cdn.example.com/seg1.ts
+        """
+        let base = URL(string: "https://cdn.example.com/show/index.m3u8")!
+        let rewritten = HLSRewriter.rewritePlaylist(body: playlist, baseURL: base) { absolute in
+            "http://127.0.0.1:50000/media?t=abc&u=\(absolute)"
+        }
+        #expect(rewritten.contains(#"URI="http://127.0.0.1:50000/media?t=abc&u=https://cdn.example.com/show/keys/enc.key""#))
+        #expect(rewritten.contains(#"URI="http://127.0.0.1:50000/media?t=abc&u=https://cdn.example.com/show/init.mp4""#))
+        #expect(rewritten.contains("http://127.0.0.1:50000/media?t=abc&u=https://cdn.example.com/show/seg0.ts"))
+        #expect(rewritten.contains("http://127.0.0.1:50000/media?t=abc&u=https://other.cdn.example.com/seg1.ts"))
+
+        let refs = HLSRewriter.playlistRefs(playlist)
+        #expect(refs == ["seg0.ts", "https://other.cdn.example.com/seg1.ts"])
+
+        let rebound = HLSRewriter.rebindPlaylist(rewritten) { absolute in
+            "http://127.0.0.1:61000/media?t=newtok&u=\(absolute)"
+        }
+        #expect(rebound.contains("http://127.0.0.1:61000/media?t=newtok&u=https://cdn.example.com/show/seg0.ts"))
+        #expect(!rebound.contains("50000"))
+
+        let unproxied = HLSRewriter.originURL(
+            from: "http://127.0.0.1:61000/media?t=newtok&u=https%3A%2F%2Fcdn.example.com%2Fseg0.ts",
+            proxyBaseURL: "http://127.0.0.1:61000"
+        )
+        #expect(unproxied == "https://cdn.example.com/seg0.ts")
+    }
+
+    @Test("DiskCacheStore evicts unwatched prefetch items before watched LRU entries")
+    func diskCacheLRUAndPrefetchQuota() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("luvia-cache-lru-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let store = DiskCacheStore(directory: dir, maxBytes: 100)
+        // Store watched item (40 bytes)
+        _ = await store.store(rawURL: "https://a.example/w1", data: Data(repeating: 1, count: 40), contentType: "video/mp2t", watched: true)
+        // Store unwatched item (40 bytes) — exceeds 1/4 prefetch share (25 bytes), gets trimmed to stay bounded.
+        _ = await store.store(rawURL: "https://a.example/u1", data: Data(repeating: 2, count: 40), contentType: "video/mp2t", watched: false)
+        // Store another watched item (40 bytes)
+        _ = await store.store(rawURL: "https://a.example/w2", data: Data(repeating: 3, count: 40), contentType: "video/mp2t", watched: true)
+
+        #expect(await store.diskUsageBytes() <= 100)
+        #expect(await store.lookup(rawURL: "https://a.example/w2", markWatched: false) != nil)
+        #expect(await store.lookup(rawURL: "https://a.example/u1", markWatched: false) == nil)
+    }
+
+    @Test("parseRangeHeader handles explicit, open-ended and suffix ranges")
+    func rangeParsing() {
+        let r1 = VideoCacheProxy.parseRangeHeader("bytes=0-9", totalLength: 100)
+        #expect(r1?.start == 0 && r1?.end == 9)
+        let r2 = VideoCacheProxy.parseRangeHeader("bytes=90-", totalLength: 100)
+        #expect(r2?.start == 90 && r2?.end == 99)
+        let r3 = VideoCacheProxy.parseRangeHeader("bytes=-16", totalLength: 100)
+        #expect(r3?.start == 84 && r3?.end == 99)
+        let r4 = VideoCacheProxy.parseRangeHeader("bytes=0-500", totalLength: 100)
+        #expect(r4?.start == 0 && r4?.end == 99)
+        #expect(VideoCacheProxy.parseRangeHeader("bytes=50-10", totalLength: 100) == nil)
+    }
+
+    @Test("Loopback proxy enforces token, passes headers, rewrites HLS, caches segments and serves Range")
+    func loopbackIntegration() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("luvia-cache-it-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let upstream = MockLoopbackOrigin()
+        let upstreamPort = try await upstream.start()
+        defer { upstream.stop() }
+
+        let proxy = VideoCacheProxy(
+            directory: dir,
+            options: VideoCacheProxyOptions(maxBytes: 1024 * 1024, allowPrivate: true)
+        )
+        let base = try await proxy.start()
+        defer { proxy.stop() }
+
+        // 1. Missing token is rejected with 403.
+        let badURL = URL(string: "\(base)/media?t=wrong&u=http://127.0.0.1:\(upstreamPort)/seg0.ts")!
+        let (_, badResp) = try await URLSession.shared.data(from: badURL)
+        #expect((badResp as? HTTPURLResponse)?.statusCode == 403)
+
+        // 2. Fetch HLS playlist with custom Referer header.
+        let playlistOrigin = "http://127.0.0.1:\(upstreamPort)/index.m3u8"
+        let proxiedPlaylist = proxy.proxyURL(for: playlistOrigin, headers: ["Referer": "https://origin.example"])
+        let (playlistData, playlistResp) = try await URLSession.shared.data(from: URL(string: proxiedPlaylist)!)
+        #expect((playlistResp as? HTTPURLResponse)?.statusCode == 200)
+        let playlistText = String(decoding: playlistData, as: UTF8.self)
+        #expect(playlistText.contains("/media?t=\(proxy.sessionToken)"))
+        #expect(upstream.capturedReferers["/index.m3u8"] == "https://origin.example")
+
+        // 3. Extract rewritten segment URL, fetch twice, confirm Range and single upstream hit.
+        let lines = playlistText.components(separatedBy: "\n").filter { !$0.hasPrefix("#") && !$0.isEmpty }
+        #expect(lines.count == 4)
+        let seg0URL = URL(string: lines[0])!
+        let (seg0Data, seg0Resp) = try await URLSession.shared.data(from: seg0URL)
+        #expect((seg0Resp as? HTTPURLResponse)?.statusCode == 200)
+        #expect(seg0Data == Data("SEGMENT-0-BYTES!".utf8))
+        #expect(upstream.capturedReferers["/seg0.ts"] == "https://origin.example")
+
+        var rangeReq = URLRequest(url: seg0URL)
+        rangeReq.setValue("bytes=0-6", forHTTPHeaderField: "Range")
+        let (rangeData, rangeResp) = try await URLSession.shared.data(for: rangeReq)
+        let httpRange = rangeResp as? HTTPURLResponse
+        #expect(httpRange?.statusCode == 206)
+        #expect(httpRange?.value(forHTTPHeaderField: "X-Luvia-Cache") == "HIT")
+        #expect(rangeData == Data("SEGMENT".utf8))
+        #expect(upstream.hitCount(for: "/seg0.ts") == 1)
+
+        // 4. Prefetch warms only leading 3 segments of a second playlist.
+        let nextOrigin = "http://127.0.0.1:\(upstreamPort)/next/index.m3u8"
+        proxy.prefetch(url: nextOrigin, headers: ["Referer": "https://next.example"])
+        try await Task.sleep(nanoseconds: 400_000_000)
+        #expect(upstream.hitCount(for: "/next/s0.ts") == 1)
+        #expect(upstream.hitCount(for: "/next/s1.ts") == 1)
+        #expect(upstream.hitCount(for: "/next/s2.ts") == 1)
+        #expect(upstream.hitCount(for: "/next/s3.ts") == 0)
+    }
+}
+
+private final class MockLoopbackOrigin: @unchecked Sendable {
+    private let lock = NSLock()
+    private var listener: NWListener?
+    private let queue = DispatchQueue(label: "app.luvia.mock.origin")
+    private var hits: [String: Int] = [:]
+    private var referers: [String: String] = [:]
+
+    var capturedReferers: [String: String] {
+        lock.lock()
+        defer { lock.unlock() }
+        return referers
+    }
+
+    func hitCount(for path: String) -> Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return hits[path] ?? 0
+    }
+
+    func start() async throws -> UInt16 {
+        try await withCheckedThrowingContinuation { continuation in
+            do {
+                let params = NWParameters.tcp
+                params.requiredLocalEndpoint = NWEndpoint.hostPort(host: .ipv4(.loopback), port: .any)
+                let newListener = try NWListener(using: params)
+                newListener.stateUpdateHandler = { state in
+                    if case .ready = state, let port = newListener.port?.rawValue {
+                        continuation.resume(returning: port)
+                    } else if case let .failed(err) = state {
+                        continuation.resume(throwing: err)
+                    }
+                }
+                newListener.newConnectionHandler = { [weak self] conn in
+                    conn.start(queue: self?.queue ?? .global())
+                    conn.receive(minimumIncompleteLength: 1, maximumLength: 16 * 1024) { data, _, _, _ in
+                        guard let self, let data else {
+                            conn.cancel()
+                            return
+                        }
+                        let text = String(decoding: data, as: UTF8.self)
+                        let lines = text.components(separatedBy: "\r\n")
+                        let path = lines.first?.split(separator: " ").dropFirst().first.map(String.init) ?? "/"
+                        var ref = ""
+                        for line in lines.dropFirst() {
+                            if line.lowercased().hasPrefix("referer:") {
+                                ref = line.dropFirst("referer:".count).trimmingCharacters(in: .whitespaces)
+                            }
+                        }
+                        self.lock.lock()
+                        self.hits[path, default: 0] += 1
+                        if !ref.isEmpty { self.referers[path] = ref }
+                        self.lock.unlock()
+
+                        let body: Data
+                        let contentType: String
+                        if path == "/index.m3u8" {
+                            body = Data("#EXTM3U\n#EXTINF:5,\nseg0.ts\n#EXTINF:5,\nseg1.ts\n#EXTINF:5,\nseg2.ts\n#EXTINF:5,\nseg3.ts\n".utf8)
+                            contentType = "application/vnd.apple.mpegurl"
+                        } else if path == "/next/index.m3u8" {
+                            body = Data("#EXTM3U\n#EXTINF:5,\ns0.ts\n#EXTINF:5,\ns1.ts\n#EXTINF:5,\ns2.ts\n#EXTINF:5,\ns3.ts\n".utf8)
+                            contentType = "application/vnd.apple.mpegurl"
+                        } else {
+                            body = Data("SEGMENT-0-BYTES!".utf8)
+                            contentType = "video/mp2t"
+                        }
+                        let header = "HTTP/1.1 200 OK\r\nContent-Type: \(contentType)\r\nContent-Length: \(body.count)\r\nConnection: close\r\n\r\n"
+                        var out = Data(header.utf8)
+                        out.append(body)
+                        conn.send(content: out, completion: .contentProcessed { _ in conn.cancel() })
+                    }
+                }
+                self.listener = newListener
+                newListener.start(queue: queue)
+            } catch {
+                continuation.resume(throwing: error)
+            }
+        }
+    }
+
+    func stop() {
+        listener?.cancel()
+        listener = nil
+    }
+}
