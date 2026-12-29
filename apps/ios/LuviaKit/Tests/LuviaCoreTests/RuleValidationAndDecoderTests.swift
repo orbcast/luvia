@@ -112,6 +112,31 @@ struct RuleValidationAndDecoderTests {
         #expect(decrypted == plaintext)
     }
 
+    @Test("RuleLoader discovers sorted environment variable placeholders across rule files")
+    func discoversEnvPlaceholders() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("luvia-env-scan-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let sourceA = root.appendingPathComponent("alpha")
+        let sourceB = root.appendingPathComponent("beta")
+        let ignored = root.appendingPathComponent("_draft")
+        try FileManager.default.createDirectory(at: sourceA, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: sourceB, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: ignored, withIntermediateDirectories: true)
+
+        try "{\"secret\":\"${env:BETA_KEY}\",\"alt\":\"${env:ALPHA_KEY}\"}".write(
+            to: sourceA.appendingPathComponent("rule.json"), atomically: true, encoding: .utf8
+        )
+        try "{\"token\":\"${env:ALPHA_KEY}\"}".write(
+            to: sourceB.appendingPathComponent("rule.json"), atomically: true, encoding: .utf8
+        )
+        try "{\"skip\":\"${env:IGNORED_KEY}\"}".write(
+            to: ignored.appendingPathComponent("rule.json"), atomically: true, encoding: .utf8
+        )
+
+        let discovered = RuleLoader.environmentVariableNames(in: root)
+        #expect(discovered == ["ALPHA_KEY", "BETA_KEY"])
+    }
+
     private func gzipCompress(_ input: Data) throws -> Data {
         var stream = z_stream()
         #expect(deflateInit2_(&stream, Z_DEFAULT_COMPRESSION, Z_DEFLATED, 15 + 16, 8, Z_DEFAULT_STRATEGY, ZLIB_VERSION, Int32(MemoryLayout<z_stream>.size)) == Z_OK)

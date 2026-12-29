@@ -1,0 +1,444 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "action.clear" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Clear" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "清理" } }
+      }
+    },
+    "action.details" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Details" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "详情" } }
+      }
+    },
+    "action.done" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Done" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "完成" } }
+      }
+    },
+    "action.follow" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Follow" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "追剧" } }
+      }
+    },
+    "action.following" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Following" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "已追" } }
+      }
+    },
+    "action.gridView" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Grid view" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "网格视图" } }
+      }
+    },
+    "action.listView" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "List view" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "列表视图" } }
+      }
+    },
+    "action.loadMore" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Load more" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "加载更多" } }
+      }
+    },
+    "action.openSettings" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Open settings" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "打开设置" } }
+      }
+    },
+    "action.retry" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Retry" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "重试" } }
+      }
+    },
+    "action.save" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Save" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "保存" } }
+      }
+    },
+    "action.viewAll" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "View all" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "全部影片" } }
+      }
+    },
+    "category.all" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "All" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "全部" } }
+      }
+    },
+    "category.anime" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Anime" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "动漫" } }
+      }
+    },
+    "category.movie" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Movies" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "电影" } }
+      }
+    },
+    "category.series" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Series" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "剧集" } }
+      }
+    },
+    "category.variety" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Variety" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "综艺" } }
+      }
+    },
+    "detail.comingSoon" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Full episode list and player arrive in the next phase." } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "完整选集与播放器将在下一阶段接入。" } }
+      }
+    },
+    "discover.continueWatching" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Continue Watching" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "继续观看" } }
+      }
+    },
+    "discover.empty" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "No featured titles available" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "暂无推荐内容" } }
+      }
+    },
+    "discover.emptyWeek" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "No updates scheduled for this day." } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "当天暂无更新。" } }
+      }
+    },
+    "discover.noSource" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "No data source configured" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "没有可用数据源" } }
+      }
+    },
+    "discover.noSourceHint" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Add valid rule folders in Files › Luvia › rules or check Settings." } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "请在「文件 › Luvia › rules」中放入有效规则，或检查设置。" } }
+      }
+    },
+    "discover.thisWeek" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "This Week" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "本周追剧" } }
+      }
+    },
+    "error.accessKeyNeeded" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Add an access key in Settings to use this source." } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "在设置里填写访问密钥后即可使用这个数据源。" } }
+      }
+    },
+    "error.discoverFailed" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "This source could not load" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "这个数据源加载失败" } }
+      }
+    },
+    "error.libraryFailed" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Library could not load" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "资源库加载失败" } }
+      }
+    },
+    "error.searchFailed" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Search failed" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "搜索失败" } }
+      }
+    },
+    "following.allShows" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Following" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "全部追剧" } }
+      }
+    },
+    "following.continue" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Continue Watching" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "继续观看" } }
+      }
+    },
+    "following.empty" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Nothing followed yet" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "还没有追剧" } }
+      }
+    },
+    "following.emptyHint" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Follow a title to keep track of it here." } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "在影片页点击追剧，之后会显示在这里。" } }
+      }
+    },
+    "library.empty" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "No titles in this category" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "这里还没有资源" } }
+      }
+    },
+    "library.loadingMore" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Loading more…" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "正在加载更多…" } }
+      }
+    },
+    "search.browseLibrary" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Browse Library" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "浏览资源库" } }
+      }
+    },
+    "search.clear" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Clear search" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "清空搜索" } }
+      }
+    },
+    "search.following" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Following" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "在追" } }
+      }
+    },
+    "search.loading" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Searching…" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "正在搜索…" } }
+      }
+    },
+    "search.noResults" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "No results for \"%@\"" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "没有找到「%@」" } }
+      }
+    },
+    "search.noResultsHint" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Try checking the spelling or another title." } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "检查拼写，或换个片名再搜。" } }
+      }
+    },
+    "search.placeholder" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Search series, movies" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "搜剧集、电影" } }
+      }
+    },
+    "search.recent" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Recent searches" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "最近搜过" } }
+      }
+    },
+    "search.resultCount" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "%d results" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "%d 条结果" } }
+      }
+    },
+    "settings.accessKeyHint" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Stored in this device's Keychain and injected only for matching rules." } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "保存在本机钥匙串中，仅在规则声明需要时注入。" } }
+      }
+    },
+    "settings.accessKeys" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Access keys" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "访问密钥" } }
+      }
+    },
+    "settings.appearance" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Appearance" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "外观" } }
+      }
+    },
+    "settings.appearanceDark" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Dark" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "深色" } }
+      }
+    },
+    "settings.appearanceLight" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Light" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "浅色" } }
+      }
+    },
+    "settings.appearanceSystem" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "System" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "跟随系统" } }
+      }
+    },
+    "settings.artworkCache" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Artwork cache" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "图片缓存" } }
+      }
+    },
+    "settings.cache" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Storage" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "存储" } }
+      }
+    },
+    "settings.dataSource" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Data source" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "数据源" } }
+      }
+    },
+    "settings.groupAppearance" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Appearance and language" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "外观与语言" } }
+      }
+    },
+    "settings.groupSource" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Source and access keys" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "数据源与访问密钥" } }
+      }
+    },
+    "settings.groupVersion" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "App version" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "应用版本" } }
+      }
+    },
+    "settings.keyNotSet" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Not set" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "未填写" } }
+      }
+    },
+    "settings.keyPlaceholder" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Enter key" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "输入密钥" } }
+      }
+    },
+    "settings.keySet" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Set" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "已保存" } }
+      }
+    },
+    "settings.language" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Language" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "语言" } }
+      }
+    },
+    "settings.noKeysDeclared" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Loaded rules do not declare any access keys." } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "当前规则未声明需要访问密钥。" } }
+      }
+    },
+    "settings.version" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Version" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "版本" } }
+      }
+    },
+    "tab.discover" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Discover" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "发现" } }
+      }
+    },
+    "tab.following" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Following" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "追剧" } }
+      }
+    },
+    "tab.library" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Library" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "资源库" } }
+      }
+    },
+    "tab.search" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Search" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "搜索" } }
+      }
+    },
+    "tab.settings" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Settings" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "设置" } }
+      }
+    },
+    "weekday.1" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Mon" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "周一" } }
+      }
+    },
+    "weekday.2" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Tue" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "周二" } }
+      }
+    },
+    "weekday.3" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Wed" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "周三" } }
+      }
+    },
+    "weekday.4" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Thu" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "周四" } }
+      }
+    },
+    "weekday.5" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Fri" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "周五" } }
+      }
+    },
+    "weekday.6" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Sat" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "周六" } }
+      }
+    },
+    "weekday.7" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Sun" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "周日" } }
+      }
+    }
+  },
+  "version" : "1.0"
+}

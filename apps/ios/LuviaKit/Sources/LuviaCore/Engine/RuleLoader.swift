@@ -146,6 +146,34 @@ public enum RuleLoader {
         return bundledDir
     }
 
+    /// Discovers sorted `${env:NAME}` placeholder names referenced by rule files in `directory`.
+    public static func environmentVariableNames(in directory: URL) -> [String] {
+        let fm = FileManager.default
+        guard let entries = try? fm.contentsOfDirectory(
+            at: directory,
+            includingPropertiesForKeys: [.isDirectoryKey],
+            options: []
+        ) else {
+            return []
+        }
+        guard let regex = try? NSRegularExpression(pattern: #"\$\{env:([A-Za-z_][A-Za-z0-9_]*)\}"#) else {
+            return []
+        }
+        var names = Set<String>()
+        for entry in entries {
+            let dirName = entry.lastPathComponent
+            if dirName.hasPrefix(".") || dirName.hasPrefix("_") { continue }
+            let ruleURL = entry.appendingPathComponent(ruleFileName)
+            guard let text = try? String(contentsOf: ruleURL, encoding: .utf8) else { continue }
+            let range = NSRange(text.startIndex..<text.endIndex, in: text)
+            for match in regex.matches(in: text, range: range) {
+                guard let capture = Range(match.range(at: 1), in: text) else { continue }
+                names.insert(String(text[capture]))
+            }
+        }
+        return names.sorted()
+    }
+
     private static func hasRuleSubdirectories(in directory: URL) -> Bool {
         let fm = FileManager.default
         guard let entries = try? fm.contentsOfDirectory(

@@ -10,14 +10,30 @@ let package = Package(
     ],
     products: [
         .library(name: "LuviaCore", targets: ["LuviaCore"]),
+        .library(name: "LuviaMedia", targets: ["LuviaMedia"]),
+        .library(name: "LuviaDesign", targets: ["LuviaDesign"]),
     ],
     targets: [
         .target(
             name: "LuviaCore"
         ),
+        .target(
+            name: "LuviaMedia"
+        ),
+        .target(
+            name: "LuviaDesign"
+        ),
         .testTarget(
             name: "LuviaCoreTests",
             dependencies: ["LuviaCore"]
+        ),
+        .testTarget(
+            name: "LuviaMediaTests",
+            dependencies: ["LuviaMedia"]
+        ),
+        .testTarget(
+            name: "LuviaDesignTests",
+            dependencies: ["LuviaDesign"]
         ),
     ]
 )
