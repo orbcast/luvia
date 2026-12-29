@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"image"
 	"time"
 
 	"luvia/apps/desktop/internal/appshell"
@@ -10,6 +11,7 @@ import (
 	"luvia/apps/desktop/internal/detail"
 	"luvia/apps/desktop/internal/following"
 	"luvia/apps/desktop/internal/home"
+	"luvia/apps/desktop/internal/media"
 	"luvia/apps/desktop/internal/player"
 	"luvia/apps/desktop/internal/search"
 	"luvia/apps/desktop/internal/settings"
@@ -18,7 +20,10 @@ import (
 )
 
 // slideTime is how long the Discover page stays on a title.
-const slideTime = 6 * time.Second
+const (
+	slideTime        = 6 * time.Second
+	exitFrameMaxSide = 640
+)
 
 // pageSet is every screen that reads the chosen source. A switch builds a new
 // set instead of handing the old pages a new source: what a page shows came from
@@ -70,11 +75,17 @@ func newPageSet(a *application) *pageSet {
 		// The comments a rule carries are usually reviews, which have no
 		// moment to be laid over the picture at. The lookup is what gives the
 		// layer something to draw.
-		Danmaku:       danmaku.NewBilibili(nil),
-		Back:          a.player.close,
-		Buttons:       a.buttons,
-		Window:        func() titlebar.Window { return a.player.native },
-		Shape:         a.player.follow,
+		Danmaku: danmaku.NewBilibili(nil),
+		Back:    a.player.close,
+		Buttons: a.buttons,
+		Window:  func() titlebar.Window { return a.player.native },
+		Shape:   a.player.follow,
+		SaveFrame: func(ref source.Ref, img image.Image) {
+			thumb := media.ShrinkImage(img, exitFrameMaxSide)
+			if path := p.shelf.SaveFrame(ref, thumb); path != "" {
+				p.images.PutLocal(path, thumb)
+			}
+		},
 		SetFullScreen: a.player.setFullScreen,
 		SetMini:       a.player.setMini,
 		SetPinned:     a.player.setPinned,

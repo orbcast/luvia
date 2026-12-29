@@ -104,6 +104,10 @@
   "@continueWatching": {
     "description": "Discover section listing unfinished playback"
   },
+  "removeContinue": "Remove from Continue Watching",
+  "@removeContinue": {
+    "description": "Button that removes an item from Continue Watching"
+  },
   "viewAll": "View all",
   "@viewAll": {
     "description": "Link to the full list of a Discover section"

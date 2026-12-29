@@ -1,6 +1,7 @@
 package home
 
 import (
+	"log"
 	"strconv"
 	"time"
 
@@ -122,9 +123,18 @@ func (v *view) continues() {
 		ui.Show(func() bool { return len(list()) > 0 }, func() {
 			ui.Box().Style(s.GapX(float32(20)), s.Columns(func() s.TrackList { return s.Repeat(across.Get(), s.Fr(1)) })).Children(func() {
 				ui.For(list, library.Progress.Same, func(p library.Progress) {
+					frame := v.deps.Shelf.FramePath(p)
+					remove := func() {
+						if frame != "" {
+							v.deps.Images.DropLocal(frame)
+						}
+						if err := v.deps.Shelf.Forget(p.Media); err != nil {
+							log.Printf("continue_remove_failed: %v", err)
+						}
+					}
 					ui.Column().Style(s.MinWidth(0)).Children(func() {
 						ui.Box().Style(s.Height(164), s.Width(s.Fill)).Children(func() {
-							poster.Still{Images: v.deps.Images, Progress: p, Play: v.deps.Play}.View()
+							poster.Still{Images: v.deps.Images, Progress: p, Frame: frame, Play: v.deps.Play, Remove: remove}.View()
 						})
 						ui.Row().Style(s.MarginTop(12), s.Gap(12), s.Align(s.Baseline), s.Justify(s.SpaceBetween)).Children(func() {
 							ui.Text(p.Title).Style(design.Body(15, 22.5, design.Semibold), s.TextColor(design.Ink), s.SingleLine(true))

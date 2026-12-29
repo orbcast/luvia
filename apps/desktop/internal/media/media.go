@@ -56,8 +56,9 @@ const (
 // picture names one decoding of an artwork: a cover and a full-window still of
 // the same URL are decoded apart, each no larger than it shows.
 type picture struct {
-	url  string
-	side int
+	url   string
+	side  int
+	local bool
 }
 
 // Art holds a decoded artwork and a small, heavily blurred copy used when the
@@ -75,6 +76,8 @@ type entry struct {
 	loading    bool
 	restorable bool
 	released   bool
+	// gen drops an in-flight disk load superseded by PutLocal or DropLocal.
+	gen uint64
 	// changed notifies only bindings waiting on this specific artwork, so an
 	// unrelated load or eviction never invalidates or reloads other cards.
 	changed *ui.Signal[int]
@@ -168,7 +171,7 @@ func (l *Loader) Cover(url string) *ui.Bitmap {
 // CoverArt returns the sharp and blurred cover bitmaps at url once decoded, and
 // starts loading otherwise.
 func (l *Loader) CoverArt(url string) Art {
-	e := l.look(picture{url, l.maxSide})
+	e := l.look(picture{url: url, side: l.maxSide})
 	return Art{Sharp: e.bitmap, Blurred: e.blurred}
 }
 
@@ -179,7 +182,7 @@ func (l *Loader) Backdrop(url string) *ui.Bitmap {
 
 // BackdropArt is CoverArt for a picture filling the window.
 func (l *Loader) BackdropArt(url string) Art {
-	e := l.look(picture{url, backdropSide})
+	e := l.look(picture{url: url, side: backdropSide})
 	return Art{Sharp: e.bitmap, Blurred: e.blurred}
 }
 
@@ -187,23 +190,107 @@ func (l *Loader) BackdropArt(url string) Art {
 // shown, restoring them from the local disk cache if a renderer ever needs them
 // again. Call on the main thread after first paint.
 func (l *Loader) ReleaseCover(url string, b *ui.Bitmap) {
-	l.release(picture{url, l.maxSide}, b)
+	l.release(picture{url: url, side: l.maxSide}, b)
 }
 
 // ReleaseBackdrop drops the CPU pixels of a decoded backdrop bitmap once it has
 // been shown, restoring them from the local disk cache if needed. Call on the
 // main thread after first paint.
 func (l *Loader) ReleaseBackdrop(url string, b *ui.Bitmap) {
-	l.release(picture{url, backdropSide}, b)
+	l.release(picture{url: url, side: backdropSide}, b)
+}
+
+// LocalArt returns the sharp and blurred bitmaps decoded from a local file
+// path, starting a background read when it has not been loaded yet.
+func (l *Loader) LocalArt(path string) Art {
+	e := l.look(picture{url: path, side: l.maxSide, local: true})
+	return Art{Sharp: e.bitmap, Blurred: e.blurred}
+}
+
+// LocalFailed reports whether the local image at path could not be loaded.
+func (l *Loader) LocalFailed(path string) bool {
+	return l.failed(picture{url: path, side: l.maxSide, local: true})
+}
+
+// PutLocal replaces the cached bitmap for a local file path immediately, so a
+// freshly captured video exit frame shows before or without a disk re-read.
+// Call on the main thread.
+func (l *Loader) PutLocal(path string, img image.Image) {
+	if path == "" || img == nil {
+		return
+	}
+	scaled := shrinkImage(img, l.maxSide)
+	art := decoded{bitmap: ui.NewBitmap(scaled), blurred: blurImage(scaled), room: RoomOf(scaled)}
+	key := picture{url: path, side: l.maxSide, local: true}
+	l.mu.Lock()
+	e, ok := l.entries[key]
+	if !ok {
+		e = &entry{changed: ui.NewSignal(0)}
+		l.entries[key] = e
+	}
+	e.gen++
+	if e.bitmap != nil {
+		l.held -= e.size
+		e.size = 0
+	}
+	e.bitmap, e.blurred, e.room, e.err, e.loading, e.restorable, e.released = art.bitmap, art.blurred, art.room, nil, false, false, false
+	e.used = time.Now()
+	if art.bitmap != nil {
+		width, height := art.bitmap.Size()
+		e.size = int64(width) * int64(height) * 4
+		l.held += e.size
+		l.trim(e)
+	}
+	ch := e.changed
+	l.mu.Unlock()
+	if ch != nil {
+		ch.Update(func(n int) int { return n + 1 })
+	}
+}
+
+// DropLocal removes a local file entry from the in-memory cache.
+func (l *Loader) DropLocal(path string) {
+	if path == "" {
+		return
+	}
+	key := picture{url: path, side: l.maxSide, local: true}
+	var ch *ui.Signal[int]
+	l.mu.Lock()
+	e, ok := l.entries[key]
+	if ok {
+		e.gen++
+		l.held -= e.size
+		ch = e.changed
+		delete(l.entries, key)
+	}
+	l.mu.Unlock()
+	if ch != nil {
+		ch.Update(func(n int) int { return n + 1 })
+	}
+	if ok {
+		l.failedVer.Update(func(n int) int { return n + 1 })
+	}
+}
+
+// ReleaseLocal drops the CPU pixels of a local bitmap once it has been shown,
+// restoring them directly from path if needed again.
+func (l *Loader) ReleaseLocal(path string, b *ui.Bitmap) {
+	l.release(picture{url: path, side: l.maxSide, local: true}, b)
 }
 
 func (l *Loader) release(key picture, b *ui.Bitmap) {
-	if key.url == "" || b == nil || l.dir == "" || l.maxBytes <= 0 {
+	if key.url == "" || b == nil {
 		return
 	}
-	path := l.cachePath(key.url)
-	if path == "" {
-		return
+	path := key.url
+	if !key.local {
+		if l.dir == "" || l.maxBytes <= 0 {
+			return
+		}
+		path = l.cachePath(key.url)
+		if path == "" {
+			return
+		}
 	}
 	l.mu.Lock()
 	e := l.entries[key]
@@ -225,7 +312,7 @@ func (l *Loader) release(key picture, b *ui.Bitmap) {
 // Room returns the page color drawn from the artwork at url, the zero Room until
 // the artwork is decoded.
 func (l *Loader) Room(url string) Room {
-	return l.look(picture{url, l.maxSide}).room
+	return l.look(picture{url: url, side: l.maxSide}).room
 }
 
 // look returns what is known of a picture, subscribing only to that picture's
@@ -247,20 +334,25 @@ func (l *Loader) look(key picture) entry {
 	}
 	ch := ui.NewSignal(0)
 	e := &entry{loading: true, used: time.Now(), changed: ch}
+	gen := e.gen
 	l.entries[key] = e
 	l.mu.Unlock()
 	ch.Get()
-	go l.load(key, e)
+	go l.load(key, e, gen)
 	return entry{}
 }
 
 // Failed reports whether the cover at url could not be loaded.
 func (l *Loader) Failed(url string) bool {
-	if url == "" {
+	return l.failed(picture{url: url, side: l.maxSide})
+}
+
+func (l *Loader) failed(key picture) bool {
+	if key.url == "" {
 		return false
 	}
 	l.mu.Lock()
-	if e, ok := l.entries[picture{url, l.maxSide}]; ok {
+	if e, ok := l.entries[key]; ok {
 		ch, failed := e.changed, e.err != nil
 		l.mu.Unlock()
 		if ch != nil {
@@ -273,16 +365,27 @@ func (l *Loader) Failed(url string) bool {
 	return false
 }
 
-func (l *Loader) load(key picture, e *entry) {
-	l.sem <- struct{}{}
-	data, err := l.bytes(key.url)
-	<-l.sem
+func (l *Loader) load(key picture, e *entry, gen uint64) {
+	var (
+		data []byte
+		err  error
+	)
+	if key.local {
+		data, err = os.ReadFile(key.url)
+		if err == nil && len(data) == 0 {
+			err = fmt.Errorf("artwork %s: empty file", key.url)
+		}
+	} else {
+		l.sem <- struct{}{}
+		data, err = l.bytes(key.url)
+		<-l.sem
+	}
 	if err != nil {
-		l.publish(func() { l.finish(e, decoded{}, err) })
+		l.publish(func() { l.finish(e, gen, decoded{}, err) })
 		return
 	}
 	art, err := decode(data, key.side)
-	l.publish(func() { l.finish(e, art, err) })
+	l.publish(func() { l.finish(e, gen, art, err) })
 }
 
 // publish hands a finished load to the main thread, where signals change.
@@ -438,9 +541,13 @@ func (l *Loader) evict(keep string) {
 	}
 }
 
-func (l *Loader) finish(e *entry, art decoded, err error) {
+func (l *Loader) finish(e *entry, gen uint64, art decoded, err error) {
 	bitmap := art.bitmap
 	l.mu.Lock()
+	if e.gen != gen {
+		l.mu.Unlock()
+		return
+	}
 	e.bitmap, e.blurred, e.room, e.err, e.loading, e.restorable = bitmap, art.blurred, art.room, err, false, art.restorable
 	e.used = time.Now()
 	if bitmap != nil {

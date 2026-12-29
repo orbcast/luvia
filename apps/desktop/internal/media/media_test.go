@@ -334,7 +334,9 @@ func TestBackdropsDoNotPushCoversOut(t *testing.T) {
 
 	loader.mu.Lock()
 	defer loader.mu.Unlock()
-	kept := func(path string, side int) bool { return loader.entries[picture{server.URL + path, side}] != nil }
+	kept := func(path string, side int) bool {
+		return loader.entries[picture{url: server.URL + path, side: side}] != nil
+	}
 	for path, want := range map[string]bool{"/1.png": false, "/2.png": false, "/3.png": true, "/4.png": true, "/5.png": true} {
 		if kept(path, backdropSide) != want {
 			t.Errorf("backdrop %s kept: %v, want %v", path, !want, want)
@@ -461,7 +463,7 @@ func TestReleaseCoverDropsAndRestoresFromDisk(t *testing.T) {
 	loader.ReleaseCover(url, bmp) // idempotent
 
 	loader.mu.Lock()
-	e := loader.entries[picture{url, loader.maxSide}]
+	e := loader.entries[picture{url: url, side: loader.maxSide}]
 	released := e != nil && e.released
 	loader.mu.Unlock()
 	if !released {
@@ -500,7 +502,7 @@ func TestBackdropsRespectSeparateBudgetFromCovers(t *testing.T) {
 	wait(t, changed)
 
 	loader.mu.Lock()
-	coverKept := loader.entries[picture{server.URL + "/cover.png", loader.maxSide}] != nil
+	coverKept := loader.entries[picture{url: server.URL + "/cover.png", side: loader.maxSide}] != nil
 	loader.mu.Unlock()
 	if !coverKept {
 		t.Fatal("backdrops pushed cover out of the cover budget")
@@ -514,5 +516,47 @@ func TestNewUsesTimeoutClientByDefault(t *testing.T) {
 	}
 	if loader.client.Timeout != defaultClientTimeout {
 		t.Fatalf("default client.Timeout = %v, want %v", loader.client.Timeout, defaultClientTimeout)
+	}
+}
+
+func TestLocalArtLoadsPutsAndDrops(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "frame.png")
+	if err := os.WriteFile(path, artwork(t), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	loader, changed := newLoader(t, dir, http.DefaultClient)
+	if art := loader.LocalArt(path); art.Sharp != nil {
+		t.Fatal("first read must load asynchronously")
+	}
+	wait(t, changed)
+	art := loader.LocalArt(path)
+	if art.Sharp == nil || loader.LocalFailed(path) {
+		t.Fatalf("expected loaded local art, got %+v failed=%v", art, loader.LocalFailed(path))
+	}
+
+	// PutLocal overrides immediately even when the file is later removed.
+	red := image.NewRGBA(image.Rect(0, 0, 8, 6))
+	red.SetRGBA(0, 0, color.RGBA{R: 255, A: 255})
+	loader.PutLocal(path, red)
+	got := loader.LocalArt(path).Sharp
+	if got == nil {
+		t.Fatal("PutLocal must populate the entry immediately")
+	}
+	if w, h := got.Size(); w != 8 || h != 6 {
+		t.Fatalf("PutLocal bitmap size = %dx%d, want 8x6", w, h)
+	}
+
+	// DropLocal forgets the entry so a missing file now fails cleanly.
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	loader.DropLocal(path)
+	if art := loader.LocalArt(path); art.Sharp != nil {
+		t.Fatal("dropped local art should reload")
+	}
+	wait(t, changed)
+	if !loader.LocalFailed(path) {
+		t.Fatal("missing local file must report LocalFailed")
 	}
 }

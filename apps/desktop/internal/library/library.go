@@ -4,6 +4,8 @@
 package library
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -21,10 +23,22 @@ type Progress struct {
 	Media     source.Ref
 	Title     string
 	PosterURL string
+	// Frame is the basename of the saved exit-frame image inside the library's
+	// frames directory, empty until a playback exited with a picture.
+	Frame     string
 	Episode   source.Episode
 	Position  time.Duration
 	Duration  time.Duration
 	UpdatedAt time.Time
+}
+
+// FrameFile returns the stable basename for ref's saved exit-frame image.
+func FrameFile(ref source.Ref) string {
+	if ref.IsZero() {
+		return ""
+	}
+	sum := sha256.Sum256([]byte(ref.String()))
+	return hex.EncodeToString(sum[:]) + ".jpg"
 }
 
 // Remaining reports the part of the episode still ahead, never negative.
@@ -81,6 +95,7 @@ type storedProgress struct {
 	Media     source.Ref    `json:"media"`
 	Title     string        `json:"title,omitempty"`
 	PosterURL string        `json:"posterUrl,omitempty"`
+	Frame     string        `json:"frame,omitempty"`
 	Episode   storedEpisode `json:"episode"`
 	Position  int64         `json:"positionMs"`
 	Duration  int64         `json:"durationMs,omitempty"`
@@ -144,7 +159,7 @@ func Open(path string) (*Store, error) {
 
 func (s storedProgress) progress() (Progress, error) {
 	return Progress{
-		Media: s.Media, Title: s.Title, PosterURL: s.PosterURL,
+		Media: s.Media, Title: s.Title, PosterURL: s.PosterURL, Frame: s.Frame,
 		Episode: source.Episode{
 			Media: s.Episode.Media, ID: s.Episode.ID, Number: s.Episode.Number,
 			Title: s.Episode.Title, Payload: s.Episode.Payload,
@@ -153,6 +168,14 @@ func (s storedProgress) progress() (Progress, error) {
 		Duration:  time.Duration(s.Duration) * time.Millisecond,
 		UpdatedAt: s.UpdatedAt,
 	}, nil
+}
+
+// Dir returns the directory holding the library file, or empty when in memory.
+func (s *Store) Dir() string {
+	if s == nil || s.path == "" {
+		return ""
+	}
+	return filepath.Dir(s.path)
 }
 
 // Snapshot copies the current state, newest first.
@@ -258,7 +281,7 @@ func (s *Store) saveLocked() error {
 	disk.Version = formatVersion
 	for _, p := range s.items {
 		stored := storedProgress{
-			Media: p.Media, Title: p.Title, PosterURL: p.PosterURL,
+			Media: p.Media, Title: p.Title, PosterURL: p.PosterURL, Frame: p.Frame,
 			Episode: storedEpisode{
 				Media: p.Episode.Media, ID: p.Episode.ID, Number: p.Episode.Number,
 				Title: p.Episode.Title, Payload: p.Episode.Payload,

@@ -38,21 +38,33 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  luviakit:
-    name: LuviaKit tests
+  test-and-build:
+    name: LuviaKit tests & Simulator build
     runs-on: macos-26
     steps:
       - uses: actions/checkout@v5
-      - name: Run swift test with coverage
+      - name: Run LuviaKit tests with coverage
         working-directory: apps/ios/LuviaKit
         run: swift test --enable-code-coverage
-
-  simulator-build:
-    name: iOS Simulator build
-    runs-on: macos-26
-    needs: luviakit
-    steps:
-      - uses: actions/checkout@v5
+      - name: Summarize code coverage
+        working-directory: apps/ios/LuviaKit
+        run: |
+          set -euo pipefail
+          bin_path="$(swift build --show-bin-path)"
+          profdata="$(find .build -name 'default.profdata' | head -n 1 || true)"
+          test_binary="$(find "${bin_path}" -path '*.xctest/Contents/MacOS/*' -type f | head -n 1 || true)"
+          if [[ -n "${profdata}" && -n "${test_binary}" ]]; then
+            {
+              echo "### LuviaKit Coverage"
+              echo '```text'
+              xcrun llvm-cov report "${test_binary}" \
+                -instr-profile="${profdata}" \
+                -ignore-filename-regex='(\.build|Tests)/'
+              echo '```'
+            } | tee -a "${GITHUB_STEP_SUMMARY}"
+          else
+            echo "Coverage artifacts not found; skipping summary."
+          fi
       - name: Install XcodeGen
         run: |
           if ! command -v xcodegen >/dev/null 2>&1; then
@@ -74,7 +86,7 @@ jobs:
   unsigned-ipa:
     name: Unsigned IPA archive
     runs-on: macos-26
-    needs: simulator-build
+    needs: test-and-build
     if: startsWith(github.ref, 'refs/tags/ios-v') || (github.event_name == 'workflow_dispatch' && inputs.package_ipa)
     steps:
       - uses: actions/checkout@v5
