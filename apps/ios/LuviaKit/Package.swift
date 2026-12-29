@@ -12,6 +12,8 @@ let package = Package(
         .library(name: "LuviaCore", targets: ["LuviaCore"]),
         .library(name: "LuviaMedia", targets: ["LuviaMedia"]),
         .library(name: "LuviaDesign", targets: ["LuviaDesign"]),
+        .library(name: "LuviaCacheProxy", targets: ["LuviaCacheProxy"]),
+        .library(name: "LuviaPlayer", targets: ["LuviaPlayer"]),
     ],
     targets: [
         .target(
@@ -22,6 +24,13 @@ let package = Package(
         ),
         .target(
             name: "LuviaDesign"
+        ),
+        .target(
+            name: "LuviaCacheProxy"
+        ),
+        .target(
+            name: "LuviaPlayer",
+            dependencies: ["LuviaCore", "LuviaCacheProxy"]
         ),
         .testTarget(
             name: "LuviaCoreTests",
@@ -34,6 +43,14 @@ let package = Package(
         .testTarget(
             name: "LuviaDesignTests",
             dependencies: ["LuviaDesign"]
+        ),
+        .testTarget(
+            name: "LuviaCacheProxyTests",
+            dependencies: ["LuviaCacheProxy"]
+        ),
+        .testTarget(
+            name: "LuviaPlayerTests",
+            dependencies: ["LuviaPlayer", "LuviaCore"]
         ),
     ]
 )
