@@ -86,7 +86,7 @@ func TestDiscoverShowsTheFeaturedTitle(t *testing.T) {
 	}
 }
 
-func TestDiscoverShowsCoverBesideABlurredStill(t *testing.T) {
+func TestDiscoverShowsCoverOnHero(t *testing.T) {
 	solid := func(w, h int, c color.RGBA) []byte {
 		img := image.NewRGBA(image.Rect(0, 0, w, h))
 		for i := 0; i < len(img.Pix); i += 4 {
@@ -148,20 +148,24 @@ func TestDiscoverShowsCoverBesideABlurredStill(t *testing.T) {
 		return tt, box
 	}
 	for _, tc := range []struct {
+		backdropW, backdropH int
 		width, height, cover float32
 		stacked              bool
 	}{
-		{1440, 900, 244, false},
-		{1000, 900, 180, false},
-		{400, 760, 180, true},
+		{300, 200, 1440, 900, 244, false},
+		{1920, 1080, 1440, 900, 244, false},
+		{300, 200, 1000, 900, 180, false},
+		{1920, 1080, 1000, 900, 180, false},
+		{300, 200, 400, 760, 180, true},
+		{1920, 1080, 400, 760, 180, true},
 	} {
-		tt, box := render(300, 200, int(tc.width), int(tc.height))
+		tt, box := render(tc.backdropW, tc.backdropH, int(tc.width), int(tc.height))
 		skew := 4*box.Dx() - 3*box.Dy()
 		if skew < 0 {
 			skew = -skew
 		}
 		if box.Empty() || skew > 4 {
-			t.Fatalf("at %v, low-res still did not show a 3:4 clear cover: %v", tc.width, box)
+			t.Fatalf("at %v (backdrop %dx%d), hero did not show a 3:4 clear cover: %v", tc.width, tc.backdropW, tc.backdropH, box)
 		}
 		k := float32(tt.Image().Bounds().Dx()) / tc.width
 		got := ui.Rect{X: float32(box.Min.X) / k, Y: float32(box.Min.Y) / k,
@@ -171,25 +175,22 @@ func TestDiscoverShowsCoverBesideABlurredStill(t *testing.T) {
 			t.Fatal("no title")
 		}
 		if got.X != design.PageGutter(tc.width) || got.W < tc.cover-1 || got.W > tc.cover+1 {
-			t.Fatalf("at %v, cover at %v, want width %v at the gutter", tc.width, got, tc.cover)
+			t.Fatalf("at %v (backdrop %dx%d), cover at %v, want width %v at the gutter", tc.width, tc.backdropW, tc.backdropH, got, tc.cover)
 		}
 		if tc.stacked {
 			if got.Y+got.H > title.Bounds.Y+2 {
-				t.Fatalf("at %v, cover at %v overlaps title at %v", tc.width, got, title.Bounds)
+				t.Fatalf("at %v (backdrop %dx%d), cover at %v overlaps title at %v", tc.width, tc.backdropW, tc.backdropH, got, title.Bounds)
 			}
 			continue
 		}
 		gap := title.Bounds.X - (got.X + got.W)
 		if gap < 42 || gap > 46 {
-			t.Fatalf("at %v, cover and title are %v apart: %v, title %v", tc.width, gap, got, title.Bounds)
+			t.Fatalf("at %v (backdrop %dx%d), cover and title are %v apart: %v, title %v", tc.width, tc.backdropW, tc.backdropH, gap, got, title.Bounds)
 		}
 		play := find(t, tt, english.PlayAction())
 		if bottom := got.Y + got.H; bottom < play.Y+play.H-2 || bottom > play.Y+play.H+2 {
-			t.Fatalf("at %v, cover bottom %v does not align with actions bottom %v", tc.width, bottom, play.Y+play.H)
+			t.Fatalf("at %v (backdrop %dx%d), cover bottom %v does not align with actions bottom %v", tc.width, tc.backdropW, tc.backdropH, bottom, play.Y+play.H)
 		}
-	}
-	if _, box := render(1920, 1080, 1440, 900); !box.Empty() {
-		t.Fatalf("sharp still showed the cover anyway: %v", box)
 	}
 }
 
