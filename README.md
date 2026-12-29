@@ -7,6 +7,10 @@ Luvia 是一个视频播放器项目，按独立应用和共享能力组织代�
 
 当前可运行代码是 Go + [MyGo](https://mygo.run) 桌面框架，已实现顶部导航、系统菜单、主题和语言选择，以及发现、资源库、追剧、搜索、设置、详情与播放页面，视频播放走来源规则解析与系统视频组件。该应用采用 MyGo 自绘的原生 UI，不加载网页、不使用 WebView；目前没有 Swift 工程。应用导航与新增应用约定见 [apps/README.md](apps/README.md)，桌面使用说明见 [apps/desktop/README.md](apps/desktop/README.md)。以下环境、命令和 MyGo 开发说明均针对当前桌面应用。
 
+> [!CAUTION]
+> 本项目是源码完全公开、非盈利的学习与交流项目——不提供任何付费功能，也不接受打赏或商业授权（协议为源码可用的 [MITNC-1.0](LICENSE)）。<br>
+> 仅供学习，请支持正版资源！！！
+
 ## 环境要求
 
 - Go 1.27 或更高版本（`go version` 检查；低版本会由 `GOTOOLCHAIN=auto` 自动切换）。
