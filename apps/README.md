@@ -7,9 +7,10 @@ Luvia 是一个视频播放器。`apps/` 主要按可独立运行、构建与发
 | 目录 | 技术栈 | 当前功能与入口 |
 | --- | --- | --- |
 | [desktop/](desktop/README.md) | Go + MyGo 原生 UI | 已实现导航、系统菜单和空业务区的应用框架，尚未实现视频播放；开发与验证见应用 README，编码约束见 [AGENTS.md](desktop/AGENTS.md) |
+| [ios/](ios/README.md) | Swift 6 + SwiftUI | 原生 iOS 端（iOS 18+，iPhone 与 iPad 同步适配，免费 Apple ID 自签）；Phase 1 骨架与 `LuviaCore`，验证见 [README.md](ios/README.md) 与 [AGENTS.md](ios/AGENTS.md) |
 | [luvia-rules/](luvia-rules/README.md) | 源规则与资源源 | 维护播放器所用的源规则与资源源；目前仅有说明，未来随时可能迁移到独立仓库，不是可运行应用 |
 
-Swift / SwiftUI 等是未来可选技术栈，目前没有对应工程。只有明确需求后才新建应用，不预建空项目。
+其他平台（如 macOS 原生端、Android）目前没有对应工程；新增应用前须先明确需求，不预建空项目。
 
 ## 新增应用
 
