@@ -31,6 +31,11 @@ const (
 	// playScale is how much closer a playing picture stands than a paused one.
 	playScale = 1.03
 	barLine   = 52
+	// popoverGap keeps popovers clear of the header and window buttons, and
+	// popoverBottom lifts them above the progress track and controls row from
+	// the bottom of the footer column.
+	popoverGap    = 12
+	popoverBottom = 140
 	// The first row lies closer to the window's edges than the last: the
 	// window's buttons stand in it, macOS's lights at its left.
 	headX, headY     = 24, 14
@@ -526,17 +531,30 @@ func (v *view) glass(el ui.Element, o shape.Outline) ui.Element {
 		Tone: shape.Solid(design.PictureGlass)})
 }
 
-// popover is a glass panel over the controls that open it.
-func (v *view) popover(label func() string, width float32) ui.Element {
+// popoverMaxHeight keeps a popover below the header/window buttons and above
+// the progress track, however short the window is.
+func (v *view) popoverMaxHeight() float32 {
+	top := max(headY+barLine, v.bar.Get().Height) + popoverGap
+	return max(0, v.size.Get().Height-top-(edgeY+popoverBottom))
+}
+
+// popover is a glass panel over the controls that open it. It caps its height
+// to stay below the header and scrolls when the window is shorter than its
+// content.
+func (v *view) popover(label func() string, width float32, content func()) {
 	pane := ui.Column().Role(ui.RoleGroup).Label(label).Style(
-		s.Position(s.Absolute), s.Right(0), s.Bottom(128), s.Width(func() float32 { return min(width, v.size.Get().Width-2*v.edge()) }),
+		s.Position(s.Absolute), s.Right(v.edge), s.Bottom(popoverBottom),
+		s.Width(func() float32 { return min(width, v.size.Get().Width-2*v.edge()) }),
+		s.MaxHeight(v.popoverMaxHeight),
 		s.Padding(20), s.Origin(0.4, 1), s.TextColor(design.OnPicture),
 		s.Enter(s.Opacity(0), s.Scale(0.8), s.Y(20)), s.Exit(s.Opacity(0), s.Scale(0.9), s.Y(12)),
 		ui.Animate(&ui.Transition{Animation: design.Water, Pose: true, Opacity: true}))
 	pane.OnPressInside(func() {})
 	shape.Glaze(pane, shape.Pane{Outline: shape.Round(30), Blur: design.BlurPane, Lift: 30,
 		Tone: shape.Solid(design.PictureInk.Alpha(0.8))})
-	return pane
+	pane.Children(func() {
+		ui.ScrollView().Style(s.Grow(1), s.MinHeight(0)).Children(content)
+	})
 }
 
 // chrome is everything over the picture that leaves with the idle pointer. The
@@ -680,15 +698,13 @@ func (v *view) footer() {
 			v.playButton()
 			v.tool(toolSpec{big: true, icon: named("rewind-forward-10"), label: func() string { return v.m().Forward10() }, click: func() { v.SeekBy(seekStep) }})
 		})
-		// The settings pane hangs from the row the bar is in, not from the bar:
-		// a pane of glass cuts off what lies outside it.
-		ui.Box().Children(func() {
-			bar := ui.Row().Style(s.Height(barLine), s.PaddingX(8), s.Gap(4), s.Align(s.Center))
-			v.glass(bar, barOutline).Children(v.tools)
-			ui.Show(v.danmakuOpen.Get, v.danmakuPane)
-			ui.Show(v.settingsOpen.Get, v.videoSettingsPane)
-		})
+		bar := ui.Row().Style(s.Height(barLine), s.PaddingX(8), s.Gap(4), s.Align(s.Center))
+		v.glass(bar, barOutline).Children(v.tools)
 	})
+	// Popovers hang from the footer column so they stay right-aligned even when
+	// the controls row wraps, and never get clipped by the glass toolbar.
+	ui.Show(v.danmakuOpen.Get, v.danmakuPane)
+	ui.Show(v.settingsOpen.Get, v.videoSettingsPane)
 }
 
 func (v *view) tools() {

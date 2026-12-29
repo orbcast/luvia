@@ -10,10 +10,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
 	"luvia/apps/desktop/internal/danmaku"
+	"luvia/apps/desktop/internal/design"
 	"luvia/apps/desktop/internal/source"
+	"luvia/apps/desktop/internal/titlebar"
 )
 
 // burst are comments that all come at once, mixing scrolling and pinned modes.
@@ -737,4 +740,99 @@ func TestDanmakuSettingsPane(t *testing.T) {
 	if strings.Contains(strings.Join(st.tt.Texts(), " "), "%!") {
 		t.Fatal("a level is badly written")
 	}
+}
+
+func TestDanmakuPopoverFitsWindowAndResizes(t *testing.T) {
+	st := set(t, newFilm(t, season(1)), func(d *Deps) {
+		d.Buttons = mygoButtons()
+		d.Window = func() titlebar.Window { return nil }
+	})
+	st.page.Open(source.Detail{Ref: filmRef, Title: "Edgerunners", Year: 2026, Kind: source.Anime}, season(1), 0, "")
+	st.show(1016, 508, true)
+	st.settle()
+
+	st.click(english.DanmakuLabel())
+	st.tt.Advance(time.Second)
+
+	headerBottom := float32(headY + barLine)
+	for _, size := range [][2]float32{
+		{1016, 508},
+		{1512, 756},
+		{1440, 900},
+		{400, 400},
+		{1016, 508},
+	} {
+		w, h := size[0], size[1]
+		st.tt.Resize(w, h)
+		st.tt.Advance(time.Second)
+
+		pane, ok := st.tt.AccessByRole(ui.RoleGroup, english.DanmakuSettings())
+		if !ok {
+			t.Fatalf("at %vx%v: danmaku popover not found", w, h)
+		}
+		b := pane.Bounds
+		edge := float32(edgeX)
+		if w < design.Narrow {
+			edge = design.NarrowGutter
+		}
+		wantW := min(float32(376), w-2*edge)
+		if b.W < wantW-0.5 || b.W > wantW+0.5 {
+			t.Fatalf("at %vx%v: popover width %v, want %v (bounds %v)", w, h, b.W, wantW, b)
+		}
+		if b.Y < headerBottom {
+			t.Fatalf("at %vx%v: popover top %v overlaps header/window buttons (bottom %v)", w, h, b.Y, headerBottom)
+		}
+		if b.Y+b.H > h {
+			t.Fatalf("at %vx%v: popover bottom %v overflows window height %v", w, h, b.Y+b.H, h)
+		}
+		if b.X < edge-0.5 || b.X+b.W > w-edge+0.5 {
+			t.Fatalf("at %vx%v: popover horizontal bounds [%v, %v] exceed safe margins [%v, %v]", w, h, b.X, b.X+b.W, edge, w-edge)
+		}
+		// Ensure it does not overlap the minimize/maximize/close buttons.
+		for _, btnLabel := range []string{english.MinimizeWindow(), english.MaximizeWindow(), english.CloseWindow()} {
+			if btn, found := st.tt.AccessByRole(ui.RoleButton, btnLabel); found {
+				if rectsOverlap(b, btn.Bounds) {
+					t.Fatalf("at %vx%v: popover %v overlaps window button %q %v", w, h, b, btnLabel, btn.Bounds)
+				}
+			}
+		}
+	}
+
+	// On the tall window, the full panel fits without needing to scroll.
+	st.tt.Resize(1440, 900)
+	st.tt.Advance(time.Second)
+	enable := st.find(english.DanmakuEnable())
+	reset := st.find(english.DanmakuReset())
+	pane, _ := st.tt.AccessByRole(ui.RoleGroup, english.DanmakuSettings())
+	if enable.Y < pane.Bounds.Y || reset.Y+reset.H > pane.Bounds.Y+pane.Bounds.H {
+		t.Fatalf("at 1440x900: controls not fully inside popover %v (enable=%v reset=%v)", pane.Bounds, enable, reset)
+	}
+
+	// On the short window, scroll inside the popover to reach and click Reset.
+	st.tt.Resize(1016, 508)
+	st.tt.Advance(time.Second)
+	pane, _ = st.tt.AccessByRole(ui.RoleGroup, english.DanmakuSettings())
+	st.page.SetDanmakuSettings(Settings{Area: areaBottom, Opacity: 0.5, Size: 24, Speed: 80, Lanes: 6, Bold: true, Scroll: true, Top: true, Bottom: true})
+	st.tt.Frame()
+	if !st.tt.SurfaceScrollsAt(middle(pane.Bounds), -100) {
+		t.Fatalf("at 1016x508: expected popover %v to be scrollable", pane.Bounds)
+	}
+	st.tt.Scroll(middle(pane.Bounds), 0, 1000)
+	st.tt.Frame()
+	reset = st.find(english.DanmakuReset())
+	if reset.Y < pane.Bounds.Y || reset.Y+reset.H > pane.Bounds.Y+pane.Bounds.H {
+		t.Fatalf("after scrolling down at 1016x508: reset %v not visible inside popover %v", reset, pane.Bounds)
+	}
+	st.click(english.DanmakuReset())
+	if got := st.page.settings.Peek(); got != DefaultSettings() {
+		t.Fatalf("after scrolling and clicking reset: got %+v, want %+v", got, DefaultSettings())
+	}
+}
+
+func mygoButtons() mygo.WindowButtons {
+	return mygo.WindowButtons{End: []string{"minimize", "maximize", "close"}}
+}
+
+func rectsOverlap(a, b ui.Rect) bool {
+	return a.X < b.X+b.W && a.X+a.W > b.X && a.Y < b.Y+b.H && a.Y+a.H > b.Y
 }
