@@ -5,6 +5,7 @@ package player
 import (
 	"context"
 	"errors"
+	"image"
 	"log"
 	"time"
 
@@ -122,6 +123,8 @@ type Deps struct {
 	// Shape is told the picture's width over its height, for the window to
 	// follow.
 	Shape func(ratio float64)
+	// SaveFrame keeps the frame shown when leaving playback for ref.
+	SaveFrame func(ref source.Ref, img image.Image)
 	// Buttons are the window's buttons the player draws in its first row, none
 	// where the system has its own, and Window what they act on.
 	Buttons mygo.WindowButtons
@@ -212,10 +215,11 @@ type Page struct {
 
 	bars   bars
 	frames frames
-	// now and playhead stand in for the clock and the picture's place where a
-	// test owns them.
+	// now, playhead and capture stand in for the clock, playhead and frame
+	// grabber where a test owns them.
 	now      func() time.Time
 	playhead func() time.Duration
+	capture  func(*ui.VideoPlayer, time.Duration) image.Image
 }
 
 // New prepares the player. Open gives it a title and an episode.
@@ -362,7 +366,7 @@ func (p *Page) SelectEpisode(i int) {
 	if i < 0 || i >= len(p.episodes) || i == p.index.Peek() {
 		return
 	}
-	p.keep()
+	p.keepWithFrame(true)
 	p.noteWatched()
 	p.drop()
 	p.index.Set(i)
@@ -666,7 +670,7 @@ func (p *Page) Close() {
 	p.live = false
 	p.stopBoost()
 	p.pinned.Set(false)
-	p.keep()
+	p.keepWithFrame(true)
 	p.noteWatched()
 	p.drop()
 	p.cancelComments()
@@ -733,7 +737,9 @@ func (p *Page) share() float64 {
 
 // keep writes down where the viewer stopped, for the shelf of titles left
 // halfway.
-func (p *Page) keep() {
+func (p *Page) keep() { p.keepWithFrame(false) }
+
+func (p *Page) keepWithFrame(withFrame bool) {
 	episode, ok := p.current()
 	if !ok || p.deps.Shelf == nil || p.title.Peek().Ref.IsZero() {
 		return
@@ -750,6 +756,20 @@ func (p *Page) keep() {
 	if err := p.deps.Shelf.Record(library.Progress{Media: d.Ref, Title: d.Title, PosterURL: d.PosterURL,
 		Episode: episode, Position: at, Duration: total}); err != nil {
 		log.Printf("player_progress_failed: %v", err)
+	}
+	if !withFrame || p.deps.SaveFrame == nil {
+		return
+	}
+	v := p.player.Peek()
+	if v == nil || !ui.Untrack(v.Ready) {
+		return
+	}
+	grab := p.capture
+	if grab == nil {
+		grab = captureFrame
+	}
+	if img := grab(v, at); img != nil {
+		p.deps.SaveFrame(d.Ref, img)
 	}
 }
 

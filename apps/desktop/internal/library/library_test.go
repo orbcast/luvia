@@ -165,6 +165,31 @@ func TestForgetRemovesProgress(t *testing.T) {
 	}
 }
 
+func TestProgressPersistsFrameFilename(t *testing.T) {
+	store, path := open(t)
+	name := FrameFile(dune)
+	if name == "" || filepath.Base(name) != name || filepath.Ext(name) != ".jpg" {
+		t.Fatalf("unexpected frame filename: %q", name)
+	}
+	if err := store.RecordProgress(Progress{Media: dune, Frame: name, Position: time.Minute}); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, ok := reopened.ProgressOf(dune)
+	if !ok || got.Frame != name {
+		t.Fatalf("reopened progress frame = %q (ok=%v), want %q", got.Frame, ok, name)
+	}
+	if got := reopened.Dir(); got != filepath.Dir(path) {
+		t.Fatalf("store dir = %q, want %q", got, filepath.Dir(path))
+	}
+	if got := FrameFile(source.Ref{}); got != "" {
+		t.Fatalf("empty ref frame filename = %q", got)
+	}
+}
+
 func TestCorruptFileStartsEmpty(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "library.json")
 	if err := os.WriteFile(path, []byte("not a library"), 0o644); err != nil {

@@ -71,6 +71,32 @@ func TestFollowingLetsAShowGo(t *testing.T) {
 	want(t, tt, english.FollowingEmpty())
 }
 
+func TestFollowingRemovesAContinueItem(t *testing.T) {
+	st := newStand(t,
+		halfway(library.Progress{Media: fakeRef("andor"), Title: "Andor", Episode: source.Episode{Number: 3},
+			Position: 12 * time.Minute, Duration: 48 * time.Minute, UpdatedAt: aThursday}),
+		halfway(library.Progress{Media: fakeRef("shogun"), Title: "Shogun", Episode: source.Episode{Number: 2},
+			Position: 10 * time.Minute, Duration: 50 * time.Minute, UpdatedAt: aThursday.Add(-time.Hour)}),
+	)
+	tt := followingPage(st, nil, nil, 1440, 1200)
+	want(t, tt, english.ContinueWatching(), "Andor", "Shogun")
+
+	r := find(t, tt, english.PlayAction()+" Andor")
+	tt.MoveTo(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
+	tt.Advance(time.Second)
+	click(t, tt, english.RemoveContinue()+" Andor")
+	tt.Advance(time.Second)
+
+	wantNot(t, tt, "Andor")
+	want(t, tt, "Shogun")
+	r = find(t, tt, english.PlayAction()+" Shogun")
+	tt.MoveTo(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
+	tt.Advance(time.Second)
+	click(t, tt, english.RemoveContinue()+" Shogun")
+	tt.Advance(time.Second)
+	wantNot(t, tt, english.ContinueWatching())
+}
+
 func TestFollowingFitsANarrowWindow(t *testing.T) {
 	tt := followingPage(newStand(t, followed("severance", "Severance", aThursday)), nil, nil, 430, 820)
 	gutter := design.PageGutter(430)

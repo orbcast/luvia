@@ -3,6 +3,8 @@
 package following
 
 import (
+	"log"
+
 	"github.com/egoist/mygo/i18n"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -103,7 +105,16 @@ func (p *Page) continues() {
 		return all[:min(len(all), stills)]
 	}
 	still := func(pr library.Progress, large bool) {
-		poster.Still{Images: p.deps.Images, Progress: pr, Large: large, Play: p.deps.Play,
+		frame := p.deps.Shelf.FramePath(pr)
+		remove := func() {
+			if frame != "" {
+				p.deps.Images.DropLocal(frame)
+			}
+			if err := p.deps.Shelf.Forget(pr.Media); err != nil {
+				log.Printf("continue_remove_failed: %v", err)
+			}
+		}
+		poster.Still{Images: p.deps.Images, Progress: pr, Frame: frame, Large: large, Play: p.deps.Play, Remove: remove,
 			Caption: func() string { return poster.Left(m(), pr) }}.View()
 	}
 	ui.DynamicOn(wide.Get, func(wide bool) {

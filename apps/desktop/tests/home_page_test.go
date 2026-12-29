@@ -354,6 +354,29 @@ func TestDiscoverContinuesWhatWasLeft(t *testing.T) {
 	}
 }
 
+func TestDiscoverRemovesASingleContinueItem(t *testing.T) {
+	st := newStand(t,
+		halfway(library.Progress{Media: fakeRef("andor"), Title: "Andor", Episode: source.Episode{Number: 3},
+			Position: 12 * time.Minute, Duration: 48 * time.Minute, UpdatedAt: aSunday}),
+		halfway(library.Progress{Media: fakeRef("shogun"), Title: "Shogun", Episode: source.Episode{Number: 2},
+			Position: 10 * time.Minute, Duration: 50 * time.Minute, UpdatedAt: aSunday.Add(-time.Hour)}),
+	)
+	tt := discover(st, &stub{home: homeOf(dune())}, nil, 1440, 900)
+	want(t, tt, "Andor", "Shogun")
+
+	r := find(t, tt, english.PlayAction()+" Andor")
+	tt.MoveTo(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
+	tt.Advance(time.Second)
+	click(t, tt, english.RemoveContinue()+" Andor")
+	tt.Advance(time.Second)
+
+	wantNot(t, tt, "Andor")
+	want(t, tt, "Shogun")
+	if left := st.shelf.Continues(); len(left) != 1 || left[0].Media != fakeRef("shogun") {
+		t.Fatalf("unexpected continues after removing Andor: %+v", left)
+	}
+}
+
 // week answers each weekday with as many titles as counts says.
 func week(counts map[int]int) func(source.Day) ([]source.Update, error) {
 	return func(d source.Day) ([]source.Update, error) {

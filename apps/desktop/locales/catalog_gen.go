@@ -450,6 +450,22 @@ func (msgs Messages) ContinueWatching() string {
 	return Catalog.Format(msgs.locale, "continueWatching", nil)
 }
 
+// RemoveContinue says "Remove from Continue Watching"
+// in the language the app shows.
+//
+// Button that removes an item from Continue Watching
+func RemoveContinue() string {
+	return Catalog.Say("removeContinue", nil)
+}
+
+// RemoveContinue says "Remove from Continue Watching"
+// in the language of msgs.
+//
+// Button that removes an item from Continue Watching
+func (msgs Messages) RemoveContinue() string {
+	return Catalog.Format(msgs.locale, "removeContinue", nil)
+}
+
 // ViewAll says "View all"
 // in the language the app shows.
 //

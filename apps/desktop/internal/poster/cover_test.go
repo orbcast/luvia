@@ -86,3 +86,58 @@ func TestCoverKeepsLowResAndHighResSharp(t *testing.T) {
 		t.Fatalf("expected high-res cover edge to stay sharp, got left=%d right=%d", hiL, hiR)
 	}
 }
+
+func TestCoverPrefersLocalFrameAndFallsBackToURL(t *testing.T) {
+	red := splitPNG(t, 40, 40)
+	blueImg := image.NewRGBA(image.Rect(0, 0, 40, 40))
+	for y := range 40 {
+		for x := range 40 {
+			blueImg.SetRGBA(x, y, color.RGBA{R: 20, G: 80, B: 240, A: 255})
+		}
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		rw.Header().Set("Content-Type", "image/png")
+		_, _ = rw.Write(red)
+	}))
+	defer srv.Close()
+
+	jobs := make(chan func(), 4)
+	loader := media.New(t.TempDir(), media.Options{Client: srv.Client()})
+	loader.SetRunner(func(fn func()) { jobs <- fn })
+	url := srv.URL + "/poster.png"
+	local := t.TempDir() + "/frame.jpg"
+	loader.PutLocal(local, blueImg)
+
+	tt := ui.NewTester(func() {
+		ui.Box().Style(s.Width(100), s.Height(100)).Children(func() {
+			Cover{Images: loader, URL: url, Local: local, Radius: 0}.View()
+		})
+	}, 100, 100)
+	defer tt.Close()
+	tt.Frame()
+	shot := tt.Image()
+	k := shot.Bounds().Dx() / 100
+	r, g, b, _ := shot.At(25*k, 50*k).RGBA()
+	if uint8(b>>8) < 200 || uint8(r>>8) > 60 || uint8(g>>8) > 120 {
+		t.Fatalf("expected local blue frame, got rgba(%d,%d,%d)", r>>8, g>>8, b>>8)
+	}
+
+	// When the local file is dropped and missing on disk, Cover falls back to URL.
+	loader.DropLocal(local)
+	loader.LocalArt(local)
+	loader.CoverArt(url)
+	for range 2 {
+		select {
+		case fn := <-jobs:
+			fn()
+		case <-time.After(5 * time.Second):
+			t.Fatal("timed out waiting for fallback artwork")
+		}
+	}
+	tt.Frame()
+	shot = tt.Image()
+	r, g, b, _ = shot.At(75*k, 50*k).RGBA()
+	if uint8(r>>8) < 220 || uint8(g>>8) < 220 || uint8(b>>8) < 220 {
+		t.Fatalf("expected fallback white right half from URL, got rgba(%d,%d,%d)", r>>8, g>>8, b>>8)
+	}
+}

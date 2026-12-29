@@ -259,6 +259,9 @@ func isBlackPixel(c color.Color) bool {
 		(b>>8) <= barChannelMax
 }
 
+// ShrinkImage box-averages img down so neither edge exceeds maxSide pixels.
+func ShrinkImage(img image.Image, maxSide int) image.Image { return shrinkImage(img, maxSide) }
+
 // shrinkImage box-averages img down so neither edge exceeds maxSide pixels.
 func shrinkImage(img image.Image, maxSide int) image.Image {
 	b := img.Bounds()
