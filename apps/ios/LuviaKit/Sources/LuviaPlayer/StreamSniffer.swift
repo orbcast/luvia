@@ -21,7 +21,7 @@ public enum StreamSniffer {
             return .hls
         }
         if trimmed.count >= 8 {
-            let boxType = String(decoding: trimmed.dropFirst(4).prefix(4), as: ASCII.self)
+            let boxType = String(decoding: trimmed.dropFirst(4).prefix(4), as: Unicode.ASCII.self)
             if ["ftyp", "moov", "mdat", "wide", "free", "styp"].contains(boxType) {
                 return .mp4
             }

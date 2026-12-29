@@ -447,26 +447,31 @@ public final class PlayerController {
             item.videoComposition = nil
             return
         }
+        guard let assetURL = (item.asset as? AVURLAsset)?.url else { return }
         let gen = currentCompositionGeneration
-        let asset = item.asset
         Task { [weak self] in
-            guard let composition = try? await AVMutableVideoComposition.videoComposition(
-                with: asset,
-                applyingCIFiltersWithHandler: { request in
-                    let source = request.sourceImage.clampedToExtent()
-                    let filtered = source.applyingFilter(
-                        "CISharpenLuminance",
-                        parameters: [
-                            kCIInputSharpnessKey: 0.45,
-                            kCIInputRadiusKey: 1.6,
-                        ]
-                    ).cropped(to: request.sourceImage.extent)
-                    request.finish(with: filtered, context: nil)
-                }
-            ) else { return }
+            guard let composition = await Self.buildSharpenComposition(url: assetURL) else { return }
             guard let self, self.currentCompositionGeneration == gen, self.sharpenEnabled else { return }
             self.currentItem?.videoComposition = composition
         }
+    }
+
+    private nonisolated static func buildSharpenComposition(url: URL) async -> AVMutableVideoComposition? {
+        let localAsset = AVURLAsset(url: url)
+        return try? await AVMutableVideoComposition.videoComposition(
+            with: localAsset,
+            applyingCIFiltersWithHandler: { request in
+                let source = request.sourceImage.clampedToExtent()
+                let filtered = source.applyingFilter(
+                    "CISharpenLuminance",
+                    parameters: [
+                        kCIInputSharpnessKey: 0.45,
+                        kCIInputRadiusKey: 1.6,
+                    ]
+                ).cropped(to: request.sourceImage.extent)
+                request.finish(with: filtered, context: nil)
+            }
+        )
     }
 
     #if os(iOS)

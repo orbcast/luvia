@@ -589,7 +589,7 @@ public final class VideoCacheProxy: @unchecked Sendable {
 
         let result = await task.value
 
-        stateLock.withLock {
+        _ = stateLock.withLock {
             inflight.removeValue(forKey: key)
         }
 

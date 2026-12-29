@@ -202,9 +202,13 @@ private final class MockLoopbackOrigin: @unchecked Sendable {
                     }
                 }
                 newListener.newConnectionHandler = { [weak self] conn in
-                    conn.start(queue: self?.queue ?? .global())
+                    guard let origin = self else {
+                        conn.cancel()
+                        return
+                    }
+                    conn.start(queue: origin.queue)
                     conn.receive(minimumIncompleteLength: 1, maximumLength: 16 * 1024) { data, _, _, _ in
-                        guard let self, let data else {
+                        guard let data else {
                             conn.cancel()
                             return
                         }
@@ -217,10 +221,10 @@ private final class MockLoopbackOrigin: @unchecked Sendable {
                                 ref = line.dropFirst("referer:".count).trimmingCharacters(in: .whitespaces)
                             }
                         }
-                        self.lock.lock()
-                        self.hits[path, default: 0] += 1
-                        if !ref.isEmpty { self.referers[path] = ref }
-                        self.lock.unlock()
+                        origin.lock.lock()
+                        origin.hits[path, default: 0] += 1
+                        if !ref.isEmpty { origin.referers[path] = ref }
+                        origin.lock.unlock()
 
                         let body: Data
                         let contentType: String
