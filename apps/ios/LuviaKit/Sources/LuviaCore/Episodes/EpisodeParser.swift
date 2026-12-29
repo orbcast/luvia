@@ -223,18 +223,18 @@ public enum EpisodeParser {
     private static let compactDay = "(?:19|20)\\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\\d|3[01])"
 
     private static let datePrefixRegex = compile("^\\s*(?:\\d{4}[-./]\\d{1,2}[-./]\\d{1,2}|\(compactDay)\\b|\\d{1,2}[-/.]\\d{1,2})\\s*")
-    private static let spanPrefixRegex = compile("\(hanDi)?\\s*(\\d+)\\s*[-~\\u{2013}\\u{2014}]\\s*(\\d+)\\s*[\(hanQi)\(hanJi)\(hanHua)]?")
+    private static let spanPrefixRegex = compile("\(hanDi)?\\s*(\\d+)\\s*[-~\u{2013}\u{2014}]\\s*(\\d+)\\s*[\(hanQi)\(hanJi)\(hanHua)]?")
     private static let issuePrefixRegex = compile("\(hanDi)\\s*(\\d+)\\s*[\(hanQi)\(hanJi)\(hanHua)]")
     private static let seasonEpisodeRegex = compile("(?i)\\bS\\s*\\d+\\s*E\\s*(\\d+)")
     private static let episodePrefixRegex = compile("(?i)(?:^|[^A-Za-z])E\\s*P?\\s*(\\d+)")
     private static let bareEpisodeRegex = compile("^\\s*(\\d{1,4})\\s*([\(hanQi)\(hanJi)\(hanHua)]?)\\s*$")
     private static let releaseNameRegex = compile("(?i)[. _-](?:\\d{3,4}p|web-?dl|web-?rip|blu-?ray|hdtv|[xh]\\.?26[45]|hevc)(?:[. _-]|$)")
     private static let dayIssueRegex = compile("^\\s*(?:\(hanDi)\\s*)?(\(compactDay))\\s*[\(hanQi)\(hanJi)\(hanHua)]")
-    private static let onlySpanRegex = compile("^\\s*\\d+\\s*[-~\\u{2013}\\u{2014}]\\s*\\d+\\s*$")
-    private static let partPrefixRegex = compile("^\\s*[.\\u{00b7}\\u{3001},:-]*\\s*([\(hanShang)\(hanXia)\(hanZhong)])")
-    private static let runOnlyRegex = compile("^\\s*(?:\(hanDi)\\s*)?(\\d+)\\s*[-~\\u{2013}]\\s*(\\d+)\\s*[\(hanQi)\(hanJi)\(hanHua)]?\\s*$")
+    private static let onlySpanRegex = compile("^\\s*\\d+\\s*[-~\u{2013}\u{2014}]\\s*\\d+\\s*$")
+    private static let partPrefixRegex = compile("^\\s*[.\u{00b7}\u{3001},:-]*\\s*([\(hanShang)\(hanXia)\(hanZhong)])")
+    private static let runOnlyRegex = compile("^\\s*(?:\(hanDi)\\s*)?(\\d+)\\s*[-~\u{2013}]\\s*(\\d+)\\s*[\(hanQi)\(hanJi)\(hanHua)]?\\s*$")
     private static let subjectDateRegex = compile("^\\s*\\d{4}[-./]?\\d{1,2}[-./]?\\d{1,2}\\s*")
-    private static let subjectIssueRegex = compile("^\\s*(?:\(hanDi)\\s*)?\\d+\\s*[\(hanQi)\(hanJi)\(hanHua)][\\s\\u{00b7}\\u{3001},:-]*")
+    private static let subjectIssueRegex = compile("^\\s*(?:\(hanDi)\\s*)?\\d+\\s*[\(hanQi)\(hanJi)\(hanHua)][\\s\u{00b7}\u{3001},:-]*")
     private static let onlyDateRegex = compile("^\\d{6,8}$")
 
     private static let punctCJK = "\u{00b7}\u{3001}\u{2014}\u{3008}\u{3009}\u{3010}\u{3011}\u{ff08}\u{ff09}\u{ff0c}\u{ff1a}\u{ff1b}\u{3002}\u{201c}\u{201d}"
