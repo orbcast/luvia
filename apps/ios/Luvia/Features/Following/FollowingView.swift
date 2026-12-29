@@ -78,7 +78,7 @@ struct FollowingView: View {
             }
         }
         .navigationDestination(for: MediaCard.self) { card in
-            DetailPlaceholderView(card: card, appState: appState)
+            DetailView(card: card, appState: appState)
         }
         .task {
             await appState.refreshLibrary()

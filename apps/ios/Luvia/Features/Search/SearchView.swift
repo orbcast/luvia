@@ -76,7 +76,7 @@ struct SearchView: View {
             }
         }
         .navigationDestination(for: MediaCard.self) { card in
-            DetailPlaceholderView(card: card, appState: appState)
+            DetailView(card: card, appState: appState)
         }
         .onChange(of: queryText) { _, newValue in
             scheduleDebouncedSearch(for: newValue)

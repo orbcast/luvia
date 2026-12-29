@@ -4,14 +4,14 @@
 
 ## 状态
 
-当前处于 **Phase 2（设计系统、壳层与浏览页）**。
+当前处于 **Phase 3（详情页与本地状态闭环）**。
 
-- `LuviaCore`：源规则契约、Rule DSL v1 解码/校验/引擎/加载器（含 `${env:NAME}` 声明扫描）、剧集标题解析与分期归类、本地观看进度与已看记录，以及离线单元测试与 `apps/luvia-rules` 夹具测试。
+- `LuviaCore`：源规则契约、Rule DSL v1 解码/校验/引擎/加载器（含 `${env:NAME}` 声明扫描）、剧集标题解析与分期归类（含 `EpisodeShelf` / `EpisodePresentation`）、本地观看进度与已看记录（支持已看标记读写，兼容桌面端 JSON v1），以及离线单元测试与 `apps/luvia-rules` 夹具测试。
 - `LuviaMedia`：OKLCH 主色提取、低清模糊背景生成、内存/磁盘 LRU 图片缓存、并发请求合并与降采样解码（含离线单元测试）。
 - `LuviaDesign`：映射根目录 [DESIGN.md](../../DESIGN.md) 的深浅语义 Token、三组弹簧参数、Red Hat 字体注册、`CircularRoundedRect`、`DropShape` / `BreathingDrop`、`Ghost` 占位与共用组件（含单元测试）。
-- `Luvia` App Target：`Assets.xcassets`（33 个 Tabler template 图标与 `AppIcon`）、`Localizable.xcstrings`（`en` 源语言，默认回落 `zh-Hans`）、Keychain 访问密钥存储、iPhone（4 主 Tab + 顶部齿轮打开设置）与 iPad（`TabView(.sidebarAdaptable)`）壳层，以及发现、资源库、追剧、搜索、设置五个页面。
+- `Luvia` App Target：`Assets.xcassets`（33 个 Tabler template 图标与 `AppIcon`）、`Localizable.xcstrings`（`en` 源语言，默认回落 `zh-Hans`）、Keychain 访问密钥存储、iPhone（4 主 Tab + 顶部齿轮打开设置）与 iPad（`TabView(.sidebarAdaptable)`）壳层、五页浏览壳层，以及完整 `Title page` 详情页（剧照底色、`Ghost` 占位与 14pt 到齐淡入、`Episode matrix` / `Edition grid`、追剧与已看标记闭环、概览/角色/制作人员切换及 Phase 4 播放入口预留）。
 
-详情页完整选集矩阵、回环视频缓存代理（`LuviaCacheProxy`）与播放器/弹幕引擎（`LuviaPlayer`）将在 Phase 3–4 接入。
+回环视频缓存代理（`LuviaCacheProxy`）与播放器/弹幕引擎（`LuviaPlayer`）将在 Phase 4 接入。
 
 ## 目录结构
 
