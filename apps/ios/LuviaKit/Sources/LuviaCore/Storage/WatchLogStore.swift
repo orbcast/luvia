@@ -113,6 +113,39 @@ public actor WatchLogStore {
         return true
     }
 
+    @discardableResult
+    public func setFinished(
+        _ finished: Bool,
+        ref: MediaRef,
+        key: String,
+        durationSeconds: TimeInterval = 0,
+        at date: Date = Date()
+    ) throws -> Bool {
+        if finished {
+            return try record(ref: ref, key: key, durationSeconds: durationSeconds, finished: true, at: date)
+        }
+        guard !ref.isEmpty, !key.isEmpty else { return false }
+        let bucketKey = ref.description
+        guard var bucket = buckets[bucketKey], var entry = bucket.entries[key], entry.finished else {
+            return false
+        }
+        entry.finished = false
+        entry.updatedAt = date
+        if entry.durationSeconds > 0 {
+            bucket.entries[key] = entry
+            buckets[bucketKey] = bucket
+        } else {
+            bucket.entries.removeValue(forKey: key)
+            if bucket.entries.isEmpty {
+                buckets.removeValue(forKey: bucketKey)
+            } else {
+                buckets[bucketKey] = bucket
+            }
+        }
+        try save()
+        return true
+    }
+
     public func forget(ref: MediaRef) throws {
         guard !ref.isEmpty else { return }
         guard buckets.removeValue(forKey: ref.description) != nil else { return }
