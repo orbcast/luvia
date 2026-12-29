@@ -14,17 +14,7 @@ public struct GhostShimmerModifier: ViewModifier {
 
     public func body(content: Content) -> some View {
         TimelineView(.animation(minimumInterval: 1.0 / LuviaMotion.slowFrameRate, paused: false)) { timeline in
-            let elapsed = max(0, timeline.date.timeIntervalSince(startedAt))
-            let come = min(max((elapsed - LuviaMotion.ghostAfter) / LuviaMotion.ghostIn, 0), 1)
-            let wave: Double
-            if reduceMotion {
-                wave = (1 + Self.ebb) / 2
-            } else {
-                let phase = elapsed / LuviaMotion.tideTime - diagonalOffset / Self.tideSpan
-                let crest = 0.5 + 0.5 * cos(2 * .pi * phase)
-                wave = Self.ebb + (1 - Self.ebb) * crest
-            }
-            content.opacity(come * wave)
+            content.opacity(shimmerOpacity(at: timeline.date))
         }
         .onGeometryChange(for: Double.self) { proxy in
             let frame = proxy.frame(in: .global)
@@ -36,6 +26,18 @@ public struct GhostShimmerModifier: ViewModifier {
         .onAppear {
             startedAt = Date()
         }
+    }
+
+    private func shimmerOpacity(at date: Date) -> Double {
+        let elapsed = max(0, date.timeIntervalSince(startedAt))
+        let come = min(max((elapsed - LuviaMotion.ghostAfter) / LuviaMotion.ghostIn, 0), 1)
+        if reduceMotion {
+            return come * (1 + Self.ebb) / 2
+        }
+        let phase = elapsed / LuviaMotion.tideTime - diagonalOffset / Self.tideSpan
+        let crest = 0.5 + 0.5 * cos(2 * .pi * phase)
+        let wave = Self.ebb + (1 - Self.ebb) * crest
+        return come * wave
     }
 }
 
