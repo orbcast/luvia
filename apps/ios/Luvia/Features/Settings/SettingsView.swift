@@ -6,6 +6,7 @@ struct SettingsView: View {
     let isPresentedAsSheet: Bool
 
     @State private var cacheBytes: Int64 = 0
+    @State private var videoCacheBytes: Int64 = 0
     @State private var draftSecrets: [String: String] = [:]
 
     var body: some View {
@@ -108,6 +109,25 @@ struct SettingsView: View {
                                 .buttonStyle(.plain)
                             }
                         }
+
+                        settingsRow(label: appState.tr("settings.videoCache")) {
+                            HStack(spacing: 14) {
+                                Text(formattedBytes(videoCacheBytes))
+                                    .font(LuviaFonts.body(size: 14, weight: .medium))
+                                    .monospacedDigit()
+                                    .foregroundStyle(LuviaPalette.ink.opacity(0.65))
+
+                                Button(appState.tr("action.clear")) {
+                                    Task {
+                                        await appState.videoCache.clearCache()
+                                        videoCacheBytes = await appState.videoCache.diskUsageBytes()
+                                    }
+                                }
+                                .font(LuviaFonts.body(size: 14, weight: .semibold))
+                                .foregroundStyle(LuviaPalette.accent)
+                                .buttonStyle(.plain)
+                            }
+                        }
                     }
 
                     settingsGroup(title: appState.tr("settings.groupVersion")) {
@@ -138,6 +158,7 @@ struct SettingsView: View {
         }
         .task {
             cacheBytes = await appState.artworkCache.diskUsageBytes()
+            videoCacheBytes = await appState.videoCache.diskUsageBytes()
         }
     }
 

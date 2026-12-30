@@ -24,7 +24,7 @@ func TestGstConvertSampleToRGBA(t *testing.T) {
 	}
 	var (
 		gstInit     func(argc, argv uintptr)
-		parseLaunch func(desc string, err *uintptr) uintptr
+		parseLaunch func(desc string, err **gError) uintptr
 		setState    func(el uintptr, state int32) int32
 		getByName   func(bin uintptr, name string) uintptr
 		pullSample  func(sink uintptr, timeout uint64) uintptr
@@ -36,9 +36,9 @@ func TestGstConvertSampleToRGBA(t *testing.T) {
 	purego.RegisterLibFunc(&pullSample, app, "gst_app_sink_try_pull_sample")
 
 	gstInit(0, 0)
-	var gerr uintptr
+	var gerr *gError
 	pipe := parseLaunch("videotestsrc num-buffers=1 pattern=solid-color foreground-color=0xFF10E020 ! video/x-raw,format=NV12,width=64,height=36 ! appsink name=sink", &gerr)
-	if gerr != 0 {
+	if gerr != nil {
 		api.errorFree(gerr)
 	}
 	if pipe == 0 {

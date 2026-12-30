@@ -1,7 +1,7 @@
 {
   "name": "Luvia",
   "identifier": "com.example.luvia",
-  "version": "0.7.16",
+  "version": "0.7.17",
   "out": "build",
   "i18n": {
     "dir": "locales",

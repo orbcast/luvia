@@ -10,15 +10,6 @@ enum DetailTab: Int, CaseIterable, Identifiable, Hashable, Sendable {
     var id: Int { rawValue }
 }
 
-struct PendingPlayback: Identifiable, Sendable {
-    let id = UUID()
-    let title: String
-    let episodeTitle: String
-    let sourceName: String
-    let lineLabel: String
-    let resumeSeconds: TimeInterval
-}
-
 @MainActor
 @Observable
 final class DetailViewModel {
@@ -49,7 +40,7 @@ final class DetailViewModel {
     var segmentIndex = 0
     var selectedKindRaw: Int = DetailViewModel.anyKindValue
     var selectedEditionID: Int = 0
-    var pendingPlayback: PendingPlayback?
+    var activePlayback: PlayerLaunchRequest?
 
     private var loadTask: Task<Void, Never>?
     private var probeTask: Task<Void, Never>?
@@ -261,7 +252,6 @@ final class DetailViewModel {
         selectedIndex = index
         selectedEditionID = 0
         let episode = episodes[index]
-        let lineLabel = lines.first(where: { $0.id == selectedLineID })?.label ?? selectedLineID
         let resumeSeconds: TimeInterval
         if let progress,
            progress.episode.id == episode.id || (episode.number != 0 && episode.number == progress.episode.number)
@@ -270,11 +260,17 @@ final class DetailViewModel {
         } else {
             resumeSeconds = 0
         }
-        pendingPlayback = PendingPlayback(
+        activePlayback = PlayerLaunchRequest(
+            ref: ref,
             title: detail.title.isEmpty ? card.title : detail.title,
-            episodeTitle: episode.title.isEmpty ? "\(episode.number)" : episode.title,
-            sourceName: activeSource?.name ?? ref.source,
-            lineLabel: lineLabel,
+            posterURL: detail.posterURL.isEmpty ? card.posterURL : detail.posterURL,
+            overview: detail.overview.isEmpty ? card.overview : detail.overview,
+            kind: detail.kind ?? card.kind,
+            year: detail.year > 0 ? detail.year : card.year,
+            source: activeSource,
+            episodes: episodes,
+            initialIndex: index,
+            initialLineID: selectedLineID,
             resumeSeconds: resumeSeconds
         )
     }

@@ -4,21 +4,23 @@
 
 ## 状态
 
-当前处于 **Phase 3（详情页与本地状态闭环）**。
+当前处于 **Phase 4（回环缓存代理、播放器、弹幕与播放页）**。
 
-- `LuviaCore`：源规则契约、Rule DSL v1 解码/校验/引擎/加载器（含 `${env:NAME}` 声明扫描）、剧集标题解析与分期归类（含 `EpisodeShelf` / `EpisodePresentation`）、本地观看进度与已看记录（支持已看标记读写，兼容桌面端 JSON v1），以及离线单元测试与 `apps/luvia-rules` 夹具测试。
+- `LuviaCore`：源规则契约、Rule DSL v1 解码/校验/引擎/加载器（含 `${env:NAME}` 声明扫描）、剧集标题解析与分期归类（含 `EpisodeShelf` / `EpisodePresentation`）、本地观看进度与已看记录（支持已看标记读写，兼容桌面端 JSON v1）、站外 B 站弹幕匹配（protobuf 分段解码、zlib/raw deflate 解压与三段优先级加载），以及离线单元测试与 `apps/luvia-rules` 夹具测试。
 - `LuviaMedia`：OKLCH 主色提取、低清模糊背景生成、内存/磁盘 LRU 图片缓存、并发请求合并与降采样解码（含离线单元测试）。
+- `LuviaCacheProxy`：基于 `Network.framework` `NWListener` 绑定 `127.0.0.1:0` 的回环 HTTP/1.1 视频缓存代理，含随机会话令牌校验、SSRF 私网/回环拦截、HLS 清单/分片/密钥重写与 `playbackHeaders` 透传、HTTP `Range` 分片读取、按字节预算（默认 512 MiB，未观看预热占四分之一份额先淘汰）LRU 落盘、下一集 HLS 前 3 片预热与挂起后重连恢复，含离线与回环集成测试。
+- `LuviaPlayer`：`AVPlayer` + `AVURLAsset` 封装（后台音频会话、AirPlay、画中画、锁屏控制与可选 `CISharpenLuminance` 锐化）、字节特征线路嗅探与自动回退、2 分钟解析缓存、兼容桌面端 `player.json` 的配置与按片面板记忆、独立插值弹幕时钟（含倍速切换 500ms 稳定期与 0.25 差速上限）与车道排版引擎，含离线单元测试。
 - `LuviaDesign`：映射根目录 [DESIGN.md](../../DESIGN.md) 的深浅语义 Token、三组弹簧参数、Red Hat 字体注册、`CircularRoundedRect`、`DropShape` / `BreathingDrop`、`Ghost` 占位与共用组件（含单元测试）。
-- `Luvia` App Target：`Assets.xcassets`（33 个 Tabler template 图标与 `AppIcon`）、`Localizable.xcstrings`（`en` 源语言，默认回落 `zh-Hans`）、Keychain 访问密钥存储、iPhone（4 主 Tab + 顶部齿轮打开设置）与 iPad（`TabView(.sidebarAdaptable)`）壳层、五页浏览壳层，以及完整 `Title page` 详情页（剧照底色、`Ghost` 占位与 14pt 到齐淡入、`Episode matrix` / `Edition grid`、追剧与已看标记闭环、概览/角色/制作人员切换及 Phase 4 播放入口预留）。
+- `Luvia` App Target：`Assets.xcassets`（33 个 Tabler template 图标与 `AppIcon`）、`Localizable.xcstrings`（`en` 源语言，默认回落 `zh-Hans`）、Keychain 访问密钥存储、iPhone/iPad 自适应壳层、五页浏览壳层、完整 `Title page` 详情页与全屏 `PlayerView`（横屏右侧贴边 / 竖屏底部升起 `Episode pane`、独立弹幕浮层与视频设置浮层、触控手势、退出/切集写回续播与已看状态），并在设置页提供视频缓存容量显示与清理。
 
-回环视频缓存代理（`LuviaCacheProxy`）与播放器/弹幕引擎（`LuviaPlayer`）将在 Phase 4 接入。
+尚未实机验证：深浅主题模拟器/真机目视对比度、真实 HLS 播放与切线、PiP / AirPlay、触控手势、倍速弹幕同步、后台挂起恢复与 `workflow_dispatch` 侧载安装。
 
 ## 目录结构
 
 | 路径 | 职责 |
 | --- | --- |
 | `project.yml` | XcodeGen 工程定义（唯一工程源，不提交或手改 `.xcodeproj`） |
-| `LuviaKit/` | 本地 Swift Package（Swift 6.0，iOS 18+ / macOS 15+），含 `LuviaCore`、`LuviaMedia`、`LuviaDesign` 及对应测试 |
+| `LuviaKit/` | 本地 Swift Package（Swift 6.0，iOS 18+ / macOS 15+），含 `LuviaCore`、`LuviaMedia`、`LuviaDesign`、`LuviaCacheProxy`、`LuviaPlayer` 及对应测试 |
 | `Luvia/` | iOS App Target（`app.luvia.ios`），含 `App/`、`Shared/`、`Features/` 与 `Resources/` |
 | `AGENTS.md` | 本应用的 Swift/SwiftUI 专属约束（继承仓库根目录 `AGENTS.md`） |
 

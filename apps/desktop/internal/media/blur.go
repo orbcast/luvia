@@ -8,15 +8,15 @@ import (
 )
 
 const (
-	// blurMaxSide caps the working image for a heavily frosted placeholder.
-	// Bilinear upscaling from this size keeps the blurred wash smooth while
-	// costing only a few kilobytes of memory per artwork.
-	blurMaxSide = 64
-	// blurRadius and blurPasses approximate a wide Gaussian blur via repeated
-	// separable box blurs (~5.4% of the longest edge), removing pixelated edges
-	// and detail while preserving the picture's color mood.
-	blurRadius = 3
-	blurPasses = 3
+	// blurMaxSide caps the working image for a frosted low-resolution fallback.
+	// At 128px (about 36 KiB for 16:9), bilinear upscaling stays smooth while
+	// preserving recognizable composition instead of collapsing into a flat wash.
+	blurMaxSide = 128
+	// blurRadius and blurPasses approximate a moderate Gaussian blur via
+	// repeated separable box blurs, hiding pixelation while keeping silhouettes
+	// and color mood legible.
+	blurRadius = 2
+	blurPasses = 2
 	// blurSamplesPerAxis caps samples read per output cell while downsampling
 	// large images so decoding stays fast even for full-window backdrops.
 	blurSamplesPerAxis = 4

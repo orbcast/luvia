@@ -98,8 +98,11 @@ const (
 )
 
 // MaxImageUpscale is the highest logical-pixel magnification allowed before a
-// picture is treated as low-resolution and drawn heavily blurred.
-const MaxImageUpscale float32 = 1.5
+// picture is treated as low-resolution and drawn softly blurred. At 2.2x, 1080p
+// backdrops stay sharp on 4K (100%/125%) and ultrawide displays, and 720p stays
+// sharp on 1080p/2K, while genuinely small thumbnails and portrait fallbacks
+// still soften.
+const MaxImageUpscale float32 = 2.2
 
 // PageGutter is the margin at a window width.
 func PageGutter(width float32) float32 {
