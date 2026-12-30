@@ -21,7 +21,9 @@
  13. 文档与脚本不写死本机路径；
  14. 单个文件不超过 1 MB（素材除外）；
  15. 应用入口 main.go 不超过 300 行；
- 16. 文本文件统一 LF 且以换行结尾。
+ 16. 文本文件统一 LF 且以换行结尾；
+ 17. apps/ios 非测试 Swift 源码禁用 Image(systemName:) 且集中 Token 文件之外不硬编码十六进制色值；
+ 18. apps/ios 下的 .xcstrings 字符串目录各语言译文完整非空。
 """
 
 from __future__ import annotations
@@ -52,6 +54,9 @@ JUNK = [
 
 # 集中定义语义 Token 的文件，颜色只允许出现在这里（当前还没有这样的文件）。
 TOKEN_FILES = {"theme.go", "tokens.go", "design.go", "design_tokens.go"}
+IOS_TOKEN_FILES = {"LuviaPalette.swift", "OKLCHColor.swift"}
+IOS_HEX_CALL = re.compile(r"\b(?:Color|UIColor|RGBA|SRGBColor)\(\s*hex\s*:\s*0x[0-9a-fA-F]+")
+IOS_SYSTEM_ICON = re.compile(r"\bImage\(\s*systemName\s*:")
 
 # 与上游站点约定形状的文件：查询词、标题正则与站点自己的写法都要按原文
 # 拼，这些中文字符串不是界面文案，而是发出去或拿来匹配上游的东西。
@@ -146,6 +151,8 @@ def failures() -> list[str]:
     problems.extend(check_agents_budget(files))
     problems.extend(check_go_sources(files))
     problems.extend(check_catalogs(files))
+    problems.extend(check_ios_sources(files))
+    problems.extend(check_ios_xcstrings(files))
     problems.extend(check_commands(files))
     problems.extend(check_dependency_direction(files))
     problems.extend(check_frontend_files(files))
@@ -335,6 +342,79 @@ def check_catalogs(files: list[str]) -> list[str]:
                 problems.append(f"{path}: 缺少译文 {key}")
             for key in sorted(translated - keys):
                 problems.append(f"{path}: 源语言没有 {key}，多余的键会一直无人使用")
+    return problems
+
+
+def check_ios_sources(files: list[str]) -> list[str]:
+    """iOS 界面禁用 SF Symbols，且配色须集中走 LuviaDesign 语义 Token。"""
+    problems = []
+    for path in files:
+        if not path.startswith("apps/ios/") or not path.endswith(".swift"):
+            continue
+        if "/Tests/" in path:
+            continue
+        with open(os.path.join(ROOT, path), encoding="utf-8") as handle:
+            source = handle.read()
+        is_token_file = os.path.basename(path) in IOS_TOKEN_FILES
+        for line_no, line in enumerate(source.splitlines(), 1):
+            stripped = line.lstrip()
+            if stripped.startswith("//"):
+                continue
+            if IOS_SYSTEM_ICON.search(line):
+                problems.append(
+                    f"{path}:{line_no}: 使用了 Image(systemName:)，界面图标须来自 Tabler 模板图标资产"
+                )
+            if not is_token_file and IOS_HEX_CALL.search(line):
+                problems.append(
+                    f"{path}:{line_no}: 硬编码十六进制色值构造，配色应由 LuviaDesign 语义 Token 提供"
+                )
+        if not is_token_file:
+            for line, literal in string_literals(source):
+                for color in HEX_COLOR.findall(literal):
+                    problems.append(
+                        f"{path}:{line}: 十六进制颜色 {color}，配色应由 LuviaDesign 语义 Token 提供"
+                    )
+    return problems
+
+
+def check_ios_xcstrings(files: list[str]) -> list[str]:
+    """确保 apps/ios 下的 Xcode 字符串目录对每种语言都提供非空译文。"""
+    problems = []
+    for path in files:
+        if not path.startswith("apps/ios/") or not path.endswith(".xcstrings"):
+            continue
+        try:
+            with open(os.path.join(ROOT, path), encoding="utf-8") as handle:
+                data = json.load(handle)
+        except json.JSONDecodeError as err:
+            problems.append(f"{path}: 不是有效 JSON: {err}")
+            continue
+        strings = data.get("strings")
+        if not isinstance(strings, dict):
+            problems.append(f"{path}: 缺少 strings 字典")
+            continue
+        source_lang = data.get("sourceLanguage", "en")
+        langs = {source_lang}
+        for item in strings.values():
+            if isinstance(item, dict):
+                locs = item.get("localizations")
+                if isinstance(locs, dict):
+                    langs.update(locs.keys())
+        for key in sorted(strings):
+            item = strings[key]
+            if not isinstance(item, dict):
+                problems.append(f"{path}: 键 {key} 的值不是对象")
+                continue
+            if item.get("shouldTranslate") is False:
+                continue
+            locs = item.get("localizations")
+            if not isinstance(locs, dict):
+                problems.append(f"{path}: 键 {key} 缺少 localizations")
+                continue
+            for lang in sorted(langs):
+                unit = locs.get(lang, {}).get("stringUnit", {})
+                if not isinstance(unit, dict) or not str(unit.get("value", "")).strip():
+                    problems.append(f"{path}: 键 {key} 缺少 {lang} 译文")
     return problems
 
 
