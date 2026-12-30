@@ -29,6 +29,10 @@ on:
         description: "Archive and upload unsigned Luvia-unsigned.ipa"
         type: boolean
         default: true
+      record_demo:
+        description: "Boot an iOS Simulator, run LuviaUITests, and record dark/light demo videos"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -123,3 +127,103 @@ jobs:
           name: Luvia-unsigned.ipa
           path: ${{ runner.temp }}/Luvia-unsigned.ipa
           if-no-files-found: error
+
+  simulator-demo:
+    name: Simulator UI smoke & video recording
+    runs-on: macos-26
+    if: github.event_name == 'workflow_dispatch' && inputs.record_demo
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install XcodeGen
+        run: |
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            brew install xcodegen
+          fi
+      - name: Generate Xcode project
+        working-directory: apps/ios
+        run: xcodegen generate
+      - name: Boot latest iPhone simulator
+        id: sim
+        run: |
+          set -euo pipefail
+          udid="$(python3 - <<'PY'
+          import json, re, subprocess, sys
+          raw = subprocess.check_output(["xcrun", "simctl", "list", "devices", "available", "-j"], text=True)
+          data = json.loads(raw)["devices"]
+          candidates = []
+          for runtime, devices in data.items():
+              m = re.search(r"iOS-(\d+)-(\d+)", runtime)
+              if not m:
+                  continue
+              ver = (int(m.group(1)), int(m.group(2)))
+              for d in devices:
+                  if d.get("isAvailable") and "iPhone" in d.get("name", ""):
+                      is_pro = 1 if "Pro" in d["name"] else 0
+                      candidates.append((ver, is_pro, d["name"], d["udid"]))
+          if not candidates:
+              sys.exit("No available iOS iPhone simulator found")
+          candidates.sort()
+          ver, _, name, udid = candidates[-1]
+          print(f"Selected simulator: {name} (iOS {ver[0]}.{ver[1]}, {udid})", file=sys.stderr)
+          print(udid)
+          PY
+          )"
+          echo "udid=${udid}" >> "${GITHUB_OUTPUT}"
+          xcrun simctl boot "${udid}" || true
+          xcrun simctl bootstatus "${udid}" -b
+      - name: Build app and LuviaUITests for simulator
+        working-directory: apps/ios
+        env:
+          UDID: ${{ steps.sim.outputs.udid }}
+        run: |
+          set -euo pipefail
+          xcodebuild -project Luvia.xcodeproj \
+            -scheme Luvia \
+            -configuration Debug \
+            -destination "id=${UDID}" \
+            -derivedDataPath "${RUNNER_TEMP}/DerivedData" \
+            CODE_SIGNING_ALLOWED=NO \
+            build-for-testing
+      - name: Record dark and light walkthrough videos
+        working-directory: apps/ios
+        env:
+          UDID: ${{ steps.sim.outputs.udid }}
+        run: |
+          set -euo pipefail
+          out_dir="${RUNNER_TEMP}/simulator-demo"
+          mkdir -p "${out_dir}"
+          for theme in dark light; do
+            xcrun simctl ui "${UDID}" appearance "${theme}"
+            mp4="${out_dir}/luvia-demo-${theme}.mp4"
+            xcrun simctl io "${UDID}" recordVideo --codec=h264 --force "${mp4}" &
+            rec_pid=$!
+            sleep 1
+            set +e
+            xcodebuild -project Luvia.xcodeproj \
+              -scheme Luvia \
+              -destination "id=${UDID}" \
+              -derivedDataPath "${RUNNER_TEMP}/DerivedData" \
+              -resultBundlePath "${RUNNER_TEMP}/Demo-${theme}.xcresult" \
+              CODE_SIGNING_ALLOWED=NO \
+              test-without-building
+            test_status=$?
+            set -e
+            sleep 1
+            kill -INT "${rec_pid}" || true
+            wait "${rec_pid}" || true
+            mkdir -p "${out_dir}/screenshots-${theme}"
+            xcrun xcresulttool export attachments \
+              --path "${RUNNER_TEMP}/Demo-${theme}.xcresult" \
+              --output-path "${out_dir}/screenshots-${theme}" || true
+            ls -lh "${mp4}" || true
+            if [[ "${test_status}" -ne 0 ]]; then
+              exit "${test_status}"
+            fi
+          done
+      - name: Upload simulator demo videos and screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: luvia-simulator-demo
+          path: ${{ runner.temp }}/simulator-demo
+          if-no-files-found: warn

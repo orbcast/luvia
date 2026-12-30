@@ -81,3 +81,27 @@ targets:
         product: LuviaCacheProxy
       - package: LuviaKit
         product: LuviaPlayer
+
+  LuviaUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    deploymentTarget: "18.0"
+    sources:
+      - path: LuviaUITests
+    dependencies:
+      - target: Luvia
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.luvia.ios.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        CODE_SIGNING_ALLOWED: NO
+        TEST_TARGET_NAME: Luvia
+
+schemes:
+  Luvia:
+    build:
+      targets:
+        Luvia: all
+    test:
+      targets:
+        - LuviaUITests
