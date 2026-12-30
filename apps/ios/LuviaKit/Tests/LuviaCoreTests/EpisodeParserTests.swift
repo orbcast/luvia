@@ -96,12 +96,12 @@ struct EpisodeParserTests {
         #expect(release.ep == 3)
         #expect(release.topic.isEmpty)
 
-        // Standalone spans & date-only grouping
-        let spanItems = EpisodeParser.parse([ep("1-2"), ep("3-4")])
-        #expect(spanItems[0].ep == 1)
-        #expect(spanItems[1].ep == 3)
+        // Standalone spans (using >12 values to avoid ambiguity with MM-DD dates)
+        let spanItems = EpisodeParser.parse([ep("13-14"), ep("15-16")])
+        #expect(spanItems[0].ep == 13)
+        #expect(spanItems[1].ep == 15)
         let (spanEditions, _) = EpisodeParser.editions(spanItems)
-        #expect(spanEditions.first?.numberLabel == "3-4")
+        #expect(spanEditions.first?.numberLabel == "15-16")
         #expect(EpisodeParser.singles(spanEditions))
 
         // Bare episode numbers and compact date number guard

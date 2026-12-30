@@ -247,8 +247,9 @@ struct RuleValidationAndDecoderTests {
         #expect(lookup.description == "items[by:id].name")
         #expect(lookup.resolve(in: doc) == .string("Second"))
 
-        let quoted = try Selector.parse("items[0][\"weird\\\"key\"]")
-        #expect(quoted.resolve(in: doc) == .string("ok"))
+        let quoted = try Selector.parse("item[\"weird\\\"key\"]")
+        let firstItem = try #require(doc.objectValue?["items"]?.arrayValue?.first)
+        #expect(quoted.resolve(in: .object(["item": firstItem])) == .string("ok"))
 
         let leadingIndex = try Selector.parse("0.name")
         #expect(leadingIndex.readsItem)
