@@ -97,6 +97,71 @@ struct VideoCacheProxyTests {
         #expect(await store.lookup(rawURL: "https://a.example/u1", markWatched: false) == nil)
     }
 
+    @Test("DiskCacheStore covers reload scan, orphan cleanup, slices, headers, transfer progress and clearAll")
+    func diskCacheExtendedOperations() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("luvia-cache-ext-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let clock = LockedClock(Date(timeIntervalSince1970: 1_000))
+        let store = DiskCacheStore(directory: dir, maxBytes: 200, now: { clock.now })
+
+        // Reject empty and oversized payloads.
+        #expect(await store.store(rawURL: "https://a.example/empty", data: Data(), contentType: "video/mp2t") == nil)
+        #expect(await store.store(rawURL: "https://a.example/huge", data: Data(repeating: 9, count: 201), contentType: "video/mp2t") == nil)
+        #expect(await store.hasPrefetchRoom())
+
+        // Store unwatched item and verify readSlice boundaries.
+        let payload = Data("0123456789ABCDEF".utf8)
+        let saved = await store.store(rawURL: "https://a.example/seg", data: payload, contentType: "video/mp2t", watched: false)
+        let key = try #require(saved?.key)
+        #expect(await store.unwatchedUsageBytes() == 16)
+        #expect(await store.readSlice(key: key, start: 4, length: 6) == Data("456789".utf8))
+        #expect(await store.readSlice(key: key, start: 12, length: 10) == nil)
+        #expect(await store.readSlice(key: key, start: -1, length: 4) == nil)
+
+        // Lookup with markWatched promotes unwatched item.
+        #expect(await store.lookup(rawURL: "https://a.example/seg", markWatched: true)?.metadata.watched == true)
+        #expect(await store.unwatchedUsageBytes() == 0)
+
+        // Write an orphan .meta file and reopen store to verify scanDisk & orphan cleanup.
+        let orphanMeta = dir.appendingPathComponent("orphan.meta")
+        try Data("{}".utf8).write(to: orphanMeta)
+        let reopened = DiskCacheStore(directory: dir, maxBytes: 200, now: { clock.now })
+        #expect(await reopened.diskUsageBytes() == 16)
+        #expect(!FileManager.default.fileExists(atPath: orphanMeta.path))
+
+        // Delete backing .data file externally -> lookup cleans stale entry.
+        let dataFile = await reopened.dataURL(for: key)
+        try FileManager.default.removeItem(at: dataFile)
+        #expect(await reopened.lookup(rawURL: "https://a.example/seg", markWatched: false) == nil)
+        #expect(await reopened.diskUsageBytes() == 0)
+
+        // Header remember / inherit does not overwrite existing headers.
+        await reopened.rememberHeaders(["Referer": "https://one.example"], for: "https://a.example/h")
+        await reopened.inheritHeaders(["Referer": "https://two.example"], for: "https://a.example/h")
+        await reopened.inheritHeaders(["Referer": "https://two.example"], for: "https://a.example/h2")
+        #expect(await reopened.headers(for: "https://a.example/h")["Referer"] == "https://one.example")
+        #expect(await reopened.headers(for: "https://a.example/h2")["Referer"] == "https://two.example")
+
+        // Transfer snapshot tracks rate and expires after quiet period.
+        let seq = await reopened.beginTransfer()
+        clock.advance(by: 1.0)
+        await reopened.recordTransferBytes(2048, seq: seq)
+        let snap = await reopened.currentTransfer()
+        #expect(snap?.bytesReceived == 2048)
+        #expect((snap?.bytesPerSecond ?? 0) > 2000)
+        clock.advance(by: DiskCacheStore.progressQuietSeconds + 0.5)
+        #expect(await reopened.currentTransfer() == nil)
+
+        // clearAll resets disk, counters, headers and transfer state.
+        _ = await reopened.store(rawURL: "https://a.example/x", data: Data(repeating: 7, count: 10), contentType: "video/mp2t")
+        await reopened.clearAll()
+        #expect(await reopened.diskUsageBytes() == 0)
+        #expect(await reopened.unwatchedUsageBytes() == 0)
+        #expect(await reopened.headers(for: "https://a.example/h").isEmpty)
+        #expect(await reopened.currentTransfer() == nil)
+    }
+
     @Test("parseRangeHeader handles explicit, open-ended and suffix ranges")
     func rangeParsing() {
         let r1 = VideoCacheProxy.parseRangeHeader("bytes=0-9", totalLength: 100)
@@ -255,5 +320,22 @@ private final class MockLoopbackOrigin: @unchecked Sendable {
     func stop() {
         listener?.cancel()
         listener = nil
+    }
+}
+
+private final class LockedClock: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value: Date
+
+    init(_ initial: Date) {
+        self.value = initial
+    }
+
+    var now: Date {
+        lock.withLock { value }
+    }
+
+    func advance(by seconds: TimeInterval) {
+        lock.withLock { value = value.addingTimeInterval(seconds) }
     }
 }
