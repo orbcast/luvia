@@ -42,7 +42,7 @@ Luvia 是一个视频播放器项目，按独立应用和共享能力组织代�
 | 目录 | 技术栈 | 当前状态与说明 |
 | --- | --- | --- |
 | [`apps/desktop`](apps/desktop/README.md) | Go + [MyGo](https://mygo.run) 原生 UI | 主力可运行应用：已实现发现、资源库、追剧、搜索、设置、详情与独立窗口播放七个页面，无网页、无 WebView |
-| [`apps/ios`](apps/ios/README.md) | Swift 6 + SwiftUI + AVFoundation | 处于 Phase 4：适配 iPhone 与 iPad（iOS 18+），含核心规则、缓存代理、播放器、弹幕与播放页（待真机目视与实播验证） |
+| [`apps/ios`](apps/ios/README.md) | Swift 6 + SwiftUI + AVFoundation | 处于 Phase 5 离线收尾：适配 iPhone 与 iPad（iOS 18+），已完成 Phase 0–4 核心规则、缓存代理、播放器、弹幕、播放页及隐私清单/VoiceOver/播放前探测离线加固（待真机侧载、目视与实播验证） |
 | [`apps/luvia-rules`](apps/luvia-rules/README.md) | 源规则与资源源 | 播放器使用的源规则与资源源，未来可能拆至独立仓库，本身不是可运行应用 |
 | [`packages/`](packages/README.md) | 按需模块 | 仅在确有多个消费者时抽离共享代码，目前仅含说明 |
 | [`assets/`](assets/README.md) | 共享素材母版 | 品牌图标、启播动画、README 概念图、Red Hat 字体与 Tabler UI 图标母版 |

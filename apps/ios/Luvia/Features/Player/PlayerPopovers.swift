@@ -25,6 +25,7 @@ struct DanmakuPopoverView: View {
                 )
                 .labelsHidden()
                 .tint(LuviaPalette.pictureMark)
+                .accessibilityLabel(model.appState.tr("player.danmakuSettings"))
             }
 
             if !model.danmakuReasonMessage.isEmpty && model.danmakuComments.isEmpty {
@@ -57,6 +58,7 @@ struct DanmakuPopoverView: View {
                                 }
                         }
                         .buttonStyle(.plain)
+                        .accessibilityAddTraits(selected ? .isSelected : [])
                     }
                 }
             }
@@ -170,6 +172,7 @@ struct DanmakuPopoverView: View {
                 }
         }
         .buttonStyle(.plain)
+        .accessibilityAddTraits(isOn ? .isSelected : [])
     }
 
     private func sliderRow(label: String, valueText: String, value: Binding<Double>, range: ClosedRange<Double>) -> some View {
@@ -186,6 +189,8 @@ struct DanmakuPopoverView: View {
             }
             Slider(value: value, in: range)
                 .tint(LuviaPalette.pictureMark)
+                .accessibilityLabel(label)
+                .accessibilityValue(valueText)
         }
     }
 
@@ -223,6 +228,7 @@ struct VideoSettingsPopoverView: View {
                 )
                 .labelsHidden()
                 .tint(LuviaPalette.pictureMark)
+                .accessibilityLabel(model.appState.tr("player.sharpen"))
             }
         }
         .padding(18)

@@ -261,6 +261,7 @@ struct EpisodePaneView: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(model.appState.tr("detail.episodeNumber", item.ep))
+                    .accessibilityValue(isSeen ? model.appState.tr("detail.watched") : "")
                     .accessibilityAddTraits(isCurrent ? .isSelected : [])
                 }
             }
@@ -335,6 +336,7 @@ struct EpisodePaneView: View {
                         }
                     }
                     .buttonStyle(.plain)
+                    .accessibilityAddTraits(isOpen ? .isSelected : [])
                 }
             }
 
@@ -456,6 +458,8 @@ struct EpisodePaneView: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .accessibilityValue(isSeen ? model.appState.tr("detail.watched") : "")
+                .accessibilityAddTraits(isCurrent ? .isSelected : [])
             }
         }
     }

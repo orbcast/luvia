@@ -429,6 +429,7 @@ struct PlayerView: View {
                 )
                 .tint(LuviaPalette.pictureMark)
                 .disabled(duration <= 0)
+                .accessibilityValue("\(formatClock(current)) / \(formatClock(duration))")
 
                 Text(formatClock(duration))
                     .font(LuviaFonts.body(size: 12, weight: .medium))
@@ -523,6 +524,7 @@ struct PlayerView: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(model.appState.tr("player.danmakuSettings"))
+                .accessibilityAddTraits(model.prefs.danmakuEnabled ? .isSelected : [])
 
                 Button {
                     model.togglePopover(.videoSettings)
@@ -536,6 +538,7 @@ struct PlayerView: View {
                         }
                 }
                 .buttonStyle(.plain)
+                .accessibilityAddTraits(model.activePopover == .videoSettings ? .isSelected : [])
 
                 if !model.items.isEmpty {
                     Button {
@@ -552,6 +555,7 @@ struct PlayerView: View {
                             }
                     }
                     .buttonStyle(.plain)
+                    .accessibilityAddTraits(model.isPaneOpen ? .isSelected : [])
                 }
             }
         }

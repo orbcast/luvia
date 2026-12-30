@@ -97,6 +97,71 @@ struct VideoCacheProxyTests {
         #expect(await store.lookup(rawURL: "https://a.example/u1", markWatched: false) == nil)
     }
 
+    @Test("DiskCacheStore covers reload scan, orphan cleanup, slices, headers, transfer progress and clearAll")
+    func diskCacheExtendedOperations() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("luvia-cache-ext-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let clock = LockedClock(Date(timeIntervalSince1970: 1_000))
+        let store = DiskCacheStore(directory: dir, maxBytes: 200, now: { clock.now })
+
+        // Reject empty and oversized payloads.
+        #expect(await store.store(rawURL: "https://a.example/empty", data: Data(), contentType: "video/mp2t") == nil)
+        #expect(await store.store(rawURL: "https://a.example/huge", data: Data(repeating: 9, count: 201), contentType: "video/mp2t") == nil)
+        #expect(await store.hasPrefetchRoom())
+
+        // Store unwatched item and verify readSlice boundaries.
+        let payload = Data("0123456789ABCDEF".utf8)
+        let saved = await store.store(rawURL: "https://a.example/seg", data: payload, contentType: "video/mp2t", watched: false)
+        let key = try #require(saved?.key)
+        #expect(await store.unwatchedUsageBytes() == 16)
+        #expect(await store.readSlice(key: key, start: 4, length: 6) == Data("456789".utf8))
+        #expect(await store.readSlice(key: key, start: 12, length: 10) == nil)
+        #expect(await store.readSlice(key: key, start: -1, length: 4) == nil)
+
+        // Lookup with markWatched promotes unwatched item.
+        #expect(await store.lookup(rawURL: "https://a.example/seg", markWatched: true)?.metadata.watched == true)
+        #expect(await store.unwatchedUsageBytes() == 0)
+
+        // Write an orphan .meta file and reopen store to verify scanDisk & orphan cleanup.
+        let orphanMeta = dir.appendingPathComponent("orphan.meta")
+        try Data("{}".utf8).write(to: orphanMeta)
+        let reopened = DiskCacheStore(directory: dir, maxBytes: 200, now: { clock.now })
+        #expect(await reopened.diskUsageBytes() == 16)
+        #expect(!FileManager.default.fileExists(atPath: orphanMeta.path))
+
+        // Delete backing .data file externally -> lookup cleans stale entry.
+        let dataFile = await reopened.dataURL(for: key)
+        try FileManager.default.removeItem(at: dataFile)
+        #expect(await reopened.lookup(rawURL: "https://a.example/seg", markWatched: false) == nil)
+        #expect(await reopened.diskUsageBytes() == 0)
+
+        // Header remember / inherit does not overwrite existing headers.
+        await reopened.rememberHeaders(["Referer": "https://one.example"], for: "https://a.example/h")
+        await reopened.inheritHeaders(["Referer": "https://two.example"], for: "https://a.example/h")
+        await reopened.inheritHeaders(["Referer": "https://two.example"], for: "https://a.example/h2")
+        #expect(await reopened.headers(for: "https://a.example/h")["Referer"] == "https://one.example")
+        #expect(await reopened.headers(for: "https://a.example/h2")["Referer"] == "https://two.example")
+
+        // Transfer snapshot tracks rate and expires after quiet period.
+        let seq = await reopened.beginTransfer()
+        clock.advance(by: 1.0)
+        await reopened.recordTransferBytes(2048, seq: seq)
+        let snap = await reopened.currentTransfer()
+        #expect(snap?.bytesReceived == 2048)
+        #expect((snap?.bytesPerSecond ?? 0) > 2000)
+        clock.advance(by: DiskCacheStore.progressQuietSeconds + 0.5)
+        #expect(await reopened.currentTransfer() == nil)
+
+        // clearAll resets disk, counters, headers and transfer state.
+        _ = await reopened.store(rawURL: "https://a.example/x", data: Data(repeating: 7, count: 10), contentType: "video/mp2t")
+        await reopened.clearAll()
+        #expect(await reopened.diskUsageBytes() == 0)
+        #expect(await reopened.unwatchedUsageBytes() == 0)
+        #expect(await reopened.headers(for: "https://a.example/h").isEmpty)
+        #expect(await reopened.currentTransfer() == nil)
+    }
+
     @Test("parseRangeHeader handles explicit, open-ended and suffix ranges")
     func rangeParsing() {
         let r1 = VideoCacheProxy.parseRangeHeader("bytes=0-9", totalLength: 100)
@@ -108,6 +173,12 @@ struct VideoCacheProxyTests {
         let r4 = VideoCacheProxy.parseRangeHeader("bytes=0-500", totalLength: 100)
         #expect(r4?.start == 0 && r4?.end == 99)
         #expect(VideoCacheProxy.parseRangeHeader("bytes=50-10", totalLength: 100) == nil)
+        #expect(VideoCacheProxy.parseRangeHeader("", totalLength: 100) == nil)
+        #expect(VideoCacheProxy.parseRangeHeader("items=0-1", totalLength: 100) == nil)
+        #expect(VideoCacheProxy.parseRangeHeader("bytes=0-1,2-3", totalLength: 100) == nil)
+        #expect(VideoCacheProxy.parseRangeHeader("bytes=-0", totalLength: 100) == nil)
+        #expect(VideoCacheProxy.parseRangeHeader("bytes=abc-def", totalLength: 100) == nil)
+        #expect(VideoCacheProxy.parseRangeHeader("bytes=0-1", totalLength: 0) == nil)
     }
 
     @Test("Loopback proxy enforces token, passes headers, rewrites HLS, caches segments and serves Range")
@@ -166,6 +237,75 @@ struct VideoCacheProxyTests {
         #expect(upstream.hitCount(for: "/next/s1.ts") == 1)
         #expect(upstream.hitCount(for: "/next/s2.ts") == 1)
         #expect(upstream.hitCount(for: "/next/s3.ts") == 0)
+
+        // 5. HEAD request returns Content-Length with empty body; out-of-range returns 416.
+        var headReq = URLRequest(url: seg0URL)
+        headReq.httpMethod = "HEAD"
+        let (headData, headResp) = try await URLSession.shared.data(for: headReq)
+        let httpHead = headResp as? HTTPURLResponse
+        #expect(httpHead?.statusCode == 200)
+        #expect(httpHead?.value(forHTTPHeaderField: "Content-Length") == "16")
+        #expect(headData.isEmpty)
+
+        var badRangeReq = URLRequest(url: seg0URL)
+        badRangeReq.setValue("bytes=999-1005", forHTTPHeaderField: "Range")
+        let (_, badRangeResp) = try await URLSession.shared.data(for: badRangeReq)
+        #expect((badRangeResp as? HTTPURLResponse)?.statusCode == 416)
+        #expect((badRangeResp as? HTTPURLResponse)?.value(forHTTPHeaderField: "Content-Range") == "bytes */16")
+
+        // 6. Malformed path, unsupported method and missing target URL return 404/405/400.
+        let (_, notFoundResp) = try await URLSession.shared.data(from: URL(string: "\(base)/unknown")!)
+        #expect((notFoundResp as? HTTPURLResponse)?.statusCode == 404)
+
+        var postReq = URLRequest(url: seg0URL)
+        postReq.httpMethod = "POST"
+        let (_, postResp) = try await URLSession.shared.data(for: postReq)
+        #expect((postResp as? HTTPURLResponse)?.statusCode == 405)
+
+        let (_, missingUResp) = try await URLSession.shared.data(from: URL(string: "\(base)/media?t=\(proxy.sessionToken)")!)
+        #expect((missingUResp as? HTTPURLResponse)?.statusCode == 400)
+
+        // 7. Concurrent requests for an uncached slow segment coalesce via single-flight.
+        let slowURL = URL(string: proxy.proxyURL(for: "http://127.0.0.1:\(upstreamPort)/slow.ts"))!
+        async let rA = URLSession.shared.data(from: slowURL)
+        async let rB = URLSession.shared.data(from: slowURL)
+        let (resA, resB) = try await (rA, rB)
+        #expect((resA.1 as? HTTPURLResponse)?.statusCode == 200)
+        #expect((resB.1 as? HTTPURLResponse)?.statusCode == 200)
+        #expect(resA.0 == resB.0)
+        #expect(upstream.hitCount(for: "/slow.ts") == 1)
+
+        // 8. Stopped proxy falls back to raw URL; restartIfNeeded rebinds cached playlist URLs.
+        proxy.stop()
+        #expect(proxy.baseURL == nil)
+        #expect(proxy.proxyURL(for: playlistOrigin) == playlistOrigin)
+        #expect(proxy.proxyURL(for: "file:///tmp/local.mp4") == "file:///tmp/local.mp4")
+
+        await proxy.restartIfNeeded()
+        let restartedBase = try #require(proxy.baseURL)
+        let reboundPlaylistURL = URL(string: proxy.proxyURL(for: playlistOrigin))!
+        let (reboundData, reboundResp) = try await URLSession.shared.data(from: reboundPlaylistURL)
+        let httpRebound = reboundResp as? HTTPURLResponse
+        #expect(httpRebound?.statusCode == 200)
+        #expect(httpRebound?.value(forHTTPHeaderField: "X-Luvia-Cache") == "HIT")
+        #expect(String(decoding: reboundData, as: UTF8.self).contains("\(restartedBase)/media?t=\(proxy.sessionToken)"))
+    }
+
+    @Test("Loopback proxy blocks private upstream targets when allowPrivate is false")
+    func loopbackSSRFBlocked() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("luvia-cache-ssrf-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let proxy = VideoCacheProxy(
+            directory: dir,
+            options: VideoCacheProxyOptions(maxBytes: 1024 * 1024, allowPrivate: false)
+        )
+        _ = try await proxy.start()
+        defer { proxy.stop() }
+
+        let blockedURL = URL(string: proxy.proxyURL(for: "http://127.0.0.1:9/secret.ts"))!
+        let (_, resp) = try await URLSession.shared.data(from: blockedURL)
+        #expect((resp as? HTTPURLResponse)?.statusCode == 403)
     }
 }
 
@@ -241,7 +381,13 @@ private final class MockLoopbackOrigin: @unchecked Sendable {
                         let header = "HTTP/1.1 200 OK\r\nContent-Type: \(contentType)\r\nContent-Length: \(body.count)\r\nConnection: close\r\n\r\n"
                         var out = Data(header.utf8)
                         out.append(body)
-                        conn.send(content: out, completion: .contentProcessed { _ in conn.cancel() })
+                        if path == "/slow.ts" {
+                            origin.queue.asyncAfter(deadline: .now() + .milliseconds(200)) {
+                                conn.send(content: out, completion: .contentProcessed { _ in conn.cancel() })
+                            }
+                        } else {
+                            conn.send(content: out, completion: .contentProcessed { _ in conn.cancel() })
+                        }
                     }
                 }
                 self.listener = newListener
@@ -255,5 +401,22 @@ private final class MockLoopbackOrigin: @unchecked Sendable {
     func stop() {
         listener?.cancel()
         listener = nil
+    }
+}
+
+private final class LockedClock: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value: Date
+
+    init(_ initial: Date) {
+        self.value = initial
+    }
+
+    var now: Date {
+        lock.withLock { value }
+    }
+
+    func advance(by seconds: TimeInterval) {
+        lock.withLock { value = value.addingTimeInterval(seconds) }
     }
 }

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Validate upstream SVG handling without weakening authored-text hygiene."""
 import importlib.util
+import json
 from pathlib import Path
 import tempfile
 import unittest
@@ -66,6 +67,85 @@ class ExampleEnvTests(unittest.TestCase):
     def test_example_with_a_value_is_rejected(self):
         self.assertTrue(any("必须留空" in item
                             for item in self.check("KANJU_SECRET=abc123\n")))
+
+
+class IOSRuleTests(unittest.TestCase):
+    def write_and_check_swift(self, path, content):
+        with tempfile.TemporaryDirectory() as directory:
+            file = Path(directory) / path
+            file.parent.mkdir(parents=True, exist_ok=True)
+            file.write_text(content, encoding="utf-8")
+            with patch.object(rules, "ROOT", directory):
+                return rules.check_ios_sources([path])
+
+    def write_and_check_xcstrings(self, payload):
+        path = "apps/ios/Luvia/Resources/Localizable.xcstrings"
+        with tempfile.TemporaryDirectory() as directory:
+            file = Path(directory) / path
+            file.parent.mkdir(parents=True, exist_ok=True)
+            file.write_text(json.dumps(payload), encoding="utf-8")
+            with patch.object(rules, "ROOT", directory):
+                return rules.check_ios_xcstrings([path])
+
+    def test_ios_blocks_system_name_and_hardcoded_colors(self):
+        path = "apps/ios/Luvia/Features/SampleView.swift"
+        bad = 'let a = Image(systemName: "play")\nlet b = Color(hex: 0x112233)\nlet c = "#FF00AA"\n'
+        problems = self.write_and_check_swift(path, bad)
+        self.assertTrue(any("Image(systemName:)" in item for item in problems))
+        self.assertTrue(any("十六进制色值构造" in item for item in problems))
+        self.assertTrue(any("#FF00AA" in item for item in problems))
+
+    def test_ios_allows_token_files_and_bitwise_masks(self):
+        palette = self.write_and_check_swift(
+            "apps/ios/LuviaKit/Sources/LuviaDesign/LuviaPalette.swift",
+            "let accent = RGBA(hex: 0x1766B8)\n",
+        )
+        engine = self.write_and_check_swift(
+            "apps/ios/LuviaKit/Sources/LuviaCore/Engine/RuleEngine.swift",
+            "let mask = value & 0xFFFFFF\n// Image(systemName: \"ignored\")\n",
+        )
+        dynamic_danmaku = self.write_and_check_swift(
+            "apps/ios/Luvia/Features/Player/DanmakuOverlayView.swift",
+            "return LuviaPalette.fixed(LuviaPalette.RGBA(hex: rgb, alpha: 1.0))\n",
+        )
+        self.assertEqual(palette, [])
+        self.assertEqual(engine, [])
+        self.assertEqual(dynamic_danmaku, [])
+
+    def test_ios_xcstrings_checks_missing_and_empty_translations(self):
+        complete = {
+            "sourceLanguage": "en",
+            "strings": {
+                "ok": {
+                    "localizations": {
+                        "en": {"stringUnit": {"state": "translated", "value": "OK"}},
+                        "zh-Hans": {"stringUnit": {"state": "translated", "value": "确定"}},
+                    }
+                },
+                "brand": {"shouldTranslate": False},
+            },
+        }
+        self.assertEqual(self.write_and_check_xcstrings(complete), [])
+
+        incomplete = {
+            "sourceLanguage": "en",
+            "strings": {
+                "a": {
+                    "localizations": {
+                        "en": {"stringUnit": {"state": "translated", "value": "A"}},
+                        "zh-Hans": {"stringUnit": {"state": "translated", "value": "甲"}},
+                    }
+                },
+                "b": {
+                    "localizations": {
+                        "en": {"stringUnit": {"state": "translated", "value": "  "}},
+                    }
+                },
+            },
+        }
+        problems = self.write_and_check_xcstrings(incomplete)
+        self.assertTrue(any("缺少 en 译文" in item for item in problems))
+        self.assertTrue(any("缺少 zh-Hans 译文" in item for item in problems))
 
 
 if __name__ == "__main__":
