@@ -67,3 +67,42 @@ func TestPlayerSkipsExitFrameBeforeVideoIsReady(t *testing.T) {
 		t.Fatalf("expected no frame capture before video is ready, got %d", captured)
 	}
 }
+
+func TestPlayerSkipsExitFrameWhileResuming(t *testing.T) {
+	captured := 0
+	src := newFilm(t, season(1))
+	st := play(t, src, func(d *Deps) {
+		d.OpenVideo = func(string) (*ui.VideoPlayer, error) { return clip(t, 320, 180), nil }
+		d.SaveFrame = func(source.Ref, image.Image) { captured++ }
+	})
+	st.page.capture = func(*ui.VideoPlayer, time.Duration) image.Image {
+		captured++
+		return image.NewRGBA(image.Rect(0, 0, 4, 4))
+	}
+	// Simulate an unfinished resume seek: progress is preserved, so the
+	// unseeked initial frame must not overwrite the previously saved exit frame.
+	st.page.resume = 2 * time.Minute
+	st.page.Close()
+	if captured != 0 {
+		t.Fatalf("expected no frame capture while resuming, got %d", captured)
+	}
+}
+
+func TestPlayerCapturesShownPositionNotPendingSeek(t *testing.T) {
+	var gotAt time.Duration
+	src := newFilm(t, season(1))
+	st := play(t, src, func(d *Deps) {
+		d.OpenVideo = func(string) (*ui.VideoPlayer, error) { return clip(t, 320, 180), nil }
+		d.SaveFrame = func(source.Ref, image.Image) {}
+	})
+	st.page.playhead = func() time.Duration { return 12 * time.Second }
+	st.page.aim.Set(90 * time.Second)
+	st.page.capture = func(_ *ui.VideoPlayer, at time.Duration) image.Image {
+		gotAt = at
+		return image.NewRGBA(image.Rect(0, 0, 4, 4))
+	}
+	st.page.Close()
+	if gotAt != 12*time.Second {
+		t.Fatalf("capture time = %v, want shown position 12s (not pending seek 90s)", gotAt)
+	}
+}

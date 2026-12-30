@@ -744,8 +744,9 @@ func (p *Page) keepWithFrame(withFrame bool) {
 	if !ok || p.deps.Shelf == nil || p.title.Peek().Ref.IsZero() {
 		return
 	}
+	resuming := p.resume > 0
 	at, total := ui.Untrack(p.position), ui.Untrack(p.duration)
-	if total <= 0 || p.resume > 0 {
+	if total <= 0 || resuming {
 		// Nothing has played yet: the place kept before still stands.
 		if old, ok := p.deps.Shelf.ProgressOf(p.title.Peek().Ref); ok && old.Episode.ID == episode.ID {
 			at, total = old.Position, old.Duration
@@ -757,7 +758,7 @@ func (p *Page) keepWithFrame(withFrame bool) {
 		Episode: episode, Position: at, Duration: total}); err != nil {
 		log.Printf("player_progress_failed: %v", err)
 	}
-	if !withFrame || p.deps.SaveFrame == nil {
+	if !withFrame || p.deps.SaveFrame == nil || resuming {
 		return
 	}
 	v := p.player.Peek()
@@ -768,8 +769,13 @@ func (p *Page) keepWithFrame(withFrame bool) {
 	if grab == nil {
 		grab = captureFrame
 	}
-	if img := grab(v, at); img != nil {
+	// Pass the engine's actual current time rather than the resolved progress
+	// position (which may reflect an unlanded seek target or previous session).
+	shownAt := ui.Untrack(p.shown)
+	if img := grab(v, shownAt); img != nil {
 		p.deps.SaveFrame(d.Ref, img)
+	} else {
+		log.Printf("player_exit_frame_unavailable ref=%s ep=%s at=%s", d.Ref, episode.ID, shownAt)
 	}
 }
 

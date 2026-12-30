@@ -4,6 +4,7 @@ package player
 
 import (
 	"image"
+	"log"
 	"sync"
 	"time"
 	"unsafe"
@@ -11,6 +12,12 @@ import (
 	"github.com/ebitengine/purego"
 	"github.com/egoist/mygo/ui"
 )
+
+type gError struct {
+	domain  uint32
+	code    int32
+	message *byte
+}
 
 const (
 	gstMapRead         int32  = 1
@@ -47,8 +54,8 @@ type gstSnapshotAPI struct {
 	miniObjectUnref func(obj uintptr)
 	capsFromString  func(s string) uintptr
 	capsUnref       func(caps uintptr)
-	convertSample   func(sample, toCaps uintptr, timeout uint64, err *uintptr) uintptr
-	errorFree       func(err uintptr)
+	convertSample   func(sample, toCaps uintptr, timeout uint64, err **gError) uintptr
+	errorFree       func(err *gError)
 	sampleGetBuffer func(sample uintptr) uintptr
 	sampleGetCaps   func(sample uintptr) uintptr
 	capsGetStruct   func(caps uintptr, idx uint32) uintptr
@@ -161,9 +168,14 @@ func gstConvertSampleToRGBA(api *gstSnapshotAPI, sample uintptr) *image.RGBA {
 	}
 	defer api.capsUnref(caps)
 
-	var gerr uintptr
+	var gerr *gError
 	conv := api.convertSample(sample, caps, gstSnapshotTimeout, &gerr)
-	if gerr != 0 {
+	if gerr != nil {
+		msg := ""
+		if gerr.message != nil {
+			msg = goCString(gerr.message)
+		}
+		log.Printf("player_exit_frame_convert_failed err=%q", msg)
 		api.errorFree(gerr)
 	}
 	if conv == 0 {
@@ -209,4 +221,17 @@ func gstConvertSampleToRGBA(api *gstSnapshotAPI, sample uintptr) *image.RGBA {
 		copy(img.Pix[y*img.Stride:y*img.Stride+rowBytes], src[y*srcStride:y*srcStride+rowBytes])
 	}
 	return img
+}
+
+func goCString(p *byte) string {
+	const maxLen = 512
+	var out []byte
+	for i := range maxLen {
+		b := *(*byte)(unsafe.Add(unsafe.Pointer(p), i))
+		if b == 0 {
+			break
+		}
+		out = append(out, b)
+	}
+	return string(out)
 }
