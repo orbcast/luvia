@@ -86,7 +86,7 @@ jobs:
   unsigned-ipa:
     name: Unsigned IPA archive
     runs-on: macos-26
-    needs: test-and-build
+    # Run independently of test-and-build so manual/tag packaging avoids queuing twice on macos-26.
     if: startsWith(github.ref, 'refs/tags/ios-v') || (github.event_name == 'workflow_dispatch' && inputs.package_ipa)
     steps:
       - uses: actions/checkout@v5
