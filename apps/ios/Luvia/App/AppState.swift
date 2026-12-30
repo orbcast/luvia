@@ -75,7 +75,9 @@ final class AppState {
 
     init() {
         let prefs = AppPreferences()
-        let secrets = KeychainSecretStore()
+        let saltHex = Bundle.main.infoDictionary?["LuviaSeedSalt"] as? String ?? ""
+        let bundledSecrets = BundledSeed.load(from: Bundle.main.resourceURL, saltHex: saltHex)
+        let secrets = KeychainSecretStore(bundledSecrets: bundledSecrets)
         self.preferences = prefs
         self.secretStore = secrets
 

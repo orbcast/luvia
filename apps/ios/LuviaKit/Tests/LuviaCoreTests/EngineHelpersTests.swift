@@ -1,4 +1,5 @@
 import CommonCrypto
+import CryptoKit
 import Foundation
 import Testing
 @testable import LuviaCore
@@ -254,6 +255,53 @@ struct EngineHelpersTests {
         try FileManager.default.createDirectory(at: emptyDocs, withIntermediateDirectories: true)
         #expect(RuleLoader.defaultDirectory(documentsDir: emptyDocs, userDataDir: userDir, bundledDir: bundledDir, environment: DictionaryEnvironmentProvider([:])) == userDir)
         #expect(RuleLoader.defaultDirectory(documentsDir: emptyDocs, userDataDir: emptyDocs, bundledDir: bundledDir, environment: DictionaryEnvironmentProvider([:])) == bundledDir)
+    }
+
+    @Test("BundledSeed opens desktop-compatible AES-256-GCM seed files and rejects bad inputs")
+    func bundledSeedOpening() throws {
+        let saltHex = String(repeating: "ab", count: BundledSeed.saltSize)
+        let wrongSaltHex = String(repeating: "cd", count: BundledSeed.saltSize)
+        #expect(BundledSeed.decodeSalt("short") == nil)
+        #expect(BundledSeed.decodeSalt(String(repeating: "zz", count: BundledSeed.saltSize)) == nil)
+
+        let salt = try #require(BundledSeed.decodeSalt(saltHex))
+        let keyData = try #require(BundledSeed.deriveKey(salt: salt))
+        #expect(keyData.count == 32)
+        // Verify prefix XOR matches desktop internal/preferences/seed.go ("luvia.seed.v1").
+        #expect(keyData[0] == (UInt8(ascii: "l") ^ 0xAB))
+        #expect(keyData[13] == 0xAB)
+
+        let payload = Data(#"{"secrets":{"KANJU_SECRET":" secret-value ","EMPTY":"  "}}"#.utf8)
+        let nonce = try AES.GCM.Nonce(data: Data(repeating: 7, count: 12))
+        let sealed = try AES.GCM.seal(payload, using: SymmetricKey(data: keyData), nonce: nonce)
+        var blob = Data([1])
+        blob.append(contentsOf: sealed.nonce)
+        blob.append(sealed.ciphertext)
+        blob.append(sealed.tag)
+
+        let opened = try #require(BundledSeed.open(data: blob, saltHex: saltHex))
+        #expect(opened == ["KANJU_SECRET": "secret-value"])
+        #expect(BundledSeed.open(data: blob, saltHex: wrongSaltHex) == nil)
+        #expect(BundledSeed.open(data: Data([2, 0, 0]), saltHex: saltHex) == nil)
+        #expect(BundledSeed.open(data: blob.prefix(10), saltHex: saltHex) == nil)
+
+        // File loader prefers access.seed over legacy kanju.seed.
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("luvia-seed-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        #expect(BundledSeed.load(from: dir, saltHex: saltHex).isEmpty)
+
+        try blob.write(to: dir.appendingPathComponent(BundledSeed.legacyFileName))
+        #expect(BundledSeed.load(from: dir, saltHex: saltHex)["KANJU_SECRET"] == "secret-value")
+
+        let overridePayload = Data(#"{"secrets":{"KANJU_SECRET":"primary-value"}}"#.utf8)
+        let overrideSealed = try AES.GCM.seal(overridePayload, using: SymmetricKey(data: keyData), nonce: nonce)
+        var overrideBlob = Data([1])
+        overrideBlob.append(contentsOf: overrideSealed.nonce)
+        overrideBlob.append(overrideSealed.ciphertext)
+        overrideBlob.append(overrideSealed.tag)
+        try overrideBlob.write(to: dir.appendingPathComponent(BundledSeed.fileName))
+        #expect(BundledSeed.load(from: dir, saltHex: saltHex)["KANJU_SECRET"] == "primary-value")
     }
 
     private func aesCBCEncrypt(plaintext: Data, key: String, iv: String) throws -> String {
