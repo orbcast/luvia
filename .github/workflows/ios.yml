@@ -94,6 +94,26 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/ios-v') || (github.event_name == 'workflow_dispatch' && inputs.package_ipa)
     steps:
       - uses: actions/checkout@v5
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: apps/desktop/go.mod
+          cache-dependency-path: apps/desktop/go.sum
+      - name: Seal bundled access seed
+        id: seed
+        working-directory: apps/desktop
+        env:
+          KANJU_SECRET: ${{ secrets.KANJU_SECRET }}
+          LUVIA_SEED_SALT: ${{ vars.LUVIA_SEED_SALT }}
+        run: |
+          set -euo pipefail
+          if [[ -n "${KANJU_SECRET}" && -n "${LUVIA_SEED_SALT}" ]]; then
+            salt_flag="-X luvia/apps/desktop/internal/preferences.releaseSeedSalt=${LUVIA_SEED_SALT}"
+            go run -tags prodseed -ldflags "${salt_flag}" ./cmd/seedpack -out ../ios/Luvia/Resources/access.seed
+            echo "has_seed=true" >> "${GITHUB_OUTPUT}"
+          else
+            echo "KANJU_SECRET or LUVIA_SEED_SALT not configured; archiving without bundled seed."
+            echo "has_seed=false" >> "${GITHUB_OUTPUT}"
+          fi
       - name: Install XcodeGen
         run: |
           if ! command -v xcodegen >/dev/null 2>&1; then
@@ -104,6 +124,9 @@ jobs:
         run: xcodegen generate
       - name: Archive unsigned device build
         working-directory: apps/ios
+        env:
+          LUVIA_SEED_SALT: ${{ vars.LUVIA_SEED_SALT }}
+          HAS_SEED: ${{ steps.seed.outputs.has_seed }}
         run: |
           set -euo pipefail
           archive_path="${RUNNER_TEMP}/Luvia.xcarchive"
@@ -114,13 +137,24 @@ jobs:
             -configuration Release \
             -destination 'generic/platform=iOS' \
             -archivePath "${archive_path}" \
+            LUVIA_SEED_SALT="${LUVIA_SEED_SALT}" \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
             archive
+          app_path="${archive_path}/Products/Applications/Luvia.app"
+          if [[ "${HAS_SEED}" == "true" ]]; then
+            test -s "${app_path}/access.seed"
+            salt_len="$(/usr/libexec/PlistBuddy -c "Print :LuviaSeedSalt" "${app_path}/Info.plist" | tr -d '\n' | wc -c | tr -d ' ')"
+            echo "Verified bundled access.seed and Info.plist LuviaSeedSalt length=${salt_len}"
+            test "${salt_len}" -eq 64
+          fi
           mkdir -p "${payload_dir}"
-          cp -R "${archive_path}/Products/Applications/Luvia.app" "${payload_dir}/"
+          cp -R "${app_path}" "${payload_dir}/"
           (cd "${RUNNER_TEMP}/ipa" && zip -qry "${ipa_path}" Payload)
+      - name: Clean temporary seed
+        if: always()
+        run: rm -f apps/ios/Luvia/Resources/access.seed
       - name: Upload unsigned IPA
         uses: actions/upload-artifact@v4
         with:
@@ -134,6 +168,26 @@ jobs:
     if: github.event_name == 'workflow_dispatch' && inputs.record_demo
     steps:
       - uses: actions/checkout@v5
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: apps/desktop/go.mod
+          cache-dependency-path: apps/desktop/go.sum
+      - name: Seal bundled access seed
+        id: seed
+        working-directory: apps/desktop
+        env:
+          KANJU_SECRET: ${{ secrets.KANJU_SECRET }}
+          LUVIA_SEED_SALT: ${{ vars.LUVIA_SEED_SALT }}
+        run: |
+          set -euo pipefail
+          if [[ -n "${KANJU_SECRET}" && -n "${LUVIA_SEED_SALT}" ]]; then
+            salt_flag="-X luvia/apps/desktop/internal/preferences.releaseSeedSalt=${LUVIA_SEED_SALT}"
+            go run -tags prodseed -ldflags "${salt_flag}" ./cmd/seedpack -out ../ios/Luvia/Resources/access.seed
+            echo "has_seed=true" >> "${GITHUB_OUTPUT}"
+          else
+            echo "KANJU_SECRET or LUVIA_SEED_SALT not configured; recording without bundled seed."
+            echo "has_seed=false" >> "${GITHUB_OUTPUT}"
+          fi
       - name: Install XcodeGen
         run: |
           if ! command -v xcodegen >/dev/null 2>&1; then
@@ -175,6 +229,8 @@ jobs:
         working-directory: apps/ios
         env:
           UDID: ${{ steps.sim.outputs.udid }}
+          LUVIA_SEED_SALT: ${{ vars.LUVIA_SEED_SALT }}
+          HAS_SEED: ${{ steps.seed.outputs.has_seed }}
         run: |
           set -euo pipefail
           xcodebuild -project Luvia.xcodeproj \
@@ -182,8 +238,16 @@ jobs:
             -configuration Debug \
             -destination "id=${UDID}" \
             -derivedDataPath "${RUNNER_TEMP}/DerivedData" \
+            LUVIA_SEED_SALT="${LUVIA_SEED_SALT}" \
             CODE_SIGNING_ALLOWED=NO \
             build-for-testing
+          app_path="${RUNNER_TEMP}/DerivedData/Build/Products/Debug-iphonesimulator/Luvia.app"
+          if [[ "${HAS_SEED}" == "true" ]]; then
+            test -s "${app_path}/access.seed"
+            salt_len="$(/usr/libexec/PlistBuddy -c "Print :LuviaSeedSalt" "${app_path}/Info.plist" | tr -d '\n' | wc -c | tr -d ' ')"
+            echo "Verified simulator bundled access.seed and Info.plist LuviaSeedSalt length=${salt_len}"
+            test "${salt_len}" -eq 64
+          fi
       - name: Record dark and light walkthrough videos
         working-directory: apps/ios
         env:
@@ -220,6 +284,9 @@ jobs:
               exit "${test_status}"
             fi
           done
+      - name: Clean temporary seed
+        if: always()
+        run: rm -f apps/ios/Luvia/Resources/access.seed
       - name: Upload simulator demo videos and screenshots
         if: always()
         uses: actions/upload-artifact@v4

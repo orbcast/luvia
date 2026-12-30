@@ -10,12 +10,12 @@ final class LuviaUITests: XCTestCase {
         let app = XCUIApplication()
         app.launch()
 
-        // Allow initial launch rendering and bundled rule loading to settle.
-        sleep(3)
+        // Allow initial launch rendering, bundled seed opening and live feed loading to settle.
+        sleep(6)
         capture(name: "01-discover")
 
         tapTabOrButton(in: app, titles: ["资源库", "Library"])
-        sleep(2)
+        sleep(4)
         capture(name: "02-library")
 
         tapTabOrButton(in: app, titles: ["追剧", "Following"])
@@ -31,11 +31,14 @@ final class LuviaUITests: XCTestCase {
 
         if let settingsButton = findElement(in: app, titles: ["打开设置", "Open settings", "设置", "Settings"], timeout: 5) {
             settingsButton.tap()
-            sleep(2)
+            let sheetAppeared = app.staticTexts["外观"].waitForExistence(timeout: 4)
+                || app.staticTexts["Appearance"].waitForExistence(timeout: 2)
+            XCTAssertTrue(sheetAppeared, "Settings sheet did not appear")
+            sleep(1)
             capture(name: "05-settings")
 
-            if let closeButton = findElement(in: app, titles: ["关闭", "Close"], timeout: 3) {
-                closeButton.tap()
+            if let doneButton = findElement(in: app, titles: ["完成", "Done", "关闭", "Close"], timeout: 3) {
+                doneButton.tap()
                 sleep(1)
             }
         } else {
