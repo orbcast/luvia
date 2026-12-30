@@ -39,10 +39,11 @@ const (
 	// covers stay crisp on 2x displays while using less than half the memory of
 	// 960px decodes.
 	defaultMaxSide = 640
-	// backdropSide caps a picture that fills the window. 1920px stays within
-	// design.MaxImageUpscale (1.5x) even on 2880px Retina viewports while using
-	// less than half the memory of 2880px decodes.
-	backdropSide = 1920
+	// backdropSide caps a picture that fills the window at native 4K width.
+	// Smaller images are never enlarged, so 1080p/720p sources cost no extra
+	// memory, while 4K sources avoid both downscale CPU cost and premature
+	// blur on 4K/ultrawide displays.
+	backdropSide = 3840
 	// maxBackdrops is how many of those stay decoded: the one showing, the one
 	// leaving and the next. Each takes the room of ten covers, and a turn of
 	// slides would push the covers out over and over.

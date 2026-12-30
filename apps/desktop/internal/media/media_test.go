@@ -409,6 +409,49 @@ func TestBitmapScalesDownLargeArtwork(t *testing.T) {
 	}
 }
 
+func TestBackdropKeeps4KAndCapsLargerArtwork(t *testing.T) {
+	encode := func(w, h int) []byte {
+		img := image.NewRGBA(image.Rect(0, 0, w, h))
+		var buf bytes.Buffer
+		if err := png.Encode(&buf, img); err != nil {
+			t.Fatal(err)
+		}
+		return buf.Bytes()
+	}
+	native4K := encode(3840, 2160)
+	oversize := encode(4200, 2100)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "image/png")
+		if r.URL.Path == "/oversize.png" {
+			_, _ = w.Write(oversize)
+			return
+		}
+		_, _ = w.Write(native4K)
+	}))
+	defer server.Close()
+	loader, changed := newLoader(t, t.TempDir(), server.Client())
+
+	loader.Backdrop(server.URL + "/4k.png")
+	wait(t, changed)
+	got4K := loader.Backdrop(server.URL + "/4k.png")
+	if got4K == nil {
+		t.Fatal("4K backdrop did not load")
+	}
+	if w, h := got4K.Size(); w != 3840 || h != 2160 {
+		t.Fatalf("4K backdrop size = %dx%d, want 3840x2160", w, h)
+	}
+
+	loader.Backdrop(server.URL + "/oversize.png")
+	wait(t, changed)
+	gotOver := loader.Backdrop(server.URL + "/oversize.png")
+	if gotOver == nil {
+		t.Fatal("oversize backdrop did not load")
+	}
+	if w, h := gotOver.Size(); w != backdropSide || h != backdropSide/2 {
+		t.Fatalf("oversize backdrop size = %dx%d, want %dx%d", w, h, backdropSide, backdropSide/2)
+	}
+}
+
 // TestEvictionDoesNotNotifyOtherEntries ensures finishing or evicting one
 // artwork never invalidates reactive bindings subscribed to a different URL,
 // preventing an eviction-reload thrash loop when many posters are mounted.

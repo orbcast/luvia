@@ -7,6 +7,7 @@ import (
 	"image"
 	"image/color"
 	"image/png"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -191,6 +192,90 @@ func TestDiscoverShowsCoverOnHero(t *testing.T) {
 		if bottom := got.Y + got.H; bottom < play.Y+play.H-2 || bottom > play.Y+play.H+2 {
 			t.Fatalf("at %v (backdrop %dx%d), cover bottom %v does not align with actions bottom %v", tc.width, tc.backdropW, tc.backdropH, bottom, play.Y+play.H)
 		}
+	}
+}
+
+func TestDiscoverKeepsBackdropSharpAt4K(t *testing.T) {
+	striped := func(w, h int) []byte {
+		img := image.NewRGBA(image.Rect(0, 0, w, h))
+		for y := range h {
+			for x := range w {
+				c := color.RGBA{R: 30, G: 60, B: 140, A: 255}
+				if (x/120+y/120)%2 == 0 {
+					c = color.RGBA{R: 220, G: 120, B: 40, A: 255}
+				}
+				img.SetRGBA(x, y, c)
+			}
+		}
+		var buf bytes.Buffer
+		if err := png.Encode(&buf, img); err != nil {
+			t.Fatal(err)
+		}
+		return buf.Bytes()
+	}
+	for _, tc := range []struct {
+		name         string
+		backW, backH int
+	}{
+		{"4K backdrop", 3840, 2160},
+		{"1080p backdrop", 1920, 1080},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			st := newStand(t)
+			backdrop := striped(tc.backW, tc.backH)
+			poster := striped(300, 400)
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "image/png")
+				if r.URL.Path == "/poster.png" {
+					_, _ = w.Write(poster)
+					return
+				}
+				_, _ = w.Write(backdrop)
+			}))
+			t.Cleanup(srv.Close)
+			loader := media.New(t.TempDir(), media.Options{Client: srv.Client()})
+			done := make(chan struct{}, 4)
+			loader.SetRunner(func(fn func()) {
+				fn()
+				done <- struct{}{}
+			})
+			card := dune()
+			card.BackdropURL = srv.URL + "/backdrop.png"
+			card.PosterURL = srv.URL + "/poster.png"
+			loader.BackdropArt(card.BackdropURL)
+			loader.CoverArt(card.PosterURL)
+			for range 2 {
+				select {
+				case <-done:
+				case <-time.After(5 * time.Second):
+					t.Fatal("timed out waiting for artwork")
+				}
+			}
+			st.images = loader
+			tt := discover(st, &stub{home: homeOf(card)}, nil, 1440, 900)
+			defer tt.Close()
+			tt.Resize(3840, 2160)
+			tt.Advance(200 * time.Millisecond)
+
+			shot := tt.Image()
+			w, h := shot.Bounds().Dx(), shot.Bounds().Dy()
+			var sum, sum2 float64
+			n := 0
+			for y := h / 8; y < h*3/8; y += 8 {
+				for x := w * 5 / 8; x < w*7/8; x += 8 {
+					r, g, b, _ := shot.At(x, y).RGBA()
+					lum := 0.299*float64(r>>8) + 0.587*float64(g>>8) + 0.114*float64(b>>8)
+					sum += lum
+					sum2 += lum * lum
+					n++
+				}
+			}
+			mean := sum / float64(n)
+			std := math.Sqrt(max(sum2/float64(n)-mean*mean, 0))
+			if std < 20 {
+				t.Fatalf("%s at 3840x2160 collapsed into flat wash: lum_mean=%.1f lum_std=%.1f", tc.name, mean, std)
+			}
+		})
 	}
 }
 
