@@ -37,7 +37,39 @@ struct StorageTests {
         #expect(snapshot.continues.count == 1)
         #expect(snapshot.follows.count == 1)
         #expect(snapshot.continues[0].positionSeconds == 120)
+        #expect(snapshot.continues[0].remainingSeconds == 0)
+        #expect(snapshot.continues[0].card.title == "Sample")
+        #expect(snapshot.follows[0].card.title == "Sample")
+        #expect(await reopened.progress(for: ref)?.positionSeconds == 120)
         #expect(await reopened.isFollowing(ref) == true)
+
+        // Forget progress, unfollow and validate empty/negative/version guards.
+        try await reopened.forgetProgress(for: ref)
+        try await reopened.unfollow(ref)
+        #expect(await reopened.progress(for: ref) == nil)
+        #expect(await reopened.isFollowing(ref) == false)
+
+        try await reopened.recordProgress(WatchProgress(
+            media: ref,
+            episode: ep,
+            positionSeconds: -10,
+            durationSeconds: 100
+        ))
+        #expect(await reopened.progress(for: ref)?.positionSeconds == 0)
+
+        let emptyRef = MediaRef(source: "", id: "")
+        await #expect(throws: (any Error).self) {
+            try await reopened.recordProgress(WatchProgress(media: emptyRef, episode: ep, positionSeconds: 10))
+        }
+        await #expect(throws: (any Error).self) {
+            try await reopened.follow(FollowEntry(media: emptyRef))
+        }
+
+        let badVersionURL = tempDir.appendingPathComponent("bad-version.json")
+        try Data(#"{"version":99}"#.utf8).write(to: badVersionURL)
+        #expect(throws: (any Error).self) {
+            try LibraryStore(fileURL: badVersionURL)
+        }
     }
 
     @Test("WatchLogStore tolerates corrupt file and persists entries")
