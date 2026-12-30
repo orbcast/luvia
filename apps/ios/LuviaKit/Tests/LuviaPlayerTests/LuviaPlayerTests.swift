@@ -1,6 +1,7 @@
 import AVFoundation
 import Foundation
 import LuviaCore
+import Network
 import Testing
 @testable import LuviaPlayer
 
@@ -366,6 +367,257 @@ struct LuviaPlayerTests {
         #expect(controller.duration == 0)
         #expect(controller.aimTime == nil)
         #expect(controller.waitStartedAt == nil)
+    }
+
+    @Test("StreamSniffer.probe exercises real URLSession.bytes loopback, truncation, HTTP errors and redirect sanitization")
+    func streamProbeLoopbackAndRedirects() async throws {
+        let originA = MockProbeOrigin()
+        let originB = MockProbeOrigin()
+        let portA = try await originA.start()
+        let portB = try await originB.start()
+        defer {
+            originA.stop()
+            originB.stop()
+        }
+
+        let authHeaders = [
+            "Referer": "https://origin.example.com",
+            "Cookie": "sid=secret",
+            "Authorization": "Bearer token123",
+        ]
+
+        // 1. 206 Partial Content HLS with misleading Content-Type.
+        let hlsURL = URL(string: "http://127.0.0.1:\(portA)/hls.m3u8")!
+        let hlsResult = await StreamSniffer.probe(url: hlsURL, headers: authHeaders, allowPrivate: true)
+        #expect(hlsResult == .playable(.hls))
+        let hlsSeen = originA.capturedHeaders(for: "/hls.m3u8")
+        #expect(hlsSeen["range"] == "bytes=0-511")
+        #expect(hlsSeen["referer"] == "https://origin.example.com")
+        #expect(hlsSeen["user-agent"] == StreamSniffer.defaultProbeUserAgent)
+
+        // 2. Large 200 OK MP4 body (> 512 bytes) stops after probeByteCount.
+        let mp4URL = URL(string: "http://127.0.0.1:\(portA)/large.mp4")!
+        let mp4Result = await StreamSniffer.probe(url: mp4URL, allowPrivate: true)
+        #expect(mp4Result == .playable(.mp4))
+
+        // 3. HTTP 403 is rejected; 405 remains inconclusive.
+        let deniedResult = await StreamSniffer.probe(url: URL(string: "http://127.0.0.1:\(portA)/denied")!, allowPrivate: true)
+        #expect(deniedResult == .rejected(.unknown, statusCode: 403))
+        let noMethodResult = await StreamSniffer.probe(url: URL(string: "http://127.0.0.1:\(portA)/no-method")!, allowPrivate: true)
+        #expect(noMethodResult == .inconclusive)
+
+        // 4. Same-origin 302 follows redirect and preserves Cookie and Authorization.
+        let sameRedirectURL = URL(string: "http://127.0.0.1:\(portA)/redirect-same")!
+        let sameResult = await StreamSniffer.probe(url: sameRedirectURL, headers: authHeaders, allowPrivate: true)
+        #expect(sameResult == .playable(.hls))
+        let sameTargetSeen = originA.capturedHeaders(for: "/same-target.m3u8")
+        #expect(sameTargetSeen["cookie"] == "sid=secret")
+        #expect(sameTargetSeen["authorization"] == "Bearer token123")
+
+        // 5. Cross-origin 302 (different port) strips Cookie and Authorization.
+        let crossRedirectURL = URL(string: "http://127.0.0.1:\(portA)/redirect-cross?targetPort=\(portB)")!
+        let crossResult = await StreamSniffer.probe(url: crossRedirectURL, headers: authHeaders, allowPrivate: true)
+        #expect(crossResult == .playable(.hls))
+        let crossTargetSeen = originB.capturedHeaders(for: "/cross-target.m3u8")
+        #expect(crossTargetSeen["cookie"] == nil)
+        #expect(crossTargetSeen["authorization"] == nil)
+
+        // 6. Redirect to a disallowed scheme stops at the 302 response instead of following.
+        let badRedirectURL = URL(string: "http://127.0.0.1:\(portA)/redirect-file")!
+        let badRedirectResult = await StreamSniffer.probe(url: badRedirectURL, headers: authHeaders, allowPrivate: true)
+        #expect(badRedirectResult == .rejected(.html, statusCode: 302))
+
+        // 7. Closed loopback port returns inconclusive.
+        let deadOrigin = MockProbeOrigin()
+        let deadPort = try await deadOrigin.start()
+        deadOrigin.stop()
+        let unreachableResult = await StreamSniffer.probe(
+            url: URL(string: "http://127.0.0.1:\(deadPort)/dead.m3u8")!,
+            timeout: 1.0,
+            allowPrivate: true
+        )
+        #expect(unreachableResult == .inconclusive)
+    }
+}
+
+private final class MockProbeOrigin: @unchecked Sendable {
+    private let lock = NSLock()
+    private var listener: NWListener?
+    private let queue = DispatchQueue(label: "app.luvia.mock.probe")
+    private var headersByPath: [String: [String: String]] = [:]
+    private var port: UInt16 = 0
+
+    func capturedHeaders(for path: String) -> [String: String] {
+        lock.withLock { headersByPath[path] ?? [:] }
+    }
+
+    func start() async throws -> UInt16 {
+        try await withCheckedThrowingContinuation { continuation in
+            let resumed = LockedFlag()
+            do {
+                let params = NWParameters.tcp
+                params.requiredLocalEndpoint = NWEndpoint.hostPort(host: .ipv4(.loopback), port: .any)
+                let newListener = try NWListener(using: params)
+                newListener.stateUpdateHandler = { [weak self] state in
+                    switch state {
+                    case .ready:
+                        if let boundPort = newListener.port?.rawValue, resumed.claim() {
+                            self?.lock.withLock { self?.port = boundPort }
+                            continuation.resume(returning: boundPort)
+                        }
+                    case let .failed(error):
+                        if resumed.claim() {
+                            continuation.resume(throwing: error)
+                        }
+                    default:
+                        break
+                    }
+                }
+                newListener.newConnectionHandler = { [weak self] conn in
+                    guard let origin = self else {
+                        conn.cancel()
+                        return
+                    }
+                    conn.start(queue: origin.queue)
+                    origin.receiveRequest(on: conn, buffer: Data())
+                }
+                lock.withLock { self.listener = newListener }
+                newListener.start(queue: queue)
+            } catch {
+                if resumed.claim() {
+                    continuation.resume(throwing: error)
+                }
+            }
+        }
+    }
+
+    func stop() {
+        let current = lock.withLock {
+            let existing = listener
+            listener = nil
+            return existing
+        }
+        current?.cancel()
+    }
+
+    private func receiveRequest(on conn: NWConnection, buffer: Data) {
+        conn.receive(minimumIncompleteLength: 1, maximumLength: 16 * 1024) { [weak self] data, _, isComplete, _ in
+            guard let origin = self else {
+                conn.cancel()
+                return
+            }
+            var accumulated = buffer
+            if let data {
+                accumulated.append(data)
+            }
+            let marker = Data("\r\n\r\n".utf8)
+            if accumulated.range(of: marker) == nil && !isComplete && accumulated.count < 16 * 1024 {
+                origin.receiveRequest(on: conn, buffer: accumulated)
+                return
+            }
+            origin.handleRequest(data: accumulated, on: conn)
+        }
+    }
+
+    private func handleRequest(data: Data, on conn: NWConnection) {
+        let text = String(decoding: data, as: UTF8.self)
+        let lines = text.components(separatedBy: "\r\n")
+        let target = lines.first?.split(separator: " ").dropFirst().first.map(String.init) ?? "/"
+        let components = target.split(separator: "?", maxSplits: 1, omittingEmptySubsequences: false)
+        let path = String(components[0])
+        let query = components.count > 1 ? String(components[1]) : ""
+
+        var parsedHeaders: [String: String] = [:]
+        for line in lines.dropFirst() {
+            if line.isEmpty { break }
+            guard let colon = line.firstIndex(of: ":") else { continue }
+            let key = line[..<colon].trimmingCharacters(in: .whitespaces).lowercased()
+            let value = line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)
+            parsedHeaders[key] = value
+        }
+
+        let currentPort = lock.withLock { () -> UInt16 in
+            headersByPath[path] = parsedHeaders
+            return port
+        }
+
+        let response: Data
+        switch path {
+        case "/hls.m3u8", "/same-target.m3u8", "/cross-target.m3u8":
+            response = Self.httpResponse(
+                status: "206 Partial Content",
+                headers: ["Content-Type": "video/mp4"],
+                body: Data("#EXTM3U\n#EXTINF:5,\nseg0.ts\n".utf8)
+            )
+        case "/large.mp4":
+            var body = Data([0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70])
+            body.append(Data(repeating: 0x00, count: 2040))
+            response = Self.httpResponse(
+                status: "200 OK",
+                headers: ["Content-Type": "application/octet-stream"],
+                body: body
+            )
+        case "/denied":
+            response = Self.httpResponse(
+                status: "403 Forbidden",
+                headers: ["Content-Type": "application/json"],
+                body: Data("{}".utf8)
+            )
+        case "/no-method":
+            response = Self.httpResponse(
+                status: "405 Method Not Allowed",
+                headers: [:],
+                body: Data()
+            )
+        case "/redirect-same":
+            response = Self.httpResponse(
+                status: "302 Found",
+                headers: ["Location": "http://127.0.0.1:\(currentPort)/same-target.m3u8"],
+                body: Data()
+            )
+        case "/redirect-cross":
+            let targetPort = query.split(separator: "&")
+                .first(where: { $0.hasPrefix("targetPort=") })
+                .map { String($0.dropFirst("targetPort=".count)) } ?? "\(currentPort)"
+            response = Self.httpResponse(
+                status: "302 Found",
+                headers: ["Location": "http://127.0.0.1:\(targetPort)/cross-target.m3u8"],
+                body: Data()
+            )
+        case "/redirect-file":
+            response = Self.httpResponse(
+                status: "302 Found",
+                headers: ["Location": "file:///etc/passwd", "Content-Type": "text/html"],
+                body: Data("<html>blocked</html>".utf8)
+            )
+        default:
+            response = Self.httpResponse(status: "404 Not Found", headers: [:], body: Data())
+        }
+        conn.send(content: response, completion: .contentProcessed { _ in conn.cancel() })
+    }
+
+    private static func httpResponse(status: String, headers: [String: String], body: Data) -> Data {
+        var head = "HTTP/1.1 \(status)\r\n"
+        for (name, value) in headers {
+            head += "\(name): \(value)\r\n"
+        }
+        head += "Content-Length: \(body.count)\r\nConnection: close\r\n\r\n"
+        var out = Data(head.utf8)
+        out.append(body)
+        return out
+    }
+}
+
+private final class LockedFlag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var claimed = false
+
+    func claim() -> Bool {
+        lock.withLock {
+            if claimed { return false }
+            claimed = true
+            return true
+        }
     }
 }
 
