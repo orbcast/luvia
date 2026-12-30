@@ -1,3 +1,4 @@
+import AVFoundation
 import Foundation
 import LuviaCore
 import Testing
@@ -181,6 +182,190 @@ struct LuviaPlayerTests {
         await cache.forget(episode: ep)
         _ = try await cache.resolve(source: source, episode: ep)
         #expect(await source.calls == 3)
+    }
+
+    @Test("StreamSniffer.probe validates headers, catches spoofed media and HTTP failures, and tolerates inconclusive probes")
+    func streamProbe() async {
+        let hlsURL = URL(string: "https://cdn.example.com/live/index.m3u8")!
+        let req = StreamSniffer.buildProbeRequest(
+            url: hlsURL,
+            headers: ["Referer": "https://origin.example.com"],
+            timeout: 2.0
+        )
+        #expect(req.httpMethod == "GET")
+        #expect(req.value(forHTTPHeaderField: "Range") == "bytes=0-511")
+        #expect(req.value(forHTTPHeaderField: "Referer") == "https://origin.example.com")
+        #expect(req.value(forHTTPHeaderField: "User-Agent") == StreamSniffer.defaultProbeUserAgent)
+
+        let customUAReq = StreamSniffer.buildProbeRequest(url: hlsURL, headers: ["user-agent": "Custom/1.0"])
+        #expect(customUAReq.value(forHTTPHeaderField: "User-Agent") == "Custom/1.0")
+
+        // Valid HLS even with misleading Content-Type.
+        let hlsResult = await StreamSniffer.probe(url: hlsURL, transport: { _ in
+            StreamProbeResponse(statusCode: 206, contentType: "video/mp4", body: Data("#EXTM3U\n#EXTINF:5,\n".utf8))
+        })
+        #expect(hlsResult == .playable(.hls))
+        #expect(!hlsResult.isRejected)
+
+        // Spoofed HTML and image bodies are rejected.
+        let htmlResult = await StreamSniffer.probe(url: hlsURL, transport: { _ in
+            StreamProbeResponse(statusCode: 200, contentType: "text/html", body: Data("<!DOCTYPE html><html>".utf8))
+        })
+        #expect(htmlResult == .rejected(.html, statusCode: 200))
+        #expect(htmlResult.isRejected)
+
+        let imageResult = await StreamSniffer.probe(url: hlsURL, transport: { _ in
+            StreamProbeResponse(statusCode: 200, contentType: "video/mp4", body: Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]))
+        })
+        #expect(imageResult == .rejected(.image, statusCode: 200))
+
+        // Expired/missing upstream HTTP errors are rejected; 405/416 and transport errors stay inconclusive.
+        let forbidden = await StreamSniffer.probe(url: hlsURL, transport: { _ in
+            StreamProbeResponse(statusCode: 403, contentType: "application/json", body: Data("{}".utf8))
+        })
+        #expect(forbidden == .rejected(.unknown, statusCode: 403))
+
+        let methodNotAllowed = await StreamSniffer.probe(url: hlsURL, transport: { _ in
+            StreamProbeResponse(statusCode: 405)
+        })
+        #expect(methodNotAllowed == .inconclusive)
+
+        let rangeUnsat = await StreamSniffer.probe(url: hlsURL, transport: { _ in
+            StreamProbeResponse(statusCode: 416)
+        })
+        #expect(rangeUnsat == .inconclusive)
+
+        let networkErr = await StreamSniffer.probe(url: hlsURL, transport: { _ in
+            throw URLError(.timedOut)
+        })
+        #expect(networkErr == .inconclusive)
+
+        // Private loopback blocked unless explicitly allowed.
+        let blocked = await StreamSniffer.probe(
+            url: URL(string: "http://127.0.0.1:8080/a.m3u8")!,
+            allowPrivate: false,
+            transport: { _ in
+                StreamProbeResponse(statusCode: 200, body: Data("#EXTM3U".utf8))
+            }
+        )
+        #expect(blocked == .rejected(.unknown, statusCode: nil))
+    }
+
+    @Test("DanmakuClock pause sync, reset, threshold and DanmakuSettings clamping")
+    func clockAndSettingsEdgeCases() {
+        var clock = DanmakuClock()
+        #expect(DanmakuClock.jumpThreshold(for: 1.0) == DanmakuClock.jumpThreshold)
+        #expect(DanmakuClock.jumpThreshold(for: 2.0) == DanmakuClock.jumpThreshold * 2.0)
+
+        clock.syncPaused(sample: 12.0, now: 1.0, rate: 1.0)
+        #expect(clock.isStarted)
+        #expect(abs(clock.position - 12.0) < 0.001)
+        clock.syncPaused(sample: 12.05, now: 1.1, rate: 1.5)
+        #expect(abs(clock.position - 12.0) < 0.001)
+        clock.syncPaused(sample: 20.0, now: 1.2, rate: 1.0)
+        #expect(abs(clock.position - 20.0) < 0.001)
+        clock.reset()
+        #expect(!clock.isStarted)
+
+        let clamped = DanmakuSettings(opacity: -1, size: 99, speed: 1, lanes: 40).clamped()
+        #expect(clamped.opacity == 0.9)
+        #expect(clamped.size == 18)
+        #expect(clamped.speed == 8)
+        #expect(clamped.lanes == 8)
+        let midSpeed = DanmakuSettings.speed(at: 0.5)
+        #expect(abs(midSpeed - 9.0) < 0.001)
+        let s = DanmakuSettings(speed: midSpeed)
+        #expect(abs(s.speedShare - 0.5) < 0.001)
+        #expect(abs(s.crossingSeconds - 14.0) < 0.001)
+    }
+
+    @Test("PlayerSettingsStore handles corrupt JSON and removes default panel entries")
+    func settingsEdgeCases() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("luvia-player-bad-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let file = dir.appendingPathComponent("player.json")
+        try Data("{not valid json".utf8).write(to: file)
+
+        let store = PlayerSettingsStore(fileURL: file)
+        let snap = await store.current()
+        #expect(snap.danmaku == DanmakuSettings().clamped())
+        #expect(snap.prefs == PlayerPrefs())
+
+        let ref = MediaRef(source: "kanju", id: "show-1")
+        await store.setPanelChoice(PanelChoice(view: .list, sort: .byKind), for: ref)
+        #expect(await store.panelChoice(for: ref).view == .list)
+        await store.setPanelChoice(PanelChoice(view: .auto, sort: .byDate), for: ref)
+        #expect(await store.current().panels.isEmpty)
+    }
+
+    @MainActor
+    @Test("PlayerController enforces clamping, boosting, idle guards and load/teardown transitions")
+    func controllerStateMachine() {
+        let controller = PlayerController()
+        defer { controller.teardown() }
+
+        #expect(controller.stage == .idle)
+        #expect(!controller.isReady)
+        #expect(!controller.isPlaying)
+        #expect(!controller.hasRenderedFrame)
+        #expect(controller.rate == 1.0)
+        #expect(controller.effectiveRate == 1.0)
+        #expect(controller.volume == 0.7)
+        #expect(!controller.isMuted)
+        #expect(!controller.sharpenEnabled)
+
+        controller.rate = 0.1
+        #expect(controller.rate == 0.5)
+        controller.rate = 5.0
+        #expect(controller.rate == 3.0)
+        controller.rate = 1.25
+        #expect(controller.effectiveRate == 1.25)
+
+        controller.isBoosting = true
+        #expect(controller.effectiveRate == 2.0)
+        controller.isBoosting = false
+        #expect(controller.effectiveRate == 1.25)
+
+        controller.volume = -0.5
+        #expect(controller.volume == 0.0)
+        #expect(controller.player.volume == 0.0)
+        controller.volume = 1.8
+        #expect(controller.volume == 1.0)
+        #expect(controller.player.volume == 1.0)
+
+        controller.isMuted = true
+        #expect(controller.player.isMuted)
+
+        // Actions without a loaded item stay safely idle.
+        controller.play()
+        controller.togglePlayPause()
+        controller.pause()
+        controller.seek(to: 10)
+        controller.skip(by: 5)
+        #expect(controller.stage == .idle)
+        #expect(!controller.isPlaying)
+
+        // Loading enters .preparing; teardown cleanly resets to .idle.
+        controller.load(
+            url: URL(string: "https://example.invalid/stream.m3u8")!,
+            title: "Test",
+            subtitle: "Ep 1",
+            resumeSeconds: 0,
+            autoplay: false
+        )
+        #expect(controller.stage == .preparing)
+        #expect(!controller.isPlaying)
+        #expect(controller.waitStartedAt != nil)
+
+        controller.stop()
+        #expect(controller.stage == .idle)
+        #expect(!controller.isReady)
+        #expect(!controller.hasRenderedFrame)
+        #expect(controller.currentTime == 0)
+        #expect(controller.duration == 0)
+        #expect(controller.aimTime == nil)
+        #expect(controller.waitStartedAt == nil)
     }
 }
 

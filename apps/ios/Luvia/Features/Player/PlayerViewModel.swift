@@ -387,8 +387,25 @@ final class PlayerViewModel {
                 self.selectedLineID = info.line.id
 
                 guard !info.url.isEmpty else {
+                    self.isResolving = false
                     self.handleStreamFailure(reason: self.appState.tr("player.noPlayableLine"))
                     return
+                }
+
+                if let probeURL = URL(string: info.url) {
+                    let probe = await StreamSniffer.probe(url: probeURL, headers: info.headers)
+                    guard !Task.isCancelled, self.resolveGeneration == gen else { return }
+                    if case let .rejected(kind, statusCode) = probe {
+                        self.isResolving = false
+                        let detail: String
+                        if let statusCode, statusCode >= 400 {
+                            detail = "HTTP \(statusCode)"
+                        } else {
+                            detail = kind.rawValue
+                        }
+                        self.handleStreamFailure(reason: detail)
+                        return
+                    }
                 }
 
                 await self.appState.videoCache.restartIfNeeded()
