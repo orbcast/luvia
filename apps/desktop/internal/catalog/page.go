@@ -33,7 +33,7 @@ type Deps struct {
 	Detail func(source.Card)
 }
 
-// category is one kind of title, as the tabs and the type menu list them.
+// category is one kind of title, as the tabs list them.
 type category int
 
 const (
@@ -51,18 +51,6 @@ var categories = [...]category{allKinds, movies, series, anime, variety, short}
 // anywhere: the whole list is asked for and narrowed here.
 func (c category) kind() source.Kind {
 	return [...]source.Kind{"", source.Movie, source.Series, source.Anime, source.Variety, ""}[c]
-}
-
-// holds reports whether a card belongs to the category.
-func (c category) holds(card source.Card) bool {
-	switch c {
-	case allKinds:
-		return true
-	case short:
-		return titles.Short(card)
-	default:
-		return card.Kind == c.kind()
-	}
 }
 
 type status int
@@ -89,7 +77,6 @@ type Page struct {
 
 	category  *ui.Signal[category]
 	favorites *ui.Signal[bool]
-	kind      *ui.Signal[category]
 	status    *ui.Signal[status]
 	order     *ui.Signal[order]
 	grid      *ui.Signal[bool]
@@ -117,7 +104,7 @@ func New(deps Deps) *Page {
 	}
 	return &Page{
 		deps: deps, scroll: ui.NewScrollState(), cancel: func() {},
-		category: ui.NewSignal(allKinds), favorites: ui.NewSignal(false), kind: ui.NewSignal(allKinds),
+		category: ui.NewSignal(allKinds), favorites: ui.NewSignal(false),
 		status: ui.NewSignal(anyStatus), order: ui.NewSignal(bySource), grid: ui.NewSignal(true),
 		cards: ui.NewSignalFunc[[]source.Card](nil, nil), loading: ui.NewSignal(false),
 		err: ui.NewSignalFunc[error](nil, nil), further: ui.NewSignal(false),
@@ -209,7 +196,7 @@ func (p *Page) ask(n int, done func(source.Page, error)) {
 func (p *Page) visible() []source.Card {
 	var out []source.Card
 	for _, card := range p.cards.Get() {
-		if !p.kind.Get().holds(card) || p.category.Get() == short && !titles.Short(card) {
+		if p.category.Get() == short && !titles.Short(card) {
 			continue
 		}
 		if st := p.status.Get(); st != anyStatus && titles.Updating(card) != (st == updating) {

@@ -15,8 +15,7 @@ import (
 	"luvia/apps/desktop/locales"
 )
 
-// name is the category's word in the tabs, and in the type menu but for the
-// first.
+// name is the category's word in the tabs.
 func (c category) name(m locales.Messages) string {
 	switch c {
 	case allKinds:
@@ -109,15 +108,6 @@ func (v *view) filters() {
 			return []controls.Word[bool]{{Value: false, Name: v.m().FilterAllTitles()}, {Value: true, Name: v.m().FilterFavorites()}}
 		}).Style(s.MarginLeft(-4))
 		ui.Row().Style(s.Align(s.Center), s.Gap(4), s.Wrap(true)).Children(func() {
-			controls.WordMenu[category]{Label: func() string { return v.m().FieldType() }, Value: v.kind.Get, Choose: v.kind.Set,
-				Options: func() []controls.Option[category] {
-					var out []controls.Option[category]
-					for _, c := range categories {
-						out = append(out, controls.Option[category]{Value: c, Label: c.name(v.m())})
-					}
-					out[0].Label = v.m().FilterAllTypes()
-					return out
-				}}.View()
 			controls.WordMenu[status]{Label: func() string { return v.m().FieldStatus() }, Value: v.status.Get, Choose: v.status.Set,
 				Options: func() []controls.Option[status] {
 					m := v.m()
