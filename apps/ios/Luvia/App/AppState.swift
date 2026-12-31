@@ -240,9 +240,13 @@ final class AppState {
     }
 
     func errorHint(for error: Error) -> String? {
-        if let sourceError = error as? SourceError,
-           sourceError.kind == .missingCredential || sourceError.kind == .unauthorized
-        {
+        guard let sourceError = error as? SourceError else {
+            return nil
+        }
+        if sourceError.kind == .missingCredential {
+            return tr("error.accessKeyNeeded")
+        }
+        if sourceError.kind == .unauthorized && declaredEnvKeys.contains(where: { !hasSecret(for: $0) }) {
             return tr("error.accessKeyNeeded")
         }
         return nil

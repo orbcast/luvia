@@ -766,7 +766,7 @@ public final class RuleSource: SourceProvider, Sendable {
         do {
             return try await send(site: site, method: method, target: target, payload: payload, headers: headers)
         } catch let err as SourceError where err.kind == .unauthorized || err.kind == .notFound {
-            throw fail(site, .unauthorized, "session claim refused")
+            throw fail(site, .unauthorized, "session claim refused: \(err.detail)")
         }
     }
 

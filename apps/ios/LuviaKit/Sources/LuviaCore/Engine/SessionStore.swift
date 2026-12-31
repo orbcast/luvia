@@ -77,7 +77,7 @@ actor SessionStore {
                 kind: .unauthorized,
                 source: sourceID,
                 op: "session",
-                detail: "session claim refused"
+                detail: "session claim refused (status \(wire.statusCode), set-cookie count: \(wire.setCookies.count))"
             )
         }
         let expiry = Self.extractExpiry(answer: wire.body, setCookies: wire.setCookies, cookieName: spec.cookie, ttlPath: spec.ttl)
