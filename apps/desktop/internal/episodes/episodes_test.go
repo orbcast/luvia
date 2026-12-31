@@ -461,3 +461,28 @@ func TestParsePreservesDuration(t *testing.T) {
 		t.Fatalf("item[1].Duration = %v, want 0", items[1].Duration)
 	}
 }
+
+func TestFindPrioritizesIDThenNumberThenUniqueTitle(t *testing.T) {
+	list := []source.Episode{
+		{ID: "", Number: 1, Title: "Dup"},
+		{ID: "ep-2", Number: 2, Title: "Second"},
+		{ID: "ep-3", Number: 1, Title: "Third"},
+		{ID: "ep-4", Number: 0, Title: "Unique"},
+		{ID: "ep-5", Number: 0, Title: "Dup"},
+	}
+	if got := Find(list, source.Episode{ID: "ep-3", Number: 1}); got != 2 {
+		t.Fatalf("ID should beat colliding number: got %d, want 2", got)
+	}
+	if got := Find(list, source.Episode{ID: "renamed-2", Number: 2}); got != 1 {
+		t.Fatalf("number fallback: got %d, want 1", got)
+	}
+	if got := Find(list, source.Episode{ID: "", Number: 0, Title: "Unique"}); got != 3 {
+		t.Fatalf("unique title fallback: got %d, want 3", got)
+	}
+	if got := Find(list, source.Episode{ID: "", Number: 0, Title: "Dup"}); got != -1 {
+		t.Fatalf("ambiguous title should not match: got %d", got)
+	}
+	if got := Find(list, source.Episode{}); got != -1 {
+		t.Fatalf("empty episode should not match blank ID at index 0: got %d", got)
+	}
+}

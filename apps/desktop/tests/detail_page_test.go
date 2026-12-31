@@ -166,6 +166,20 @@ func TestTitleResumesWhereTheViewerStopped(t *testing.T) {
 	want(t, p.tt, english.EpisodeNumber("3")+english.ListSeparator()+english.PanelStateWatched())
 }
 
+func TestTitleResumesByUniqueIDOverCollidingNumber(t *testing.T) {
+	src, ref := sampleTitle()
+	src.episodes[0].Number = 4 // collides with ep-4's number
+	src.episodes[3].ID = "ep-4"
+	src.episodes[3].Number = 4
+	st := newStand(t, halfway(library.Progress{Media: ref, Title: "Edgerunners", Episode: source.Episode{ID: "ep-4", Number: 4},
+		Position: time.Minute, Duration: 20 * time.Minute, UpdatedAt: aThursday}))
+	p := openTitle(st, src, ref, 1280, tall, nil)
+	click(t, p.tt, english.PlayNow())
+	if len(p.plays) != 1 || p.plays[0].index != 3 {
+		t.Fatalf("played %+v, want index 3 (ep-4)", p.plays)
+	}
+}
+
 func TestTitleChoosesSourceAndLine(t *testing.T) {
 	alpha, ref := sampleTitle()
 	alpha.id, alpha.name, alpha.detail.Title = "s1", "Alpha Source", "Alpha Movie"

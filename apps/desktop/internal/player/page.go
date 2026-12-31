@@ -271,7 +271,8 @@ func (p *Page) Open(d source.Detail, list []source.Episode, index int, line stri
 	p.reset(d, list, index, line)
 	if p.deps.Shelf != nil {
 		if at, ok := p.deps.Shelf.ProgressOf(d.Ref); ok {
-			if e, ok := p.current(); ok && e.ID == at.Episode.ID && at.Position < fraction(at.Duration, watchThrough) {
+			if index >= 0 && index == episodes.Find(list, at.Episode) &&
+				at.Position > 0 && (at.Duration <= 0 || at.Position < fraction(at.Duration, watchThrough)) {
 				p.resume = at.Position
 			}
 		}
@@ -552,6 +553,7 @@ func (p *Page) seek(at time.Duration) {
 		if off := at - p.aim.Peek(); p.aim.Peek() != noAim && off.Abs() < aimSlack {
 			return // on its way there
 		}
+		p.resume = 0
 		if !seekNear(v, at) {
 			v.Seek(at)
 		}
@@ -748,7 +750,7 @@ func (p *Page) keepWithFrame(withFrame bool) {
 	at, total := ui.Untrack(p.position), ui.Untrack(p.duration)
 	if total <= 0 || resuming {
 		// Nothing has played yet: the place kept before still stands.
-		if old, ok := p.deps.Shelf.ProgressOf(p.title.Peek().Ref); ok && old.Episode.ID == episode.ID {
+		if old, ok := p.deps.Shelf.ProgressOf(p.title.Peek().Ref); ok && p.index.Peek() == episodes.Find(p.episodes, old.Episode) {
 			at, total = old.Position, old.Duration
 		}
 	}

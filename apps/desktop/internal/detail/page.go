@@ -225,9 +225,7 @@ func (p *Page) resume() int {
 	if !ok {
 		return 0
 	}
-	return max(slices.IndexFunc(p.episodes, func(e source.Episode) bool {
-		return e.ID == at.Episode.ID || e.Number != 0 && e.Number == at.Episode.Number
-	}), 0)
+	return max(episodes.Find(p.episodes, at.Episode), 0)
 }
 
 // probe learns which lines play the selected episode, without holding the page.
@@ -281,7 +279,7 @@ func (p *Page) seen(item episodes.Item) bool {
 	}
 	at, ok := p.deps.Shelf.ProgressOf(p.ref)
 	return ok && (item.EP > 0 && at.Episode.Number > item.EP ||
-		at.Episode.ID == item.Episode.ID && at.Duration > 0 && at.Position >= at.Duration)
+		item.Index == episodes.Find(p.episodes, at.Episode) && at.Duration > 0 && at.Position >= at.Duration)
 }
 
 // length is how long a video runs, 0 while nobody has said.
