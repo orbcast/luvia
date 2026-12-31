@@ -393,16 +393,22 @@ struct LuviaPlayerTests {
 
         var machine = PlayerBufferingStageMachine()
         #expect(machine.stage == .startup)
-        #expect(!machine.restart())
-        #expect(!machine.update(isPlaying: true, isLikelyToKeepUp: false))
-        #expect(!machine.update(isPlaying: false, isLikelyToKeepUp: true))
-        #expect(machine.update(isPlaying: true, isLikelyToKeepUp: true))
+        let restartedWhileStartup = machine.restart()
+        #expect(!restartedWhileStartup)
+        let steadyNoBuffer = machine.update(isPlaying: true, isLikelyToKeepUp: false)
+        #expect(!steadyNoBuffer)
+        let steadyPaused = machine.update(isPlaying: false, isLikelyToKeepUp: true)
+        #expect(!steadyPaused)
+        let enteredSteady = machine.update(isPlaying: true, isLikelyToKeepUp: true)
+        #expect(enteredSteady)
         #expect(machine.stage == .steady)
         // Does not oscillate back while steady.
-        #expect(!machine.update(isPlaying: true, isLikelyToKeepUp: false))
+        let stayedSteady = machine.update(isPlaying: true, isLikelyToKeepUp: false)
+        #expect(!stayedSteady)
         #expect(machine.stage == .steady)
         // Explicit restart returns to startup.
-        #expect(machine.restart())
+        let restartedFromSteady = machine.restart()
+        #expect(restartedFromSteady)
         #expect(machine.stage == .startup)
     }
 
