@@ -367,6 +367,64 @@ struct LuviaPlayerTests {
         #expect(controller.duration == 0)
         #expect(controller.aimTime == nil)
         #expect(controller.waitStartedAt == nil)
+        #expect(controller.observedDownloadBytesPerSecond == nil)
+
+        // Loading with resumeSeconds dispatches seek immediately and updates aim/current time.
+        controller.load(
+            url: URL(string: "https://example.invalid/stream.m3u8")!,
+            title: "Test",
+            subtitle: "Ep 2",
+            resumeSeconds: 42.0,
+            autoplay: false
+        )
+        #expect(controller.aimTime == 42.0)
+        #expect(controller.currentTime == 42.0)
+        controller.stop()
+        #expect(controller.aimTime == nil)
+    }
+
+    @Test("PlayerBufferingPolicy and stage machine transition startup -> steady and reset on load/seek")
+    func bufferingPolicyTransitions() {
+        let policy = PlayerBufferingPolicy()
+        #expect(policy.forwardBufferSeconds(at: .startup) == 5.0)
+        #expect(policy.forwardBufferSeconds(at: .steady) == 0.0)
+        #expect(policy.peakBitRate(at: .startup) == 4_000_000)
+        #expect(policy.peakBitRate(at: .steady) == 0.0)
+
+        var machine = PlayerBufferingStageMachine()
+        #expect(machine.stage == .startup)
+        #expect(!machine.restart())
+        #expect(!machine.update(isPlaying: true, isLikelyToKeepUp: false))
+        #expect(!machine.update(isPlaying: false, isLikelyToKeepUp: true))
+        #expect(machine.update(isPlaying: true, isLikelyToKeepUp: true))
+        #expect(machine.stage == .steady)
+        // Does not oscillate back while steady.
+        #expect(!machine.update(isPlaying: true, isLikelyToKeepUp: false))
+        #expect(machine.stage == .steady)
+        // Explicit restart returns to startup.
+        #expect(machine.restart())
+        #expect(machine.stage == .startup)
+    }
+
+    @Test("DownloadSpeedSampler smooths byte deltas, falls back to observedBitrate and expires stale samples")
+    func downloadSpeedSampler() {
+        var sampler = DownloadSpeedSampler(staleSeconds: 4.0, alpha: 0.5)
+        #expect(sampler.currentSpeed(at: 10.0) == nil)
+
+        // First sample uses observedBitrate fallback (8 Mbps = 1 MB/s).
+        let s1 = sampler.update(bytesTransferred: 1000, observedBitrate: 8_000_000, at: 10.0)
+        #expect(abs((s1 ?? 0) - 1_000_000) < 0.1)
+
+        // Second sample computes delta bytes / delta time = 2_000_000 B/s, EMA(0.5) -> 1_500_000 B/s.
+        let s2 = sampler.update(bytesTransferred: 2_001_000, observedBitrate: 0, at: 11.0)
+        #expect(abs((s2 ?? 0) - 1_500_000) < 0.1)
+
+        // Within stale window still returns smoothed value; beyond stale window returns nil.
+        #expect(sampler.currentSpeed(at: 14.0) != nil)
+        #expect(sampler.currentSpeed(at: 15.5) == nil)
+
+        sampler.reset()
+        #expect(sampler.currentSpeed(at: 15.5) == nil)
     }
 
     @Test("StreamSniffer.probe exercises real URLSession.bytes loopback, truncation, HTTP errors and redirect sanitization")

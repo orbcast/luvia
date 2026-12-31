@@ -3,15 +3,18 @@ import Network
 
 public struct VideoCacheProxyOptions: Sendable {
     public var maxBytes: Int64
+    public var maxObjectBytes: Int64
     public var allowPrivate: Bool
     public var requestTimeout: TimeInterval
 
     public init(
         maxBytes: Int64 = DiskCacheStore.defaultMaxBytes,
+        maxObjectBytes: Int64 = 64 * 1024 * 1024,
         allowPrivate: Bool = false,
         requestTimeout: TimeInterval = 30
     ) {
         self.maxBytes = maxBytes
+        self.maxObjectBytes = max(1, maxObjectBytes)
         self.allowPrivate = allowPrivate
         self.requestTimeout = requestTimeout
     }
@@ -31,30 +34,39 @@ private final class RedirectGuardDelegate: NSObject, URLSessionTaskDelegate, Sen
         newRequest request: URLRequest,
         completionHandler: @escaping (URLRequest?) -> Void
     ) {
-        do {
-            try ProxyGuard.validateTarget(request.url, allowPrivate: allowPrivate)
-            completionHandler(request)
-        } catch {
-            completionHandler(nil)
-        }
+        completionHandler(
+            ProxyGuard.sanitizeRedirectRequest(
+                response: response,
+                newRequest: request,
+                allowPrivate: allowPrivate
+            )
+        )
     }
 }
 
 /// Loopback HTTP/1.1 caching proxy built on `Network.framework` `NWListener`.
 /// Binds exclusively to `127.0.0.1:0`, enforces a per-session random token and SSRF
-/// filtering, rewrites HLS playlists to preserve `playbackHeaders`, supports HTTP `Range`
-/// slicing, and warms up the first 3 segments of the next HLS episode.
+/// filtering (including redirect downgrade blocking and credential stripping), streams
+/// non-playlist segments while caching copies in parallel over keep-alive connections,
+/// rewrites HLS playlists to preserve `playbackHeaders`, supports HTTP `Range` slicing,
+/// and warms up the first 3 segments of the next HLS episode.
 public final class VideoCacheProxy: @unchecked Sendable {
     private static let defaultUserAgent = "Luvia/1.0 (+videocache)"
     private static let prefetchSegments = 3
     private static let prefetchHops = 2
     private static let maxRequestBytes = 64 * 1024
+    private static let sniffPrefixBytes = 64
+    private static let transferReportBatchBytes: Int64 = 32 * 1024
+    private static let headerTerminator = Data([0x0D, 0x0A, 0x0D, 0x0A])
 
     public let store: DiskCacheStore
     private let options: VideoCacheProxyOptions
+    private let maxCacheObjectBytes: Int64
     private let token: String
     private let session: URLSession
-    private let queue = DispatchQueue(label: "app.luvia.videocache.proxy")
+    private let relay: StreamingHTTPRelay
+    private let listenerQueue = DispatchQueue(label: "app.luvia.videocache.listener")
+    private let connectionQueue = DispatchQueue(label: "app.luvia.videocache.conn", attributes: .concurrent)
 
     private let stateLock = NSLock()
     private var listener: NWListener?
@@ -67,6 +79,7 @@ public final class VideoCacheProxy: @unchecked Sendable {
 
     public init(directory: URL, options: VideoCacheProxyOptions = VideoCacheProxyOptions()) {
         self.options = options
+        self.maxCacheObjectBytes = min(max(1, options.maxBytes), max(1, options.maxObjectBytes))
         self.store = DiskCacheStore(directory: directory, maxBytes: options.maxBytes)
         self.token = ProxyGuard.generateToken()
 
@@ -77,38 +90,105 @@ public final class VideoCacheProxy: @unchecked Sendable {
         config.urlCache = nil
         let delegate = RedirectGuardDelegate(allowPrivate: options.allowPrivate)
         self.session = URLSession(configuration: config, delegate: delegate, delegateQueue: nil)
+
+        let relayConfig = URLSessionConfiguration.ephemeral
+        // Under streaming relay, timeoutIntervalForRequest behaves as idle time between chunks.
+        relayConfig.timeoutIntervalForRequest = max(options.requestTimeout, 60)
+        relayConfig.timeoutIntervalForResource = max(options.requestTimeout * 20, 600)
+        relayConfig.requestCachePolicy = .reloadIgnoringLocalCacheData
+        relayConfig.urlCache = nil
+        self.relay = StreamingHTTPRelay(configuration: relayConfig, allowPrivate: options.allowPrivate)
     }
 
     public var baseURL: String? {
-        stateLock.lock()
-        defer { stateLock.unlock() }
-        return currentBaseURL
+        stateLock.withLock { currentBaseURL }
     }
 
     public var sessionToken: String { token }
 
     private final class StartOnceContinuation: @unchecked Sendable {
-    private let lock = NSLock()
-    private var resumed = false
-    private let continuation: CheckedContinuation<String, Error>
+        private let lock = NSLock()
+        private var resumed = false
+        private let continuation: CheckedContinuation<String, Error>
 
-    init(_ continuation: CheckedContinuation<String, Error>) {
-        self.continuation = continuation
+        init(_ continuation: CheckedContinuation<String, Error>) {
+            self.continuation = continuation
+        }
+
+        func finish(_ result: Result<String, Error>) {
+            let shouldResume = lock.withLock { () -> Bool in
+                guard !resumed else { return false }
+                resumed = true
+                return true
+            }
+            if shouldResume {
+                continuation.resume(with: result)
+            }
+        }
     }
 
-    func finish(_ result: Result<String, Error>) {
-        let shouldResume = lock.withLock { () -> Bool in
-            guard !resumed else { return false }
-            resumed = true
+    private final class StreamCompletion: @unchecked Sendable {
+        private let lock = NSLock()
+        private var finished = false
+        private var value: CachedDiskObject?
+        private var continuation: CheckedContinuation<CachedDiskObject?, Never>?
+
+        func wait() async -> CachedDiskObject? {
+            await withTaskCancellationHandler {
+                await withCheckedContinuation { (cont: CheckedContinuation<CachedDiskObject?, Never>) in
+                    let immediate = lock.withLock { () -> (Bool, CachedDiskObject?) in
+                        if finished { return (true, value) }
+                        continuation = cont
+                        return (false, nil)
+                    }
+                    if immediate.0 {
+                        cont.resume(returning: immediate.1)
+                    }
+                }
+            } onCancel: {
+                self.finish(nil)
+            }
+        }
+
+        func finish(_ result: CachedDiskObject?) {
+            let cont = lock.withLock { () -> CheckedContinuation<CachedDiskObject?, Never>? in
+                guard !finished else { return nil }
+                finished = true
+                value = result
+                let held = continuation
+                continuation = nil
+                return held
+            }
+            cont?.resume(returning: result)
+        }
+    }
+
+    private struct RequestHead {
+        let method: String
+        let targetPath: String
+        let httpVersion: String
+        let headers: [String: String]
+
+        var wantsKeepAlive: Bool {
+            let conn = (headers["connection"] ?? "").lowercased()
+            if conn.contains("close") { return false }
+            if httpVersion.hasSuffix("1.0") { return conn.contains("keep-alive") }
             return true
         }
-        if shouldResume {
-            continuation.resume(with: result)
-        }
     }
-}
 
-/// Starts the loopback listener if not already active and returns the base URL (`http://127.0.0.1:<port>`).
+    private enum ResponseFraming: Equatable {
+        case contentLength(Int64)
+        case chunked
+        case close
+    }
+
+    private enum InflightClaim {
+        case leader(StreamCompletion)
+        case follower(Task<CachedDiskObject?, Never>)
+    }
+
+    /// Starts the loopback listener if not already active and returns the base URL (`http://127.0.0.1:<port>`).
     @discardableResult
     public func start() async throws -> String {
         if let existing = baseURL {
@@ -163,7 +243,18 @@ public final class VideoCacheProxy: @unchecked Sendable {
                 }
 
                 newListener.newConnectionHandler = { [weak self] connection in
-                    self?.handleConnection(connection)
+                    guard let self else {
+                        connection.cancel()
+                        return
+                    }
+                    connection.start(queue: self.connectionQueue)
+                    Task.detached(priority: .userInitiated) { [weak self] in
+                        guard let self else {
+                            connection.cancel()
+                            return
+                        }
+                        await self.handleConnectionLoop(connection)
+                    }
                 }
 
                 stateLock.withLock {
@@ -171,7 +262,7 @@ public final class VideoCacheProxy: @unchecked Sendable {
                     self.isStopped = false
                 }
 
-                newListener.start(queue: queue)
+                newListener.start(queue: listenerQueue)
             } catch {
                 once.finish(.failure(error))
             }
@@ -185,16 +276,17 @@ public final class VideoCacheProxy: @unchecked Sendable {
     }
 
     public func stop() {
-        stateLock.lock()
-        isStopped = true
-        let activeListener = listener
-        listener = nil
-        currentBaseURL = nil
-        let tasks = prefetchTasks
-        prefetchTasks.removeAll()
-        let running = Array(inflight.values)
-        inflight.removeAll()
-        stateLock.unlock()
+        let (activeListener, tasks, running) = stateLock.withLock { () -> (NWListener?, [Task<Void, Never>], [Task<CachedDiskObject?, Never>]) in
+            isStopped = true
+            let existingListener = listener
+            listener = nil
+            currentBaseURL = nil
+            let existingPrefetch = prefetchTasks
+            prefetchTasks.removeAll()
+            let existingInflight = Array(inflight.values)
+            inflight.removeAll()
+            return (existingListener, existingPrefetch, existingInflight)
+        }
 
         for task in tasks { task.cancel() }
         for task in running { task.cancel() }
@@ -220,25 +312,23 @@ public final class VideoCacheProxy: @unchecked Sendable {
     private func recordHeadersSync(_ headers: [String: String], for rawURL: String, overwrite: Bool) {
         guard !headers.isEmpty else { return }
         let key = DiskCacheStore.key(for: rawURL)
-        stateLock.lock()
-        if overwrite || headerBook[key] == nil {
-            if headerBook[key] == nil {
-                headerOrder.append(key)
-            }
-            headerBook[key] = headers
-            while headerOrder.count > DiskCacheStore.maxHeaderEntries {
-                let oldest = headerOrder.removeFirst()
-                headerBook.removeValue(forKey: oldest)
+        stateLock.withLock {
+            if overwrite || headerBook[key] == nil {
+                if headerBook[key] == nil {
+                    headerOrder.append(key)
+                }
+                headerBook[key] = headers
+                while headerOrder.count > DiskCacheStore.maxHeaderEntries {
+                    let oldest = headerOrder.removeFirst()
+                    headerBook.removeValue(forKey: oldest)
+                }
             }
         }
-        stateLock.unlock()
     }
 
     private func lookupHeadersSync(for rawURL: String) -> [String: String] {
         let key = DiskCacheStore.key(for: rawURL)
-        stateLock.lock()
-        defer { stateLock.unlock() }
-        return headerBook[key] ?? [:]
+        return stateLock.withLock { headerBook[key] ?? [:] }
     }
 
     /// Warms an HLS playlist and its first `prefetchSegments` entries without blocking playback.
@@ -259,12 +349,12 @@ public final class VideoCacheProxy: @unchecked Sendable {
             }
             await self.prefetchPlaylist(rawURL: rawURL, hopsRemaining: Self.prefetchHops)
         }
-        stateLock.lock()
-        prefetchTasks.append(task)
-        if prefetchTasks.count > 16 {
-            prefetchTasks.removeFirst(prefetchTasks.count - 16)
+        stateLock.withLock {
+            prefetchTasks.append(task)
+            if prefetchTasks.count > 16 {
+                prefetchTasks.removeFirst(prefetchTasks.count - 16)
+            }
         }
-        stateLock.unlock()
     }
 
     public func diskUsageBytes() async -> Int64 {
@@ -283,7 +373,7 @@ public final class VideoCacheProxy: @unchecked Sendable {
         await store.currentTransfer()
     }
 
-    // MARK: - Connection & HTTP Handling
+    // MARK: - Connection Loop & HTTP/1.1 Keep-Alive
 
     private func makeProxyURL(base: String, upstream: String) -> String {
         var components = URLComponents(string: "\(base)/media")!
@@ -294,139 +384,218 @@ public final class VideoCacheProxy: @unchecked Sendable {
         return components.url?.absoluteString ?? upstream
     }
 
-    private func handleConnection(_ connection: NWConnection) {
-        connection.start(queue: queue)
-        receiveRequestHeader(on: connection, buffer: Data())
-    }
-
-    private func receiveRequestHeader(on connection: NWConnection, buffer: Data) {
-        connection.receive(minimumIncompleteLength: 1, maximumLength: 16 * 1024) { [weak self] data, _, isComplete, error in
-            guard let self else {
-                connection.cancel()
-                return
-            }
-            if error != nil {
-                connection.cancel()
-                return
-            }
-            var accumulated = buffer
-            if let data {
-                accumulated.append(data)
-            }
-            if let separatorRange = accumulated.range(of: Data("\r\n\r\n".utf8)) {
-                let headerData = accumulated[..<separatorRange.lowerBound]
-                let headerText = String(decoding: headerData, as: UTF8.self)
-                Task {
-                    await self.processHTTPRequest(headerText: headerText, on: connection)
+    private func handleConnectionLoop(_ connection: NWConnection) async {
+        var carry = Data()
+        while true {
+            do {
+                guard let headerData = try await receiveRequestHeader(on: connection, carry: &carry) else {
+                    connection.cancel()
+                    return
                 }
+                guard let head = Self.parseRequestHead(headerData) else {
+                    await sendErrorAndClose(status: 400, reason: "Bad Request", on: connection)
+                    return
+                }
+                let keepAlive = await processHTTPRequest(head, on: connection)
+                if !keepAlive {
+                    connection.cancel()
+                    return
+                }
+            } catch {
+                connection.cancel()
                 return
             }
-            if isComplete || accumulated.count > Self.maxRequestBytes {
-                self.sendResponse(status: 400, reason: "Bad Request", headers: [:], body: Data(), on: connection)
-                return
-            }
-            self.receiveRequestHeader(on: connection, buffer: accumulated)
         }
     }
 
-    private func processHTTPRequest(headerText: String, on connection: NWConnection) async {
-        let lines = headerText.components(separatedBy: "\r\n")
-        guard let requestLine = lines.first else {
-            sendResponse(status: 400, reason: "Bad Request", headers: [:], body: Data(), on: connection)
-            return
+    private func receiveRequestHeader(on connection: NWConnection, carry: inout Data) async throws -> Data? {
+        while true {
+            if let range = carry.range(of: Self.headerTerminator) {
+                let header = Data(carry[..<range.lowerBound])
+                carry = Data(carry[range.upperBound...])
+                return header
+            }
+            if carry.count > Self.maxRequestBytes {
+                return nil
+            }
+            let chunk = try await receiveChunk(on: connection, maxLength: 16 * 1024)
+            if chunk.isEmpty {
+                return nil
+            }
+            carry.append(chunk)
         }
+    }
+
+    private func receiveChunk(on connection: NWConnection, maxLength: Int) async throws -> Data {
+        try await withCheckedThrowingContinuation { continuation in
+            connection.receive(minimumIncompleteLength: 1, maximumLength: maxLength) { data, _, isComplete, error in
+                if let error {
+                    continuation.resume(throwing: error)
+                } else if let data, !data.isEmpty {
+                    continuation.resume(returning: data)
+                } else if isComplete {
+                    continuation.resume(returning: Data())
+                } else {
+                    continuation.resume(returning: Data())
+                }
+            }
+        }
+    }
+
+    private static func parseRequestHead(_ data: Data) -> RequestHead? {
+        let text = String(decoding: data, as: UTF8.self)
+        let lines = text.components(separatedBy: "\r\n")
+        guard let requestLine = lines.first else { return nil }
         let parts = requestLine.split(separator: " ", maxSplits: 2).map(String.init)
-        guard parts.count >= 2 else {
-            sendResponse(status: 400, reason: "Bad Request", headers: [:], body: Data(), on: connection)
-            return
-        }
-        let method = parts[0].uppercased()
-        let targetPath = parts[1]
-        guard method == "GET" || method == "HEAD" else {
-            sendResponse(status: 405, reason: "Method Not Allowed", headers: [:], body: Data(), on: connection)
-            return
-        }
-        var requestHeaders: [String: String] = [:]
+        guard parts.count >= 2 else { return nil }
+        let version = parts.count >= 3 ? parts[2] : "HTTP/1.0"
+        var headers: [String: String] = [:]
         for line in lines.dropFirst() {
             guard let colon = line.firstIndex(of: ":") else { continue }
             let key = line[..<colon].trimmingCharacters(in: .whitespaces).lowercased()
             let val = line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)
-            requestHeaders[key] = val
+            headers[key] = val
         }
+        return RequestHead(
+            method: parts[0].uppercased(),
+            targetPath: parts[1],
+            httpVersion: version,
+            headers: headers
+        )
+    }
 
-        guard let components = URLComponents(string: "http://127.0.0.1\(targetPath)"),
+    private func processHTTPRequest(_ head: RequestHead, on connection: NWConnection) async -> Bool {
+        let method = head.method
+        guard method == "GET" || method == "HEAD" else {
+            await sendErrorAndClose(status: 405, reason: "Method Not Allowed", on: connection)
+            return false
+        }
+        guard let components = URLComponents(string: "http://127.0.0.1\(head.targetPath)"),
               components.path == "/media"
         else {
-            sendResponse(status: 404, reason: "Not Found", headers: [:], body: Data(), on: connection)
-            return
+            await sendErrorAndClose(status: 404, reason: "Not Found", on: connection)
+            return false
         }
         let givenToken = components.queryItems?.first(where: { $0.name == "t" })?.value ?? ""
         guard ProxyGuard.constantTimeEqual(givenToken, token) else {
-            sendResponse(status: 403, reason: "Forbidden", headers: [:], body: Data("forbidden".utf8), on: connection)
-            return
+            await sendErrorAndClose(status: 403, reason: "Forbidden", body: Data("forbidden".utf8), on: connection)
+            return false
         }
         guard let upstreamRaw = components.queryItems?.first(where: { $0.name == "u" })?.value,
               let upstreamURL = URL(string: upstreamRaw)
         else {
-            sendResponse(status: 400, reason: "Bad Request", headers: [:], body: Data(), on: connection)
-            return
+            await sendErrorAndClose(status: 400, reason: "Bad Request", on: connection)
+            return false
         }
         do {
             try ProxyGuard.validateTarget(upstreamURL, allowPrivate: options.allowPrivate)
         } catch {
-            sendResponse(status: 403, reason: "Forbidden", headers: [:], body: Data("blocked target".utf8), on: connection)
-            return
+            await sendErrorAndClose(status: 403, reason: "Forbidden", body: Data("blocked target".utf8), on: connection)
+            return false
         }
 
-        let rangeHeader = requestHeaders["range"]
+        let rangeHeader = head.headers["range"]
+        let keepAlive = head.wantsKeepAlive
 
-        // Check existing cache first (rebind HLS playlists if the port or token changed).
+        // 1. Serve from cache first (rebinds HLS playlists if port/token changed).
         if let cached = await store.lookup(rawURL: upstreamRaw, markWatched: true) {
-            await serveCached(
+            return await serveCached(
                 cached,
                 method: method,
                 rangeHeader: rangeHeader,
+                keepAlive: keepAlive,
                 on: connection
             )
-            return
         }
 
-        // If the client sent a Range request for a non-playlist object, pass through
-        // directly when large or fetch & cache prefix for reuse.
         let syncHeaders = lookupHeadersSync(for: upstreamRaw)
         let upstreamHeaders = syncHeaders.isEmpty ? await store.headers(for: upstreamRaw) : syncHeaders
-        if let fetched = await fetchAndStoreSingleFlight(
-            rawURL: upstreamRaw,
-            upstreamURL: upstreamURL,
-            upstreamHeaders: upstreamHeaders,
-            watched: true,
-            publishProgress: true
-        ) {
-            await serveCached(
-                fetched,
+
+        // 2. Partial/HEAD requests bypass full-object cache single-flight and stream directly.
+        if method == "HEAD" || rangeHeader != nil {
+            return await streamFromUpstream(
+                rawURL: upstreamRaw,
+                upstreamURL: upstreamURL,
+                upstreamHeaders: upstreamHeaders,
                 method: method,
                 rangeHeader: rangeHeader,
+                keepAlive: keepAlive,
+                cacheCompletion: nil,
                 on: connection
             )
-            return
         }
 
-        // Fallback: direct passthrough (e.g., object exceeded disk budget or non-cacheable stream).
-        await passthrough(
-            upstreamURL: upstreamURL,
-            upstreamHeaders: upstreamHeaders,
-            method: method,
-            rangeHeader: rangeHeader,
-            on: connection
-        )
+        // 3. Full GET coalesces concurrent misses via leader/follower single-flight:
+        //    leader streams bytes immediately while populating cache; follower waits for cache.
+        let key = DiskCacheStore.key(for: upstreamRaw)
+        switch claimInflight(for: key) {
+        case let .leader(completion):
+            return await streamFromUpstream(
+                rawURL: upstreamRaw,
+                upstreamURL: upstreamURL,
+                upstreamHeaders: upstreamHeaders,
+                method: method,
+                rangeHeader: nil,
+                keepAlive: keepAlive,
+                cacheCompletion: completion,
+                on: connection
+            )
+        case let .follower(existingTask):
+            if let cached = await existingTask.value {
+                await store.markWatched(rawURL: upstreamRaw)
+                return await serveCached(
+                    cached,
+                    method: method,
+                    rangeHeader: nil,
+                    keepAlive: keepAlive,
+                    on: connection
+                )
+            }
+            if stateLock.withLock({ isStopped }) {
+                return false
+            }
+            // Leader failed or object exceeded cache limit; stream directly.
+            return await streamFromUpstream(
+                rawURL: upstreamRaw,
+                upstreamURL: upstreamURL,
+                upstreamHeaders: upstreamHeaders,
+                method: method,
+                rangeHeader: nil,
+                keepAlive: keepAlive,
+                cacheCompletion: nil,
+                on: connection
+            )
+        }
+    }
+
+    private func claimInflight(for key: String) -> InflightClaim {
+        stateLock.withLock {
+            if let existing = inflight[key] {
+                return .follower(existing)
+            }
+            let completion = StreamCompletion()
+            let task = Task<CachedDiskObject?, Never> {
+                await completion.wait()
+            }
+            inflight[key] = task
+            return .leader(completion)
+        }
+    }
+
+    private func releaseInflight(key: String, completion: StreamCompletion, stored: CachedDiskObject?) {
+        _ = stateLock.withLock {
+            inflight.removeValue(forKey: key)
+        }
+        completion.finish(stored)
     }
 
     private func serveCached(
         _ cached: CachedDiskObject,
         method: String,
         rangeHeader: String?,
+        keepAlive: Bool,
         on connection: NWConnection
-    ) async {
+    ) async -> Bool {
         let total = cached.metadata.storedBytes
         var responseHeaders: [String: String] = [
             "Content-Type": cached.metadata.contentType,
@@ -447,162 +616,72 @@ public final class VideoCacheProxy: @unchecked Sendable {
             let body = Data(rebound.utf8)
             responseHeaders["Content-Type"] = HLSRewriter.playlistContentType
             responseHeaders["Content-Length"] = String(body.count)
-            sendResponse(
+            return await sendBufferedResponse(
                 status: 200,
                 reason: "OK",
                 headers: responseHeaders,
                 body: method == "HEAD" ? Data() : body,
+                keepAlive: keepAlive,
                 on: connection
             )
-            return
         }
 
         if let rangeHeader, let parsed = Self.parseRangeHeader(rangeHeader, totalLength: total) {
             guard parsed.start < total else {
                 responseHeaders["Content-Range"] = "bytes */\(total)"
-                sendResponse(status: 416, reason: "Range Not Satisfiable", headers: responseHeaders, body: Data(), on: connection)
-                return
+                await sendErrorAndClose(status: 416, reason: "Range Not Satisfiable", headers: responseHeaders, on: connection)
+                return false
             }
             let length = parsed.end - parsed.start + 1
             guard let slice = await store.readSlice(key: cached.key, start: parsed.start, length: length) else {
-                sendResponse(status: 500, reason: "Internal Server Error", headers: [:], body: Data(), on: connection)
-                return
+                await sendErrorAndClose(status: 500, reason: "Internal Server Error", on: connection)
+                return false
             }
             responseHeaders["Content-Range"] = "bytes \(parsed.start)-\(parsed.end)/\(total)"
             responseHeaders["Content-Length"] = String(slice.count)
-            sendResponse(
+            return await sendBufferedResponse(
                 status: 206,
                 reason: "Partial Content",
                 headers: responseHeaders,
                 body: method == "HEAD" ? Data() : slice,
+                keepAlive: keepAlive,
                 on: connection
             )
-            return
         }
 
         guard let full = await store.readSlice(key: cached.key, start: 0, length: total) else {
-            sendResponse(status: 500, reason: "Internal Server Error", headers: [:], body: Data(), on: connection)
-            return
+            await sendErrorAndClose(status: 500, reason: "Internal Server Error", on: connection)
+            return false
         }
         responseHeaders["Content-Length"] = String(full.count)
-        sendResponse(
+        return await sendBufferedResponse(
             status: 200,
             reason: "OK",
             headers: responseHeaders,
             body: method == "HEAD" ? Data() : full,
+            keepAlive: keepAlive,
             on: connection
         )
     }
 
-    private func fetchAndStoreSingleFlight(
+    private func streamFromUpstream(
         rawURL: String,
-        upstreamURL: URL,
-        upstreamHeaders: [String: String],
-        watched: Bool,
-        publishProgress: Bool
-    ) async -> CachedDiskObject? {
-        let key = DiskCacheStore.key(for: rawURL)
-        let existingTask: Task<CachedDiskObject?, Never>? = stateLock.withLock {
-            inflight[key]
-        }
-
-        if let existingTask {
-            let result = await existingTask.value
-            if watched, result != nil {
-                await store.markWatched(rawURL: rawURL)
-            }
-            return result
-        }
-
-        let task = Task<CachedDiskObject?, Never> { [weak self] in
-            guard let self else { return nil }
-            let seq = publishProgress ? await self.store.beginTransfer() : 0
-            do {
-                var request = URLRequest(url: upstreamURL)
-                request.httpMethod = "GET"
-                for (name, value) in upstreamHeaders {
-                    request.setValue(value, forHTTPHeaderField: name)
-                }
-                if request.value(forHTTPHeaderField: "User-Agent") == nil {
-                    request.setValue(Self.defaultUserAgent, forHTTPHeaderField: "User-Agent")
-                }
-
-                let (data, response) = try await self.session.data(for: request)
-                guard let http = response as? HTTPURLResponse,
-                      (200...299).contains(http.statusCode)
-                else {
-                    return nil
-                }
-                if publishProgress {
-                    await self.store.recordTransferBytes(Int64(data.count), seq: seq)
-                }
-
-                let rawContentType = http.value(forHTTPHeaderField: "Content-Type") ?? "application/octet-stream"
-                let isPlaylist = HLSRewriter.hasPlaylistTag(data)
-                    || rawContentType.lowercased().contains("mpegurl")
-
-                if isPlaylist, let base = self.baseURL {
-                    let bodyText = String(decoding: data, as: UTF8.self)
-                    let finalURL = http.url ?? upstreamURL
-                    var inheritedRefs: [String] = []
-                    let rewritten = HLSRewriter.rewritePlaylist(body: bodyText, baseURL: finalURL) { absolute in
-                        inheritedRefs.append(absolute)
-                        return self.makeProxyURL(base: base, upstream: absolute)
-                    }
-                    if !upstreamHeaders.isEmpty {
-                        for ref in inheritedRefs {
-                            self.recordHeadersSync(upstreamHeaders, for: ref, overwrite: false)
-                            await self.store.inheritHeaders(upstreamHeaders, for: ref)
-                        }
-                    }
-                    let rewrittenData = Data(rewritten.utf8)
-                    return await self.store.store(
-                        rawURL: rawURL,
-                        data: rewrittenData,
-                        contentType: HLSRewriter.playlistContentType,
-                        statusCode: 200,
-                        totalLength: Int64(rewrittenData.count),
-                        isPlaylist: true,
-                        isComplete: true,
-                        watched: watched
-                    )
-                }
-
-                return await self.store.store(
-                    rawURL: rawURL,
-                    data: data,
-                    contentType: rawContentType,
-                    statusCode: 200,
-                    totalLength: Int64(data.count),
-                    isPlaylist: false,
-                    isComplete: true,
-                    watched: watched
-                )
-            } catch {
-                return nil
-            }
-        }
-
-        stateLock.withLock {
-            inflight[key] = task
-        }
-
-        let result = await task.value
-
-        _ = stateLock.withLock {
-            inflight.removeValue(forKey: key)
-        }
-
-        return result
-    }
-
-    private func passthrough(
         upstreamURL: URL,
         upstreamHeaders: [String: String],
         method: String,
         rangeHeader: String?,
+        keepAlive: Bool,
+        cacheCompletion: StreamCompletion?,
         on connection: NWConnection
-    ) async {
+    ) async -> Bool {
+        let key = DiskCacheStore.key(for: rawURL)
+        var storedObject: CachedDiskObject?
+        defer {
+            if let cacheCompletion {
+                releaseInflight(key: key, completion: cacheCompletion, stored: storedObject)
+            }
+        }
+
         var request = URLRequest(url: upstreamURL)
         request.httpMethod = method
         for (name, value) in upstreamHeaders {
@@ -614,31 +693,285 @@ public final class VideoCacheProxy: @unchecked Sendable {
         if request.value(forHTTPHeaderField: "User-Agent") == nil {
             request.setValue(Self.defaultUserAgent, forHTTPHeaderField: "User-Agent")
         }
+
+        let seq = await store.beginTransfer()
+        var pendingTransferBytes: Int64 = 0
+
         do {
-            let (data, response) = try await session.data(for: request)
-            guard let http = response as? HTTPURLResponse else {
-                sendResponse(status: 502, reason: "Bad Gateway", headers: [:], body: Data(), on: connection)
-                return
+            let (http, bodyStream) = try await relay.fetch(request)
+            let rawContentType = http.value(forHTTPHeaderField: "Content-Type") ?? "application/octet-stream"
+            let reason = HTTPURLResponse.localizedString(forStatusCode: http.statusCode)
+            let hasContentEncoding: Bool = {
+                guard let enc = http.value(forHTTPHeaderField: "Content-Encoding")?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
+                      !enc.isEmpty, enc != "identity"
+                else {
+                    return false
+                }
+                return true
+            }()
+
+            if method == "HEAD" {
+                var headers: [String: String] = [
+                    "Content-Type": rawContentType,
+                    "Accept-Ranges": http.value(forHTTPHeaderField: "Accept-Ranges") ?? "bytes",
+                    "X-Luvia-Cache": "BYPASS",
+                ]
+                if let cr = http.value(forHTTPHeaderField: "Content-Range") {
+                    headers["Content-Range"] = cr
+                }
+                if !hasContentEncoding, http.expectedContentLength >= 0 {
+                    headers["Content-Length"] = String(http.expectedContentLength)
+                }
+                return await sendBufferedResponse(
+                    status: http.statusCode,
+                    reason: reason,
+                    headers: headers,
+                    body: Data(),
+                    keepAlive: keepAlive && headers["Content-Length"] != nil,
+                    on: connection
+                )
             }
-            var headers: [String: String] = [
-                "Content-Type": http.value(forHTTPHeaderField: "Content-Type") ?? "application/octet-stream",
+
+            var iterator = bodyStream.makeAsyncIterator()
+            var prefix = Data()
+            while prefix.count < Self.sniffPrefixBytes, let chunk = try await iterator.next() {
+                prefix.append(chunk)
+                pendingTransferBytes += Int64(chunk.count)
+                if pendingTransferBytes >= Self.transferReportBatchBytes {
+                    await store.recordTransferBytes(pendingTransferBytes, seq: seq)
+                    pendingTransferBytes = 0
+                }
+            }
+
+            let isOK = http.statusCode == 200
+            let cacheable = cacheCompletion != nil && isOK && rangeHeader == nil
+            let isPlaylist = HLSRewriter.hasPlaylistTag(prefix)
+                || rawContentType.lowercased().contains("mpegurl")
+
+            if isPlaylist, isOK, let base = baseURL {
+                var manifestData = prefix
+                while let chunk = try await iterator.next() {
+                    manifestData.append(chunk)
+                    pendingTransferBytes += Int64(chunk.count)
+                    if pendingTransferBytes >= Self.transferReportBatchBytes {
+                        await store.recordTransferBytes(pendingTransferBytes, seq: seq)
+                        pendingTransferBytes = 0
+                    }
+                }
+                if pendingTransferBytes > 0 {
+                    await store.recordTransferBytes(pendingTransferBytes, seq: seq)
+                    pendingTransferBytes = 0
+                }
+
+                let bodyText = String(decoding: manifestData, as: UTF8.self)
+                let finalURL = http.url ?? upstreamURL
+                var inheritedRefs: [String] = []
+                let rewritten = HLSRewriter.rewritePlaylist(body: bodyText, baseURL: finalURL) { absolute in
+                    inheritedRefs.append(absolute)
+                    return self.makeProxyURL(base: base, upstream: absolute)
+                }
+                if !upstreamHeaders.isEmpty {
+                    for ref in inheritedRefs {
+                        recordHeadersSync(upstreamHeaders, for: ref, overwrite: false)
+                        await store.inheritHeaders(upstreamHeaders, for: ref)
+                    }
+                }
+                let rewrittenData = Data(rewritten.utf8)
+                if cacheable {
+                    storedObject = await store.store(
+                        rawURL: rawURL,
+                        data: rewrittenData,
+                        contentType: HLSRewriter.playlistContentType,
+                        statusCode: 200,
+                        totalLength: Int64(rewrittenData.count),
+                        isPlaylist: true,
+                        isComplete: true,
+                        watched: true
+                    )
+                }
+                let headers: [String: String] = [
+                    "Content-Type": HLSRewriter.playlistContentType,
+                    "Accept-Ranges": "bytes",
+                    "Content-Length": String(rewrittenData.count),
+                    "X-Luvia-Cache": cacheable ? "MISS" : "BYPASS",
+                ]
+                return await sendBufferedResponse(
+                    status: 200,
+                    reason: "OK",
+                    headers: headers,
+                    body: rewrittenData,
+                    keepAlive: keepAlive,
+                    on: connection
+                )
+            }
+
+            // Stream non-playlist bytes straight through while buffering a bounded copy for cache.
+            let expectedLength = hasContentEncoding ? -1 : http.expectedContentLength
+            let framing: ResponseFraming = expectedLength >= 0
+                ? .contentLength(expectedLength)
+                : (keepAlive ? .chunked : .close)
+
+            var responseHeaders: [String: String] = [
+                "Content-Type": rawContentType,
                 "Accept-Ranges": http.value(forHTTPHeaderField: "Accept-Ranges") ?? "bytes",
-                "Content-Length": String(data.count),
-                "X-Luvia-Cache": "BYPASS",
+                "X-Luvia-Cache": cacheable ? "MISS" : "BYPASS",
             ]
             if let cr = http.value(forHTTPHeaderField: "Content-Range") {
-                headers["Content-Range"] = cr
+                responseHeaders["Content-Range"] = cr
             }
-            let reason = HTTPURLResponse.localizedString(forStatusCode: http.statusCode)
-            sendResponse(
-                status: http.statusCode,
-                reason: reason,
-                headers: headers,
-                body: method == "HEAD" ? Data() : data,
-                on: connection
-            )
+            switch framing {
+            case let .contentLength(len):
+                responseHeaders["Content-Length"] = String(len)
+                responseHeaders["Connection"] = keepAlive ? "keep-alive" : "close"
+            case .chunked:
+                responseHeaders["Transfer-Encoding"] = "chunked"
+                responseHeaders["Connection"] = "keep-alive"
+            case .close:
+                responseHeaders["Connection"] = "close"
+            }
+
+            let headData = Self.encodeResponseHead(status: http.statusCode, reason: reason, headers: responseHeaders)
+            try await sendRaw(headData, on: connection)
+
+            let isChunked = framing == .chunked
+            let cacheLimit = Int(maxCacheObjectBytes)
+            var collected: Data? = (cacheable && prefix.count <= cacheLimit) ? Data() : nil
+            if collected != nil {
+                let hint = expectedLength > 0 ? Int(min(expectedLength, Int64(cacheLimit))) : min(cacheLimit, 256 * 1024)
+                collected?.reserveCapacity(hint)
+            }
+
+            if !prefix.isEmpty {
+                try await sendRaw(isChunked ? Self.encodeChunk(prefix) : prefix, on: connection)
+                Self.collect(prefix, into: &collected, limit: cacheLimit)
+            }
+
+            while let chunk = try await iterator.next() {
+                if !chunk.isEmpty {
+                    pendingTransferBytes += Int64(chunk.count)
+                    if pendingTransferBytes >= Self.transferReportBatchBytes {
+                        await store.recordTransferBytes(pendingTransferBytes, seq: seq)
+                        pendingTransferBytes = 0
+                    }
+                    try await sendRaw(isChunked ? Self.encodeChunk(chunk) : chunk, on: connection)
+                    Self.collect(chunk, into: &collected, limit: cacheLimit)
+                }
+            }
+
+            if pendingTransferBytes > 0 {
+                await store.recordTransferBytes(pendingTransferBytes, seq: seq)
+            }
+            if isChunked {
+                try await sendRaw(Self.chunkTerminator, on: connection)
+            }
+            if cacheable, let collected, !collected.isEmpty {
+                storedObject = await store.store(
+                    rawURL: rawURL,
+                    data: collected,
+                    contentType: rawContentType,
+                    statusCode: 200,
+                    totalLength: Int64(collected.count),
+                    isPlaylist: false,
+                    isComplete: true,
+                    watched: true
+                )
+            }
+            return keepAlive && framing != .close
         } catch {
-            sendResponse(status: 502, reason: "Bad Gateway", headers: [:], body: Data(), on: connection)
+            if pendingTransferBytes > 0 {
+                await store.recordTransferBytes(pendingTransferBytes, seq: seq)
+            }
+            return false
+        }
+    }
+
+    private func fetchAndStoreSingleFlight(
+        rawURL: String,
+        upstreamURL: URL,
+        upstreamHeaders: [String: String],
+        watched: Bool,
+        publishProgress: Bool
+    ) async -> CachedDiskObject? {
+        let key = DiskCacheStore.key(for: rawURL)
+        switch claimInflight(for: key) {
+        case let .follower(existingTask):
+            let result = await existingTask.value
+            if watched, result != nil {
+                await store.markWatched(rawURL: rawURL)
+            }
+            return result
+        case let .leader(completion):
+            var stored: CachedDiskObject?
+            defer {
+                releaseInflight(key: key, completion: completion, stored: stored)
+            }
+            let seq = publishProgress ? await store.beginTransfer() : 0
+            do {
+                var request = URLRequest(url: upstreamURL)
+                request.httpMethod = "GET"
+                for (name, value) in upstreamHeaders {
+                    request.setValue(value, forHTTPHeaderField: name)
+                }
+                if request.value(forHTTPHeaderField: "User-Agent") == nil {
+                    request.setValue(Self.defaultUserAgent, forHTTPHeaderField: "User-Agent")
+                }
+
+                let (data, response) = try await session.data(for: request)
+                guard let http = response as? HTTPURLResponse,
+                      (200...299).contains(http.statusCode)
+                else {
+                    return nil
+                }
+                if publishProgress {
+                    await store.recordTransferBytes(Int64(data.count), seq: seq)
+                }
+
+                let rawContentType = http.value(forHTTPHeaderField: "Content-Type") ?? "application/octet-stream"
+                let isPlaylist = HLSRewriter.hasPlaylistTag(data)
+                    || rawContentType.lowercased().contains("mpegurl")
+
+                if isPlaylist, let base = baseURL {
+                    let bodyText = String(decoding: data, as: UTF8.self)
+                    let finalURL = http.url ?? upstreamURL
+                    var inheritedRefs: [String] = []
+                    let rewritten = HLSRewriter.rewritePlaylist(body: bodyText, baseURL: finalURL) { absolute in
+                        inheritedRefs.append(absolute)
+                        return self.makeProxyURL(base: base, upstream: absolute)
+                    }
+                    if !upstreamHeaders.isEmpty {
+                        for ref in inheritedRefs {
+                            recordHeadersSync(upstreamHeaders, for: ref, overwrite: false)
+                            await store.inheritHeaders(upstreamHeaders, for: ref)
+                        }
+                    }
+                    let rewrittenData = Data(rewritten.utf8)
+                    stored = await store.store(
+                        rawURL: rawURL,
+                        data: rewrittenData,
+                        contentType: HLSRewriter.playlistContentType,
+                        statusCode: 200,
+                        totalLength: Int64(rewrittenData.count),
+                        isPlaylist: true,
+                        isComplete: true,
+                        watched: watched
+                    )
+                    return stored
+                }
+
+                stored = await store.store(
+                    rawURL: rawURL,
+                    data: data,
+                    contentType: rawContentType,
+                    statusCode: 200,
+                    totalLength: Int64(data.count),
+                    isPlaylist: false,
+                    isComplete: true,
+                    watched: watched
+                )
+                return stored
+            } catch {
+                return nil
+            }
         }
     }
 
@@ -689,30 +1022,88 @@ public final class VideoCacheProxy: @unchecked Sendable {
         }
     }
 
-    private func sendResponse(
+    // MARK: - Wire Helpers
+
+    private static let chunkTerminator = Data("0\r\n\r\n".utf8)
+
+    private static func collect(_ chunk: Data, into buffer: inout Data?, limit: Int) {
+        guard var current = buffer else { return }
+        if current.count + chunk.count > limit {
+            buffer = nil
+            return
+        }
+        current.append(chunk)
+        buffer = current
+    }
+
+    private static func encodeChunk(_ data: Data) -> Data {
+        var out = Data("\(String(data.count, radix: 16))\r\n".utf8)
+        out.append(data)
+        out.append(contentsOf: [0x0D, 0x0A])
+        return out
+    }
+
+    private static func encodeResponseHead(status: Int, reason: String, headers: [String: String]) -> Data {
+        var head = "HTTP/1.1 \(status) \(reason)\r\n"
+        for (name, value) in headers.sorted(by: { $0.key < $1.key }) {
+            head += "\(name): \(value)\r\n"
+        }
+        head += "\r\n"
+        return Data(head.utf8)
+    }
+
+    private func sendBufferedResponse(
         status: Int,
         reason: String,
         headers: [String: String],
         body: Data,
+        keepAlive: Bool,
         on connection: NWConnection
-    ) {
+    ) async -> Bool {
         var finalHeaders = headers
         if finalHeaders["Content-Length"] == nil {
             finalHeaders["Content-Length"] = String(body.count)
         }
-        finalHeaders["Connection"] = "close"
+        finalHeaders["Connection"] = keepAlive ? "keep-alive" : "close"
 
-        var head = "HTTP/1.1 \(status) \(reason)\r\n"
-        for (name, value) in finalHeaders.sorted(by: { $0.key < $1.key }) {
-            head += "\(name): \(value)\r\n"
-        }
-        head += "\r\n"
-
-        var payload = Data(head.utf8)
+        var payload = Self.encodeResponseHead(status: status, reason: reason, headers: finalHeaders)
         payload.append(body)
-        connection.send(content: payload, completion: .contentProcessed { _ in
-            connection.cancel()
-        })
+        do {
+            try await sendRaw(payload, on: connection)
+            return keepAlive
+        } catch {
+            return false
+        }
+    }
+
+    private func sendErrorAndClose(
+        status: Int,
+        reason: String,
+        headers: [String: String] = [:],
+        body: Data = Data(),
+        on connection: NWConnection
+    ) async {
+        _ = await sendBufferedResponse(
+            status: status,
+            reason: reason,
+            headers: headers,
+            body: body,
+            keepAlive: false,
+            on: connection
+        )
+        connection.cancel()
+    }
+
+    private func sendRaw(_ data: Data, on connection: NWConnection) async throws {
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            connection.send(content: data, completion: .contentProcessed { error in
+                if let error {
+                    continuation.resume(throwing: error)
+                } else {
+                    continuation.resume()
+                }
+            })
+        }
     }
 
     public static func parseRangeHeader(_ header: String, totalLength: Int64) -> (start: Int64, end: Int64)? {

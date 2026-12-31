@@ -26,8 +26,12 @@ public final class PlayerController {
     public static let supportedRates: [Double] = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0]
     public static let frameTimeoutSeconds: TimeInterval = 7.0
     public static let stallTimeoutSeconds: TimeInterval = 10.0
+    public static let resumeSeekToleranceSeconds: TimeInterval = 1.0
+    public static let skipSeekToleranceSeconds: TimeInterval = 1.0
+    public static let preciseSeekToleranceSeconds: TimeInterval = 0.02
 
     public let player = AVPlayer()
+    public let bufferingPolicy: PlayerBufferingPolicy
 
     public private(set) var stage: PlaybackStage = .idle
     public private(set) var isReady = false
@@ -39,6 +43,7 @@ public final class PlayerController {
     public private(set) var errorMessage: String?
     public private(set) var waitStartedAt: Date?
     public private(set) var aimTime: TimeInterval?
+    public private(set) var observedDownloadBytesPerSecond: Double?
 
     public var rate: Double = 1.0 {
         didSet {
@@ -101,6 +106,8 @@ public final class PlayerController {
     private var statusObservation: NSKeyValueObservation?
     private var timeControlObservation: NSKeyValueObservation?
     private var sizeObservation: NSKeyValueObservation?
+    private var bufferEmptyObservation: NSKeyValueObservation?
+    private var likelyToKeepUpObservation: NSKeyValueObservation?
     private var endObserver: NSObjectProtocol?
     private var failObserver: NSObjectProtocol?
     private var stallTimer: Task<Void, Never>?
@@ -110,8 +117,12 @@ public final class PlayerController {
     private var hasAppliedInitialSeek = false
     private var didConfigureRemoteCommands = false
     private var currentCompositionGeneration: Int = 0
+    private var seekGeneration: UInt64 = 0
+    private var bufferingStage = PlayerBufferingStageMachine()
+    private var speedSampler = DownloadSpeedSampler()
 
-    public init() {
+    public init(bufferingPolicy: PlayerBufferingPolicy = .default) {
+        self.bufferingPolicy = bufferingPolicy
         player.automaticallyWaitsToMinimizeStalling = true
         player.volume = Float(volume)
         player.isMuted = isMuted
@@ -146,11 +157,41 @@ public final class PlayerController {
 
         let asset = AVURLAsset(url: url)
         let item = AVPlayerItem(asset: asset)
-        item.preferredForwardBufferDuration = 10.0
+        bufferingStage.restart()
+        applyBufferingStage(to: item)
         currentItem = item
 
         observeItem(item)
         player.replaceCurrentItem(with: item)
+
+        // Dispatch initial resume seek before readyToPlay so AVPlayer starts fetching
+        // near the target segment instead of pulling 0s segments first.
+        if pendingResumeSeconds > 0.5 {
+            hasAppliedInitialSeek = true
+            let itemID = ObjectIdentifier(item)
+            let target = CMTime(seconds: pendingResumeSeconds, preferredTimescale: 600)
+            let tol = CMTime(seconds: Self.resumeSeekToleranceSeconds, preferredTimescale: 600)
+            seekGeneration &+= 1
+            let gen = seekGeneration
+            aimTime = pendingResumeSeconds
+            currentTime = pendingResumeSeconds
+            item.seek(to: target, toleranceBefore: tol, toleranceAfter: tol) { [weak self] finished in
+                Task { @MainActor in
+                    guard let self,
+                          let active = self.currentItem,
+                          ObjectIdentifier(active) == itemID,
+                          self.seekGeneration == gen
+                    else { return }
+                    if finished {
+                        self.aimTime = nil
+                        self.lastAdvancedAt = Date()
+                    } else {
+                        self.hasAppliedInitialSeek = false
+                    }
+                }
+            }
+        }
+
         if sharpenEnabled {
             applySharpenComposition()
         }
@@ -171,6 +212,10 @@ public final class PlayerController {
         timeControlObservation = nil
         if let sizeObservation { sizeObservation.invalidate() }
         sizeObservation = nil
+        if let bufferEmptyObservation { bufferEmptyObservation.invalidate() }
+        bufferEmptyObservation = nil
+        if let likelyToKeepUpObservation { likelyToKeepUpObservation.invalidate() }
+        likelyToKeepUpObservation = nil
         if let endObserver {
             NotificationCenter.default.removeObserver(endObserver)
             self.endObserver = nil
@@ -183,6 +228,10 @@ public final class PlayerController {
         player.replaceCurrentItem(with: nil)
         currentItem = nil
         currentCompositionGeneration += 1
+        seekGeneration &+= 1
+        bufferingStage.restart()
+        speedSampler.reset()
+        observedDownloadBytesPerSecond = nil
         isPlaying = false
         isReady = false
         hasRenderedFrame = false
@@ -226,16 +275,21 @@ public final class PlayerController {
         }
     }
 
-    public func seek(to seconds: TimeInterval, tolerance: TimeInterval = 0.02) {
+    public func seek(to seconds: TimeInterval, tolerance: TimeInterval = preciseSeekToleranceSeconds) {
         guard let item = currentItem else { return }
         let clamped = duration > 0 ? min(max(seconds, 0), duration) : max(seconds, 0)
+        seekGeneration &+= 1
+        let gen = seekGeneration
         aimTime = clamped
         currentTime = clamped
+        if bufferingStage.restart() {
+            applyBufferingStage(to: item)
+        }
         let targetCM = CMTime(seconds: clamped, preferredTimescale: 600)
-        let tolCM = CMTime(seconds: tolerance, preferredTimescale: 600)
+        let tolCM = CMTime(seconds: max(0, tolerance), preferredTimescale: 600)
         item.seek(to: targetCM, toleranceBefore: tolCM, toleranceAfter: tolCM) { [weak self] finished in
             Task { @MainActor in
-                guard let self else { return }
+                guard let self, self.seekGeneration == gen else { return }
                 if finished {
                     self.aimTime = nil
                     self.lastAdvancedAt = Date()
@@ -247,7 +301,36 @@ public final class PlayerController {
 
     public func skip(by deltaSeconds: TimeInterval) {
         let base = aimTime ?? currentTime
-        seek(to: base + deltaSeconds)
+        seek(to: base + deltaSeconds, tolerance: Self.skipSeekToleranceSeconds)
+    }
+
+    private func applyBufferingStage(to item: AVPlayerItem) {
+        let stage = bufferingStage.stage
+        item.preferredForwardBufferDuration = bufferingPolicy.forwardBufferSeconds(at: stage)
+        item.preferredPeakBitRate = bufferingPolicy.peakBitRate(at: stage)
+    }
+
+    private func updateBufferingStageIfNeeded() {
+        guard let item = currentItem else { return }
+        let running = player.timeControlStatus == .playing
+        if bufferingStage.update(isPlaying: running, isLikelyToKeepUp: item.isPlaybackLikelyToKeepUp) {
+            applyBufferingStage(to: item)
+        }
+    }
+
+    private func refreshDownloadSpeed() {
+        let now = ProcessInfo.processInfo.systemUptime
+        if let event = currentItem?.accessLog()?.events.last,
+           event.numberOfBytesTransferred >= 0 || event.observedBitrate > 0
+        {
+            observedDownloadBytesPerSecond = speedSampler.update(
+                bytesTransferred: max(0, event.numberOfBytesTransferred),
+                observedBitrate: event.observedBitrate,
+                at: now
+            )
+        } else {
+            observedDownloadBytesPerSecond = speedSampler.currentSpeed(at: now)
+        }
     }
 
     public func teardown() {
@@ -319,7 +402,7 @@ public final class PlayerController {
                         let target = (dur.isFinite && dur > 0)
                             ? min(self.pendingResumeSeconds, max(0, dur - 2))
                             : self.pendingResumeSeconds
-                        self.seek(to: target)
+                        self.seek(to: target, tolerance: Self.resumeSeekToleranceSeconds)
                     }
                     if self.isPlaying {
                         self.stage = .playing
@@ -365,6 +448,7 @@ public final class PlayerController {
                         self.stage = .playing
                         self.waitStartedAt = nil
                     }
+                    self.updateBufferingStageIfNeeded()
                 case .waitingToPlayAtSpecifiedRate:
                     if self.isPlaying {
                         if self.hasRenderedFrame {
@@ -383,6 +467,20 @@ public final class PlayerController {
                 @unknown default:
                     break
                 }
+            }
+        }
+
+        bufferEmptyObservation = item.observe(\.isPlaybackBufferEmpty, options: [.new]) { [weak self] _, _ in
+            Task { @MainActor in
+                guard let self, let active = self.currentItem, ObjectIdentifier(active) == itemID else { return }
+                self.updateBufferingStageIfNeeded()
+            }
+        }
+
+        likelyToKeepUpObservation = item.observe(\.isPlaybackLikelyToKeepUp, options: [.initial, .new]) { [weak self] _, _ in
+            Task { @MainActor in
+                guard let self, let active = self.currentItem, ObjectIdentifier(active) == itemID else { return }
+                self.updateBufferingStageIfNeeded()
             }
         }
 
@@ -423,6 +521,7 @@ public final class PlayerController {
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 500_000_000)
                 guard !Task.isCancelled, let self else { break }
+                self.refreshDownloadSpeed()
                 guard self.isPlaying, self.stage != .finished, self.stage != .failed else { continue }
                 let now = Date()
                 if !self.hasRenderedFrame {

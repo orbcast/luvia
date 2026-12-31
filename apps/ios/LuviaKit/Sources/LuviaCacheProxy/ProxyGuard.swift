@@ -62,6 +62,47 @@ public enum ProxyGuard {
         }
     }
 
+    /// Validates an HTTP redirect target against SSRF rules, blocks HTTPS-to-HTTP
+    /// downgrades, and strips credential headers when crossing origins.
+    public static func sanitizeRedirectRequest(
+        response: HTTPURLResponse,
+        newRequest: URLRequest,
+        allowPrivate: Bool
+    ) -> URLRequest? {
+        guard let target = newRequest.url,
+              (try? validateTarget(target, allowPrivate: allowPrivate)) != nil
+        else {
+            return nil
+        }
+        if let origin = response.url,
+           origin.scheme?.lowercased() == "https",
+           target.scheme?.lowercased() == "http"
+        {
+            return nil
+        }
+        var sanitized = newRequest
+        if let origin = response.url, !sameOrigin(origin, target) {
+            sanitized.setValue(nil, forHTTPHeaderField: "Cookie")
+            sanitized.setValue(nil, forHTTPHeaderField: "Authorization")
+        }
+        return sanitized
+    }
+
+    public static func sameOrigin(_ lhs: URL, _ rhs: URL) -> Bool {
+        lhs.scheme?.lowercased() == rhs.scheme?.lowercased()
+            && lhs.host?.lowercased() == rhs.host?.lowercased()
+            && effectivePort(lhs) == effectivePort(rhs)
+    }
+
+    public static func effectivePort(_ url: URL) -> Int? {
+        if let port = url.port { return port }
+        switch url.scheme?.lowercased() {
+        case "http": return 80
+        case "https": return 443
+        default: return nil
+        }
+    }
+
     public static func isIPLiteral(_ host: String) -> Bool {
         var addr4 = in_addr()
         if inet_pton(AF_INET, host, &addr4) == 1 { return true }
