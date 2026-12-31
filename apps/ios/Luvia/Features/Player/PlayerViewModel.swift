@@ -72,8 +72,6 @@ final class PlayerViewModel {
     private var feedbackTask: Task<Void, Never>?
     private var lastSavedAt: Date = .distantPast
     private var hasStarted = false
-    private var lastPlaybackURL: String = ""
-    private var lastPlaybackHeaders: [String: String] = [:]
 
     init(request: PlayerLaunchRequest, appState: AppState) {
         self.request = request
@@ -414,8 +412,6 @@ final class PlayerViewModel {
                     self.handleStreamFailure(reason: self.appState.tr("player.noPlayableLine"))
                     return
                 }
-                self.lastPlaybackURL = info.url
-                self.lastPlaybackHeaders = info.headers
                 self.isResolving = false
                 self.controller.load(
                     url: mediaURL,
@@ -514,6 +510,8 @@ final class PlayerViewModel {
                 if self.controller.stage == .preparing || self.controller.stage == .buffering || self.isResolving {
                     if let transfer = await self.appState.videoCache.currentTransfer(), transfer.bytesPerSecond > 0 {
                         self.transferText = Self.formatSpeed(transfer.bytesPerSecond)
+                    } else if let observed = self.controller.observedDownloadBytesPerSecond, observed > 0 {
+                        self.transferText = Self.formatSpeed(observed)
                     } else {
                         self.transferText = ""
                     }

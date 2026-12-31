@@ -51,40 +51,13 @@ private final class ProbeRedirectDelegate: NSObject, URLSessionTaskDelegate, Sen
         newRequest request: URLRequest,
         completionHandler: @escaping (URLRequest?) -> Void
     ) {
-        guard let target = request.url,
-              (try? ProxyGuard.validateTarget(target, allowPrivate: allowPrivate)) != nil
-        else {
-            completionHandler(nil)
-            return
-        }
-        if let origin = response.url,
-           origin.scheme?.lowercased() == "https",
-           target.scheme?.lowercased() == "http"
-        {
-            completionHandler(nil)
-            return
-        }
-        var sanitized = request
-        if let origin = response.url, !Self.sameOrigin(origin, target) {
-            sanitized.setValue(nil, forHTTPHeaderField: "Cookie")
-            sanitized.setValue(nil, forHTTPHeaderField: "Authorization")
-        }
-        completionHandler(sanitized)
-    }
-
-    private static func sameOrigin(_ lhs: URL, _ rhs: URL) -> Bool {
-        lhs.scheme?.lowercased() == rhs.scheme?.lowercased()
-            && lhs.host?.lowercased() == rhs.host?.lowercased()
-            && effectivePort(lhs) == effectivePort(rhs)
-    }
-
-    private static func effectivePort(_ url: URL) -> Int? {
-        if let port = url.port { return port }
-        switch url.scheme?.lowercased() {
-        case "http": return 80
-        case "https": return 443
-        default: return nil
-        }
+        completionHandler(
+            ProxyGuard.sanitizeRedirectRequest(
+                response: response,
+                newRequest: request,
+                allowPrivate: allowPrivate
+            )
+        )
     }
 }
 

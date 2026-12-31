@@ -42,6 +42,38 @@ struct VideoCacheProxyTests {
         }
     }
 
+    @Test("ProxyGuard.sanitizeRedirectRequest blocks downgrades and strips credentials cross-origin")
+    func redirectSanitization() {
+        let httpsOrigin = URL(string: "https://cdn.example.com/a/index.m3u8")!
+        let httpsResp = HTTPURLResponse(url: httpsOrigin, statusCode: 302, httpVersion: "HTTP/1.1", headerFields: nil)!
+
+        // Blocks HTTPS -> HTTP downgrade.
+        let downgradeReq = URLRequest(url: URL(string: "http://cdn.example.com/b.m3u8")!)
+        #expect(ProxyGuard.sanitizeRedirectRequest(response: httpsResp, newRequest: downgradeReq, allowPrivate: false) == nil)
+
+        // Blocks redirect to private IP when allowPrivate is false.
+        let privateReq = URLRequest(url: URL(string: "https://192.168.1.10/b.m3u8")!)
+        #expect(ProxyGuard.sanitizeRedirectRequest(response: httpsResp, newRequest: privateReq, allowPrivate: false) == nil)
+
+        // Same origin preserves Cookie and Authorization.
+        var sameReq = URLRequest(url: URL(string: "https://cdn.example.com:443/b.m3u8")!)
+        sameReq.setValue("sid=1", forHTTPHeaderField: "Cookie")
+        sameReq.setValue("Bearer tok", forHTTPHeaderField: "Authorization")
+        let sameResult = ProxyGuard.sanitizeRedirectRequest(response: httpsResp, newRequest: sameReq, allowPrivate: false)
+        #expect(sameResult?.value(forHTTPHeaderField: "Cookie") == "sid=1")
+        #expect(sameResult?.value(forHTTPHeaderField: "Authorization") == "Bearer tok")
+
+        // Cross origin strips Cookie and Authorization while preserving Referer.
+        var crossReq = URLRequest(url: URL(string: "https://other.example.com/b.m3u8")!)
+        crossReq.setValue("sid=1", forHTTPHeaderField: "Cookie")
+        crossReq.setValue("Bearer tok", forHTTPHeaderField: "Authorization")
+        crossReq.setValue("https://origin.example.com", forHTTPHeaderField: "Referer")
+        let crossResult = ProxyGuard.sanitizeRedirectRequest(response: httpsResp, newRequest: crossReq, allowPrivate: false)
+        #expect(crossResult?.value(forHTTPHeaderField: "Cookie") == nil)
+        #expect(crossResult?.value(forHTTPHeaderField: "Authorization") == nil)
+        #expect(crossResult?.value(forHTTPHeaderField: "Referer") == "https://origin.example.com")
+    }
+
     @Test("HLSRewriter rewrites variants, segments, keys and maps and rebinds stale proxy URLs")
     func hlsRewriteAndRebind() {
         let playlist = """
@@ -307,6 +339,144 @@ struct VideoCacheProxyTests {
         let (_, resp) = try await URLSession.shared.data(from: blockedURL)
         #expect((resp as? HTTPURLResponse)?.statusCode == 403)
     }
+
+    @Test("Loopback proxy streams first chunk before completion, keeps connections alive and skips caching oversized objects")
+    func streamingAndKeepAlive() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("luvia-cache-stream-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let upstream = MockLoopbackOrigin()
+        let upstreamPort = try await upstream.start()
+        defer { upstream.stop() }
+
+        let proxy = VideoCacheProxy(
+            directory: dir,
+            options: VideoCacheProxyOptions(maxBytes: 1024 * 1024, maxObjectBytes: 512, allowPrivate: true)
+        )
+        let base = try await proxy.start()
+        defer { proxy.stop() }
+
+        // 1. Streaming delivers leading bytes before the upstream finishes sending the tail chunk.
+        let trickleURL = URL(string: proxy.proxyURL(for: "http://127.0.0.1:\(upstreamPort)/trickle.ts"))!
+        let startedAt = Date()
+        let (bytes, streamResp) = try await URLSession.shared.bytes(for: URLRequest(url: trickleURL))
+        let httpStream = streamResp as? HTTPURLResponse
+        #expect(httpStream?.statusCode == 200)
+        #expect(httpStream?.value(forHTTPHeaderField: "X-Luvia-Cache") == "MISS")
+
+        var collected = Data()
+        var firstChunkDelay: TimeInterval?
+        for try await byte in bytes {
+            collected.append(byte)
+            if firstChunkDelay == nil && collected.count >= 128 {
+                firstChunkDelay = Date().timeIntervalSince(startedAt)
+            }
+        }
+        let totalDelay = Date().timeIntervalSince(startedAt)
+        #expect(collected.count == 256)
+        #expect(firstChunkDelay != nil)
+        if let first = firstChunkDelay {
+            #expect(first < totalDelay - 0.1)
+        }
+
+        // Subsequent request is served from cache.
+        let (hitData, hitResp) = try await URLSession.shared.data(from: trickleURL)
+        #expect((hitResp as? HTTPURLResponse)?.value(forHTTPHeaderField: "X-Luvia-Cache") == "HIT")
+        #expect(hitData == collected)
+        #expect(upstream.hitCount(for: "/trickle.ts") == 1)
+
+        // 2. Oversized object (> maxObjectBytes) streams cleanly without populating disk cache.
+        let oversizedURL = URL(string: proxy.proxyURL(for: "http://127.0.0.1:\(upstreamPort)/oversized.ts"))!
+        let (overData1, overResp1) = try await URLSession.shared.data(from: oversizedURL)
+        let (overData2, overResp2) = try await URLSession.shared.data(from: oversizedURL)
+        #expect((overResp1 as? HTTPURLResponse)?.statusCode == 200)
+        #expect((overResp2 as? HTTPURLResponse)?.statusCode == 200)
+        #expect(overData1.count == 1024)
+        #expect(overData2 == overData1)
+        #expect((overResp2 as? HTTPURLResponse)?.value(forHTTPHeaderField: "X-Luvia-Cache") == "MISS")
+        #expect(upstream.hitCount(for: "/oversized.ts") == 2)
+
+        // 3. HTTP/1.1 Keep-Alive serves two sequential requests over the same TCP connection.
+        let port = try #require(URL(string: base)?.port.map(UInt16.init))
+        let targetPath = "/media?t=\(proxy.sessionToken)&u=http://127.0.0.1:\(upstreamPort)/trickle.ts"
+        let responses = try await sendTwoKeepAliveRequests(port: port, path: targetPath)
+        #expect(responses.contains("HTTP/1.1 200 OK"))
+        #expect(responses.components(separatedBy: "HTTP/1.1 200 OK").count - 1 == 2)
+        #expect(responses.lowercased().contains("connection: keep-alive"))
+    }
+}
+
+private func sendTwoKeepAliveRequests(port: UInt16, path: String) async throws -> String {
+    let conn = NWConnection(
+        host: .ipv4(.loopback),
+        port: NWEndpoint.Port(rawValue: port)!,
+        using: .tcp
+    )
+    let queue = DispatchQueue(label: "app.luvia.keepalive.test")
+    conn.start(queue: queue)
+    defer { conn.cancel() }
+
+    try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Void, Error>) in
+        let flag = LockedOnce()
+        conn.stateUpdateHandler = { state in
+            switch state {
+            case .ready:
+                if flag.claim() { cont.resume() }
+            case let .failed(err):
+                if flag.claim() { cont.resume(throwing: err) }
+            default:
+                break
+            }
+        }
+    }
+
+    let req1 = "GET \(path) HTTP/1.1\r\nHost: 127.0.0.1:\(port)\r\nConnection: keep-alive\r\n\r\n"
+    let req2 = "GET \(path) HTTP/1.1\r\nHost: 127.0.0.1:\(port)\r\nConnection: close\r\n\r\n"
+    try await sendAll(Data((req1 + req2).utf8), on: conn)
+
+    var received = Data()
+    while true {
+        let chunk = try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Data, Error>) in
+            conn.receive(minimumIncompleteLength: 1, maximumLength: 16 * 1024) { data, _, isComplete, error in
+                if let error {
+                    cont.resume(throwing: error)
+                } else if let data, !data.isEmpty {
+                    cont.resume(returning: data)
+                } else if isComplete {
+                    cont.resume(returning: Data())
+                } else {
+                    cont.resume(returning: Data())
+                }
+            }
+        }
+        if chunk.isEmpty { break }
+        received.append(chunk)
+    }
+    return String(decoding: received, as: UTF8.self)
+}
+
+private func sendAll(_ data: Data, on conn: NWConnection) async throws {
+    try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Void, Error>) in
+        conn.send(content: data, completion: .contentProcessed { error in
+            if let error {
+                cont.resume(throwing: error)
+            } else {
+                cont.resume()
+            }
+        })
+    }
+}
+
+private final class LockedOnce: @unchecked Sendable {
+    private let lock = NSLock()
+    private var claimed = false
+    func claim() -> Bool {
+        lock.withLock {
+            if claimed { return false }
+            claimed = true
+            return true
+        }
+    }
 }
 
 private final class MockLoopbackOrigin: @unchecked Sendable {
@@ -366,6 +536,27 @@ private final class MockLoopbackOrigin: @unchecked Sendable {
                         if !ref.isEmpty { origin.referers[path] = ref }
                         origin.lock.unlock()
 
+                        if path == "/trickle.ts" {
+                            let part1 = Data(repeating: 0x41, count: 128)
+                            let part2 = Data(repeating: 0x42, count: 128)
+                            let header = "HTTP/1.1 200 OK\r\nContent-Type: video/mp2t\r\nContent-Length: 256\r\nConnection: close\r\n\r\n"
+                            var first = Data(header.utf8)
+                            first.append(part1)
+                            conn.send(content: first, completion: .contentProcessed { _ in
+                                origin.queue.asyncAfter(deadline: .now() + .milliseconds(300)) {
+                                    conn.send(content: part2, completion: .contentProcessed { _ in conn.cancel() })
+                                }
+                            })
+                            return
+                        }
+                        if path == "/oversized.ts" {
+                            let body = Data(repeating: 0x43, count: 1024)
+                            let header = "HTTP/1.1 200 OK\r\nContent-Type: video/mp2t\r\nContent-Length: \(body.count)\r\nConnection: close\r\n\r\n"
+                            var out = Data(header.utf8)
+                            out.append(body)
+                            conn.send(content: out, completion: .contentProcessed { _ in conn.cancel() })
+                            return
+                        }
                         let body: Data
                         let contentType: String
                         if path == "/index.m3u8" {
