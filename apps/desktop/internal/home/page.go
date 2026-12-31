@@ -5,6 +5,7 @@ package home
 import (
 	"context"
 	"errors"
+	"log"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -42,10 +43,14 @@ type Deps struct {
 	Interval time.Duration
 	Now      func() time.Time
 	// Run hands an answer to the main thread, mygo.RunOnMain when nil.
-	Run    func(func())
-	Play   func(source.Card)
-	Detail func(source.Card)
-	All    func()
+	Run func(func())
+	// LoadFeatured reads cached hero cards before the source answers.
+	LoadFeatured func() []source.Card
+	// SaveFeatured persists fresh hero cards after the source answers.
+	SaveFeatured func([]source.Card) error
+	Play         func(source.Card)
+	Detail       func(source.Card)
+	All          func()
 }
 
 // day is what the source said of one weekday.
@@ -103,6 +108,12 @@ func (p *Page) Start() {
 		p.err.Set(errNoSource)
 		return
 	}
+	if p.deps.LoadFeatured != nil && len(p.featured.Peek()) == 0 {
+		if cached := p.deps.LoadFeatured(); len(cached) > 0 {
+			p.slide.Set(0)
+			p.featured.Set(cached[:min(len(cached), slideLimit)])
+		}
+	}
 	p.loading.Set(true)
 	p.err.Set(nil)
 	src := p.deps.Source
@@ -110,13 +121,35 @@ func (p *Page) Start() {
 		ctx, cancel := context.WithTimeout(p.ctx, homeTimeout)
 		defer cancel()
 		found, err := src.Home(ctx)
+		var fresh []source.Card
+		if err == nil {
+			fresh = featured(found)
+			if p.deps.SaveFeatured != nil {
+				if saveErr := p.deps.SaveFeatured(fresh); saveErr != nil {
+					log.Printf("home_banner_cache_save_failed: %v", saveErr)
+				}
+			}
+		}
 		p.deps.Run(func() {
 			if p.ctx.Err() != nil {
 				return
 			}
-			if p.err.Set(err); err == nil {
-				p.slide.Set(0)
-				p.featured.Set(featured(found))
+			if err != nil {
+				if len(p.featured.Peek()) == 0 {
+					p.err.Set(err)
+				} else {
+					log.Printf("home_refresh_failed: %v", err)
+				}
+				p.loading.Set(false)
+				return
+			}
+			p.err.Set(nil)
+			cur := p.featured.Peek()
+			if !sameCards(cur, fresh) {
+				if len(cur) == 0 || p.slide.Peek() >= len(fresh) {
+					p.slide.Set(0)
+				}
+				p.featured.Set(fresh)
 			}
 			p.loading.Set(false)
 		})

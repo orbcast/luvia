@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"image"
+	"path/filepath"
 	"time"
 
 	"luvia/apps/desktop/internal/appshell"
@@ -45,10 +46,13 @@ func newPageSet(a *application) *pageSet {
 	p, room := a.profile, a.shell.Room
 	set := &pageSet{app: a, settings: a.settings}
 	all := func() { a.shell.Navigate(appshell.Library) }
+	bannerPath := home.BannerCachePath(filepath.Join(p.cacheDir, "home"), sourceID(p.source))
 	set.discover = home.New(home.Deps{
 		Source: p.source, Shelf: p.shelf, Images: p.images, Room: room,
 		Updates: p.updates, Interval: slideTime,
-		Play: set.openTitle, Detail: set.openTitle, All: all,
+		LoadFeatured: func() []source.Card { return home.LoadBannerCache(bannerPath) },
+		SaveFeatured: func(cards []source.Card) error { return home.SaveBannerCache(bannerPath, cards) },
+		Play:         set.openTitle, Detail: set.openTitle, All: all,
 	})
 	set.following = following.New(following.Deps{
 		Shelf: p.shelf, Images: p.images, Room: room, Play: set.openTitle, Detail: set.openTitle,

@@ -589,6 +589,51 @@ func TestWeekWaitsForItsDay(t *testing.T) {
 	wantNot(t, tt, english.LibraryLoading())
 }
 
+func TestDiscoverShowsCachedBannerWhileLoading(t *testing.T) {
+	st := newStand(t)
+	release := make(chan struct{})
+	var saved []source.Card
+	fresh := severance()
+	fresh.BackdropURL = "https://cdn.example/sev-wide.jpg"
+	fresh.Overview = "A fresh featured show."
+	src := &stub{home: func() (source.Home, error) {
+		<-release
+		return homeOf(fresh)()
+	}}
+	page := home.New(home.Deps{
+		Source: src, Shelf: st.shelf, Images: st.images, Room: st.Room, Run: st.Run,
+		Now:          func() time.Time { return aSunday },
+		LoadFeatured: func() []source.Card { return []source.Card{dune()} },
+		SaveFeatured: func(cards []source.Card) error {
+			saved = append([]source.Card(nil), cards...)
+			return nil
+		},
+		Play: func(source.Card) {}, Detail: func(source.Card) {}, All: func() {},
+	})
+	t.Cleanup(page.Close)
+	tt := st.open(page.View, 1440, 900)
+	// Cached hero renders immediately with no skeleton while upstream is still pending.
+	want(t, tt, dune().Overview)
+	wantNot(t, tt, english.HomeLoading())
+	close(release)
+	st.settle()
+	tt.Advance(time.Second)
+	want(t, tt, fresh.Overview)
+	if len(saved) != 1 || saved[0].Ref != fresh.Ref {
+		t.Fatalf("saved cache = %+v, want %v", saved, fresh.Ref)
+	}
+}
+
+func TestDiscoverKeepsCachedBannerWhenRefreshFails(t *testing.T) {
+	st := newStand(t)
+	src := &stub{home: func() (source.Home, error) { return source.Home{}, errors.New("offline") }}
+	tt := discover(st, src, func(d *home.Deps) {
+		d.LoadFeatured = func() []source.Card { return []source.Card{dune()} }
+	}, 1440, 900)
+	want(t, tt, dune().Overview)
+	wantNot(t, tt, english.HomeError(), "offline")
+}
+
 func TestAClosedDiscoverDropsItsAnswers(t *testing.T) {
 	st := newStand(t)
 	page := home.New(home.Deps{Source: &stub{home: homeOf(dune())}, Shelf: st.shelf, Images: st.images, Room: st.Room, Run: st.Run})
