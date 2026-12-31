@@ -333,6 +333,43 @@ func TestPlayerResumesAndKeepsThePlace(t *testing.T) {
 	}
 }
 
+func TestPlayerResumesWithRenamedIDOrUnknownDurationAndKeepsUntilLanded(t *testing.T) {
+	store, err := library.Open("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := newFilm(t, season(3))
+	// Renamed episode ID with unknown duration (0) must still resume by number.
+	saved := source.Episode{Media: filmRef, ID: "old-id-2", Number: 2, Title: "Episode 2"}
+	if err := store.RecordProgress(library.Progress{Media: filmRef, Episode: saved, Position: 6 * time.Minute, Duration: 0}); err != nil {
+		t.Fatal(err)
+	}
+	var pos time.Duration
+	st := set(t, src, func(d *Deps) { d.Shelf = shelf.New(store) })
+	st.page.playhead = func() time.Duration { return pos }
+	st.page.Open(source.Detail{Ref: filmRef}, src.list, 1, "")
+	if st.page.resume != 6*time.Minute {
+		t.Fatalf("starts at %v, want 6m", st.page.resume)
+	}
+	st.show(1280, 900, true)
+	st.settle()
+	// First ready frame before seek lands: resume must remain active and aim refreshed.
+	st.pass(time.Second, false)
+	if st.page.resume != 6*time.Minute {
+		t.Fatalf("resume cleared before seek landed: %v", st.page.resume)
+	}
+	st.page.keep()
+	if at, _ := st.page.deps.Shelf.ProgressOf(filmRef); at.Position != 6*time.Minute {
+		t.Fatalf("progress overwritten before seek landed: %+v", at)
+	}
+	// Once playhead reaches resume position, resume clears.
+	pos = 6*time.Minute + 200*time.Millisecond
+	st.pass(time.Second, false)
+	if st.page.resume != 0 {
+		t.Fatalf("resume not cleared after seek landed: %v", st.page.resume)
+	}
+}
+
 func TestPlayerWarmsTheNextEpisode(t *testing.T) {
 	var mu sync.Mutex
 	hits := map[string]int{}

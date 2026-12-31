@@ -11,9 +11,14 @@ final class KeychainSecretStore: EnvironmentProvider, @unchecked Sendable {
     private let lock = NSLock()
     private var cache: [String: String] = [:]
     private let processEnv: any EnvironmentProvider
+    private let bundledSecrets: [String: String]
 
-    init(processEnv: any EnvironmentProvider = ProcessEnvironmentProvider()) {
+    init(
+        processEnv: any EnvironmentProvider = ProcessEnvironmentProvider(),
+        bundledSecrets: [String: String] = [:]
+    ) {
         self.processEnv = processEnv
+        self.bundledSecrets = bundledSecrets
     }
 
     func value(for key: String) -> String? {
@@ -23,7 +28,16 @@ final class KeychainSecretStore: EnvironmentProvider, @unchecked Sendable {
         {
             return envValue
         }
-        return readKeychain(for: key)
+        if let keychainValue = readKeychain(for: key) {
+            return keychainValue
+        }
+        if let seeded = bundledSecrets[key]?
+            .trimmingCharacters(in: .whitespacesAndNewlines),
+           !seeded.isEmpty
+        {
+            return seeded
+        }
+        return nil
     }
 
     func readKeychain(for key: String) -> String? {

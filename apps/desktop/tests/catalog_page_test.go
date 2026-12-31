@@ -49,8 +49,9 @@ func TestCatalogShowsTheLibrary(t *testing.T) {
 	tt := catalogPage(newStand(t), src, func(c source.Card) { opened = c.Ref }, 1440, 900)
 	want(t, tt, english.Library(), english.CategoryAll(), english.CategoryMovie(), english.CategorySeries(), english.CategoryAnime(),
 		english.CategoryVariety(), english.CategoryShort(), english.FilterAllTitles(), english.FilterFavorites(),
-		english.FilterAllTypes(), english.FilterAllStatus(), english.FilterDefaultSort(),
+		english.FilterAllStatus(), english.FilterDefaultSort(),
 		"Interstellar", "Severance", "4K", "1080P", english.StatusCompleted(), english.StatusUpdating())
+	wantNot(t, tt, english.FilterAllTypes(), english.FieldType())
 	if got := src.asked(); len(got) != 1 || got[0].Page != 1 || got[0].Kind != "" {
 		t.Fatalf("asked %+v, want the first page of all", got)
 	}
@@ -109,10 +110,6 @@ func TestCatalogFilters(t *testing.T) {
 	want(t, tt, "Interstellar")
 	wantNot(t, tt, "Severance")
 	pick(t, tt, english.FieldStatus(), english.FilterAllStatus())
-	pick(t, tt, english.FieldType(), english.CategoryAnime())
-	want(t, tt, "Spirited Away")
-	wantNot(t, tt, "Interstellar")
-	pick(t, tt, english.FieldType(), english.FilterAllTypes())
 
 	// The newest year comes first.
 	pick(t, tt, english.SortLabel(), english.SortLatest())
@@ -172,7 +169,7 @@ func TestCatalogWithoutTitlesOrSource(t *testing.T) {
 func TestCatalogFitsANarrowWindow(t *testing.T) {
 	for _, width := range []int{400, 430, 760} {
 		tt := catalogPage(newStand(t), &stub{list: listOf(catalogCards()...)}, nil, width, 820)
-		for _, label := range []string{english.CategoryAll(), english.CategoryShort(), english.FilterFavorites(), english.FieldType(),
+		for _, label := range []string{english.CategoryAll(), english.CategoryShort(), english.FilterFavorites(), english.FieldStatus(),
 			english.SortLabel(), english.ListView(), "Interstellar"} {
 			if r := find(t, tt, label); r.X < 0 || r.X+r.W > float32(width) {
 				t.Fatalf("at %d, %q leaves the window: %v", width, label, r)

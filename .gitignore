@@ -11,6 +11,8 @@ mygo_windows_*.syso
 
 # Swift / Xcode 的本地生成物；保留 project.yml、共享 schemes 与 Package.resolved
 /apps/ios/*.xcodeproj/
+/apps/ios/Luvia/Resources/access.seed
+/apps/ios/Luvia/Resources/kanju.seed
 .build/
 DerivedData/
 xcuserdata/

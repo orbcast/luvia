@@ -725,3 +725,34 @@ func Normalize(text string) string {
 	}
 	return b.String()
 }
+
+// Find returns the index of the episode in list that represents target, or -1
+// when none matches. Non-empty IDs take priority over non-zero episode numbers,
+// which take priority over a unique exact title, so blank IDs or colliding
+// numbers never pick the wrong video.
+func Find(list []source.Episode, target source.Episode) int {
+	if target.ID != "" {
+		if i := slices.IndexFunc(list, func(e source.Episode) bool { return e.ID == target.ID }); i >= 0 {
+			return i
+		}
+	}
+	if target.Number != 0 {
+		if i := slices.IndexFunc(list, func(e source.Episode) bool { return e.Number == target.Number }); i >= 0 {
+			return i
+		}
+	}
+	if target.Title != "" {
+		found := -1
+		for i, e := range list {
+			if e.Title != target.Title {
+				continue
+			}
+			if found >= 0 {
+				return -1
+			}
+			found = i
+		}
+		return found
+	}
+	return -1
+}

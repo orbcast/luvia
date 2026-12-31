@@ -23,12 +23,13 @@ var videoOptions videocache.Options
 
 // profile is the local state the window needs before any source answers.
 type profile struct {
-	source source.Source
-	shelf  *shelf.Shelf
-	watch  *watchlog.Log
-	prefs  *player.Prefs
-	images *media.Loader
-	video  *videocache.Cache
+	source   source.Source
+	shelf    *shelf.Shelf
+	watch    *watchlog.Log
+	prefs    *player.Prefs
+	images   *media.Loader
+	video    *videocache.Cache
+	cacheDir string
 	// rules is the loaded rule set, kept so a switch can reach the source that
 	// was not chosen this time without reading the directory again.
 	rules *loader.Set
@@ -55,7 +56,7 @@ func openProfile(userData, cache, wanted string) profile {
 	}
 
 	opened := profile{
-		shelf: shelf.New(store), images: images, video: video,
+		shelf: shelf.New(store), images: images, video: video, cacheDir: cache,
 		watch: watchlog.Open(filepath.Join(userData, "watch.json")),
 		prefs: player.OpenPrefs(filepath.Join(userData, "player.json")),
 	}

@@ -259,9 +259,15 @@ func (p *Page) look() {
 		p.drew, p.drewAt = true, p.now()
 		log.Printf("player_first_frame open_to_frame=%s total=%s", p.now().Sub(p.bufferedAt).Round(time.Millisecond), p.now().Sub(p.openedAt).Round(time.Millisecond))
 		if p.resume > 0 {
-			if at := p.shown(); at < p.resume-time.Second {
+			if at := p.shown(); at >= p.resume-time.Second {
+				p.resume = 0
+			} else {
 				v.Seek(p.resume) // an engine that begins at the start all the same
+				p.take(p.resume)
 			}
+		}
+	} else if p.resume > 0 {
+		if at := p.shown(); at >= p.resume-time.Second {
 			p.resume = 0
 		}
 	}
