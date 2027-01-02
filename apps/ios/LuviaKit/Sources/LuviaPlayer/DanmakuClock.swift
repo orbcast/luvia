@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 import LuviaCore
 
@@ -143,8 +144,10 @@ public struct PlacedDanmaku: Sendable, Hashable, Identifiable {
 }
 
 /// Deterministic lane layout engine positioning comments for a given playhead timestamp.
+/// `comments` is expected to be sorted ascending by `atSeconds` (guaranteed by `DanmakuLoader`).
 public enum DanmakuLayoutEngine {
     public static let pinnedDuration: TimeInterval = 4.5
+    public static let referenceWidth: CGFloat = 844
 
     public static func kind(of mode: Int) -> DanmakuKind {
         switch mode {
@@ -154,23 +157,113 @@ public enum DanmakuLayoutEngine {
         }
     }
 
+    /// Computes the aspect-fit display rect matching `AVPlayerLayer.videoGravity = .resizeAspect`,
+    /// clamped inside safe-area bounds so notched/portrait screens never draw danmaku in black
+    /// letterbox bars or behind system UI.
+    public static func fittedVideoRect(
+        containerSize: CGSize,
+        naturalSize: CGSize,
+        safeTop: CGFloat = 0,
+        safeBottom: CGFloat = 0,
+        safeLeading: CGFloat = 0,
+        safeTrailing: CGFloat = 0
+    ) -> CGRect {
+        guard containerSize.width > 0, containerSize.height > 0 else { return .zero }
+
+        let safeMinX = min(max(0, safeLeading), containerSize.width)
+        let safeMaxX = max(safeMinX, containerSize.width - max(0, safeTrailing))
+        let safeMinY = min(max(0, safeTop), containerSize.height)
+        let safeMaxY = max(safeMinY, containerSize.height - max(0, safeBottom))
+        let safeRect = CGRect(
+            x: safeMinX,
+            y: safeMinY,
+            width: max(0, safeMaxX - safeMinX),
+            height: max(0, safeMaxY - safeMinY)
+        )
+
+        guard naturalSize.width > 0, naturalSize.height > 0 else {
+            return safeRect
+        }
+
+        let containerAspect = containerSize.width / containerSize.height
+        let videoAspect = naturalSize.width / naturalSize.height
+        let fitted: CGRect
+        if videoAspect > containerAspect {
+            let width = containerSize.width
+            let height = width / videoAspect
+            fitted = CGRect(x: 0, y: (containerSize.height - height) * 0.5, width: width, height: height)
+        } else {
+            let height = containerSize.height
+            let width = height * videoAspect
+            fitted = CGRect(x: (containerSize.width - width) * 0.5, y: 0, width: width, height: height)
+        }
+
+        let clamped = fitted.intersection(safeRect)
+        return clamped.isNull || clamped.width < 1 || clamped.height < 1 ? safeRect : clamped
+    }
+
+    /// Scales crossing duration down on narrow portrait screens so scrolling speed stays readable.
+    public static func effectiveCrossingSeconds(base: TimeInterval, containerWidth: CGFloat) -> TimeInterval {
+        guard containerWidth > 0 else { return base }
+        let scale = min(max(Double(containerWidth / referenceWidth), 0.55), 1.2)
+        return base * scale
+    }
+
+    /// Caps requested lane count to what physically fits inside the band height without vertical overlap.
+    public static func effectiveLaneCount(requested: Int, bandHeightPixels: CGFloat, fontSize: Double) -> Int {
+        let clampedRequested = max(1, requested)
+        guard bandHeightPixels > 0, fontSize > 0 else { return clampedRequested }
+        let lineHeight = CGFloat(fontSize * 1.28)
+        let maxFitting = max(1, Int(floor(bandHeightPixels / lineHeight)))
+        return min(clampedRequested, maxFitting)
+    }
+
+    public static func estimatedTextWidth(_ text: String, fontSize: Double) -> CGFloat {
+        var width: Double = 0
+        for scalar in text.unicodeScalars {
+            width += scalar.value >= 0x2E80 ? fontSize : fontSize * 0.56
+        }
+        return CGFloat(width)
+    }
+
+    private static func lowerBound(comments: [DanmakuComment], target: TimeInterval) -> Int {
+        var low = 0
+        var high = comments.count
+        while low < high {
+            let mid = low + (high - low) / 2
+            if comments[mid].atSeconds < target {
+                low = mid + 1
+            } else {
+                high = mid
+            }
+        }
+        return low
+    }
+
     public static func layout(
         comments: [DanmakuComment],
         at playhead: TimeInterval,
         settings rawSettings: DanmakuSettings,
+        containerSize: CGSize = .zero,
         maxVisible: Int = 80
     ) -> [PlacedDanmaku] {
         guard !comments.isEmpty else { return [] }
         let settings = rawSettings.clamped()
-        let crossing = settings.crossingSeconds
+        let crossing = effectiveCrossingSeconds(base: settings.crossingSeconds, containerWidth: containerSize.width)
         let maxWindow = max(crossing, pinnedDuration)
-        let lanes = max(1, settings.lanes)
         let band = settings.area.verticalBand
         let bandHeight = max(0.1, band.end - band.start)
+        let bandHeightPixels = containerSize.height > 0 ? containerSize.height * CGFloat(bandHeight) : 0
+        let lanes = effectiveLaneCount(
+            requested: settings.lanes,
+            bandHeightPixels: bandHeightPixels,
+            fontSize: settings.size
+        )
         let laneStep = bandHeight / Double(lanes)
 
         // Collect active comments (comment time is entry time, per ADR 0026).
         let earliest = playhead - maxWindow
+        let startIndex = lowerBound(comments: comments, target: earliest)
         var placed: [PlacedDanmaku] = []
         placed.reserveCapacity(min(maxVisible, 32))
 
@@ -179,9 +272,9 @@ public enum DanmakuLayoutEngine {
         var topLaneUsedUntil = Array(repeating: -Double.infinity, count: lanes)
         var bottomLaneUsedUntil = Array(repeating: -Double.infinity, count: lanes)
 
-        for (index, comment) in comments.enumerated() {
+        for index in startIndex..<comments.count {
+            let comment = comments[index]
             if comment.atSeconds > playhead { break }
-            if comment.atSeconds < earliest { continue }
 
             let commentKind = kind(of: comment.mode)
             let span: TimeInterval
@@ -204,7 +297,16 @@ public enum DanmakuLayoutEngine {
             let normalizedY: Double
             switch commentKind {
             case .scroll:
-                let startWindow = comment.atSeconds + crossing * 0.22
+                let cooldown: TimeInterval
+                if containerSize.width > 0 {
+                    let estWidth = estimatedTextWidth(comment.text, fontSize: settings.size)
+                    let gap = CGFloat(max(settings.size * 1.6, 28))
+                    let fraction = min(max(Double((estWidth + gap) / max(containerSize.width + estWidth, 1)), 0.16), 0.85)
+                    cooldown = crossing * fraction
+                } else {
+                    cooldown = crossing * 0.22
+                }
+                let startWindow = comment.atSeconds + cooldown
                 let slot = scrollLaneUsedUntil.firstIndex { $0 <= comment.atSeconds } ?? (index % lanes)
                 scrollLaneUsedUntil[slot] = startWindow
                 lane = slot

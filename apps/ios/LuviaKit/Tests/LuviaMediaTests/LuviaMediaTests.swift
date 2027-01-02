@@ -209,4 +209,42 @@ struct ArtworkCacheTests {
         }
         #expect(await transport.count(for: url) == 2)
     }
+
+    @Test("Failed URLs automatically retry after cooldown expires")
+    func failureCooldownExpiry() async throws {
+        final class MutableClock: @unchecked Sendable {
+            private let lock = NSLock()
+            private var value: Date
+            init(_ initial: Date) { self.value = initial }
+            func now() -> Date { lock.withLock { value } }
+            func advance(_ seconds: TimeInterval) { lock.withLock { value = value.addingTimeInterval(seconds) } }
+        }
+
+        let clock = MutableClock(Date(timeIntervalSince1970: 1_000))
+        let transport = FakeArtworkTransport()
+        let url = "https://example.com/flaky.png"
+        await transport.setShouldFail(url)
+
+        let cache = ArtworkCache(
+            transport: transport,
+            failureRetryCooldown: 30,
+            now: { clock.now() }
+        )
+        await #expect(throws: (any Error).self) {
+            _ = try await cache.artwork(for: url)
+        }
+        #expect(await transport.count(for: url) == 1)
+
+        clock.advance(10)
+        await #expect(throws: (any Error).self) {
+            _ = try await cache.artwork(for: url)
+        }
+        #expect(await transport.count(for: url) == 1)
+
+        clock.advance(25)
+        await #expect(throws: (any Error).self) {
+            _ = try await cache.artwork(for: url)
+        }
+        #expect(await transport.count(for: url) == 2)
+    }
 }

@@ -233,6 +233,7 @@ public final class PlayerController {
         speedSampler.reset()
         observedDownloadBytesPerSecond = nil
         isPlaying = false
+        isBoosting = false
         isReady = false
         hasRenderedFrame = false
         currentTime = 0
@@ -259,6 +260,7 @@ public final class PlayerController {
 
     public func pause() {
         isPlaying = false
+        isBoosting = false
         player.pause()
         if stage != .idle && stage != .failed {
             stage = .paused

@@ -13,6 +13,7 @@ struct PlayerView: View {
     @State private var dragMode: DragGestureMode = .none
     @State private var dragStartValue: Double = 0
     @State private var scrubBaseTime: TimeInterval = 0
+    @State private var initialScreenBrightness: CGFloat?
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -47,11 +48,12 @@ struct PlayerView: View {
                     comments: model.danmakuComments,
                     settings: model.danmakuSettings,
                     isEnabled: model.prefs.danmakuEnabled,
-                    controller: model.controller
+                    controller: model.controller,
+                    safeInsets: proxy.safeAreaInsets
                 )
                 .ignoresSafeArea()
 
-                gestureSurface(size: size)
+                gestureSurface
 
                 if model.areControlsVisible {
                     chromeScrims
@@ -131,9 +133,14 @@ struct PlayerView: View {
         .statusBarHidden(!model.areControlsVisible)
         .persistentSystemOverlays(model.areControlsVisible ? .automatic : .hidden)
         .task {
+            initialScreenBrightness = currentScreen()?.brightness
             await model.start()
         }
         .onDisappear {
+            if let initialScreenBrightness {
+                currentScreen()?.brightness = initialScreenBrightness
+                self.initialScreenBrightness = nil
+            }
             pipState.detach()
             model.shutdown()
         }
@@ -141,15 +148,9 @@ struct PlayerView: View {
 
     // MARK: - Touch Gestures
 
-    private func gestureSurface(size: CGSize) -> some View {
-        Color.clear
-            .contentShape(Rectangle())
-            .ignoresSafeArea()
-            .onTapGesture(count: 2) { location in
-                let delta: TimeInterval = location.x < size.width * 0.5 ? -10 : 10
-                model.skip(by: delta)
-            }
-            .onTapGesture(count: 1) {
+    private var gestureSurface: some View {
+        PlayerGestureSurface(
+            onSingleTap: {
                 if model.isPaneOpen {
                     withAnimation(reduceMotion ? nil : LuviaMotion.slide) {
                         model.togglePane()
@@ -157,73 +158,76 @@ struct PlayerView: View {
                 } else {
                     model.toggleControls()
                 }
-            }
-            .onLongPressGesture(minimumDuration: 0.35, pressing: { pressing in
-                if pressing && model.controller.isPlaying {
-                    model.controller.isBoosting = true
-                    model.showFeedback("2x")
-                } else if model.controller.isBoosting {
-                    model.controller.isBoosting = false
+            },
+            onDoubleTap: { locationX, width in
+                let delta: TimeInterval = locationX < width * 0.5 ? -10 : 10
+                model.skip(by: delta)
+            },
+            onLongPressBegan: {
+                model.beginBoost()
+            },
+            onLongPressEnded: {
+                model.endBoost()
+            },
+            onDragChanged: { translation, startLocation, bounds in
+                if dragMode == .none {
+                    guard hypot(Double(translation.width), Double(translation.height)) >= 16 else { return }
+                    let dx = abs(translation.width)
+                    let dy = abs(translation.height)
+                    if dx > dy {
+                        dragMode = .scrub
+                        scrubBaseTime = model.controller.currentTime
+                        model.isScrubbing = true
+                        model.scrubSeconds = scrubBaseTime
+                        model.revealControls()
+                    } else if startLocation.x < bounds.width * 0.5 {
+                        dragMode = .brightness
+                        dragStartValue = Double(currentScreen()?.brightness ?? 0.5)
+                    } else {
+                        dragMode = .volume
+                        dragStartValue = model.prefs.volume
+                    }
                 }
-            }, perform: {})
-            .gesture(
-                DragGesture(minimumDistance: 16)
-                    .onChanged { value in
-                        if dragMode == .none {
-                            let dx = abs(value.translation.width)
-                            let dy = abs(value.translation.height)
-                            if dx > dy {
-                                dragMode = .scrub
-                                scrubBaseTime = model.controller.currentTime
-                                model.isScrubbing = true
-                                model.scrubSeconds = scrubBaseTime
-                                model.revealControls()
-                            } else if value.startLocation.x < size.width * 0.5 {
-                                dragMode = .brightness
-                                dragStartValue = Double(currentScreen()?.brightness ?? 0.5)
-                            } else {
-                                dragMode = .volume
-                                dragStartValue = model.prefs.volume
-                            }
-                        }
 
-                        switch dragMode {
-                        case .scrub:
-                            let span = max(model.controller.duration, 120)
-                            let ratio = Double(value.translation.width / max(size.width, 1))
-                            let target = min(max(scrubBaseTime + ratio * min(span, 240), 0), max(model.controller.duration, 0))
-                            model.scrubSeconds = target
-                            model.showFeedback(EpisodePresentation.formatClock(target))
-                        case .brightness:
-                            let delta = Double(-value.translation.height / max(size.height * 0.6, 1))
-                            let next = min(max(dragStartValue + delta, 0.05), 1.0)
-                            currentScreen()?.brightness = CGFloat(next)
-                            model.showFeedback("\(model.appState.tr("player.brightness")) \(Int((next * 100).rounded()))%")
-                        case .volume:
-                            let delta = Double(-value.translation.height / max(size.height * 0.6, 1))
-                            let next = min(max(dragStartValue + delta, 0), 1)
-                            model.setVolume(next)
-                            model.showFeedback("\(model.appState.tr("player.volume")) \(Int((next * 100).rounded()))%")
-                        case .none:
-                            break
-                        }
+                switch dragMode {
+                case .scrub:
+                    let span = max(model.controller.duration, 120)
+                    let ratio = Double(translation.width / max(bounds.width, 1))
+                    let target = min(max(scrubBaseTime + ratio * min(span, 240), 0), max(model.controller.duration, 0))
+                    model.scrubSeconds = target
+                    model.showFeedback(EpisodePresentation.formatClock(target))
+                case .brightness:
+                    let delta = Double(-translation.height / max(bounds.height * 0.6, 1))
+                    let next = min(max(dragStartValue + delta, 0.05), 1.0)
+                    currentScreen()?.brightness = CGFloat(next)
+                    model.showFeedback("\(model.appState.tr("player.brightness")) \(Int((next * 100).rounded()))%")
+                case .volume:
+                    let delta = Double(-translation.height / max(bounds.height * 0.6, 1))
+                    let next = min(max(dragStartValue + delta, 0), 1)
+                    model.setVolume(next)
+                    model.showFeedback("\(model.appState.tr("player.volume")) \(Int((next * 100).rounded()))%")
+                case .none:
+                    break
+                }
+            },
+            onDragEnded: { committed in
+                if dragMode == .scrub {
+                    let target = model.scrubSeconds
+                    model.isScrubbing = false
+                    if committed {
+                        model.controller.seek(to: target)
                     }
-                    .onEnded { _ in
-                        if dragMode == .scrub {
-                            let target = model.scrubSeconds
-                            model.isScrubbing = false
-                            model.controller.seek(to: target)
-                            model.scheduleControlsAutoHide()
-                        }
-                        dragMode = .none
-                    }
-            )
+                    model.scheduleControlsAutoHide()
+                }
+                dragMode = .none
+            }
+        )
+        .ignoresSafeArea()
     }
 
     private func currentScreen() -> UIScreen? {
-        UIApplication.shared.connectedScenes
-            .compactMap { $0 as? UIWindowScene }
-            .first?.screen
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        return (scenes.first { $0.activationState == .foregroundActive } ?? scenes.first)?.screen
     }
 
     // MARK: - Scrims & Center Overlay
@@ -565,5 +569,149 @@ struct PlayerView: View {
     private func formatClock(_ seconds: TimeInterval) -> String {
         let clock = EpisodePresentation.formatClock(seconds)
         return clock.isEmpty ? "0:00" : clock
+    }
+}
+
+/// UIKit-backed gesture surface so long-press 2x only begins after `minimumPressDuration`,
+/// stays active until touch up or cancellation, and never competes erratically with taps or pans.
+private struct PlayerGestureSurface: UIViewRepresentable {
+    let onSingleTap: () -> Void
+    let onDoubleTap: (CGFloat, CGFloat) -> Void
+    let onLongPressBegan: () -> Void
+    let onLongPressEnded: () -> Void
+    let onDragChanged: (CGSize, CGPoint, CGSize) -> Void
+    let onDragEnded: (Bool) -> Void
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(parent: self)
+    }
+
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView()
+        view.backgroundColor = .clear
+
+        let doubleTap = UITapGestureRecognizer(
+            target: context.coordinator,
+            action: #selector(Coordinator.handleDoubleTap(_:))
+        )
+        doubleTap.numberOfTapsRequired = 2
+        doubleTap.numberOfTouchesRequired = 1
+
+        let singleTap = UITapGestureRecognizer(
+            target: context.coordinator,
+            action: #selector(Coordinator.handleSingleTap(_:))
+        )
+        singleTap.numberOfTapsRequired = 1
+        singleTap.numberOfTouchesRequired = 1
+        singleTap.require(toFail: doubleTap)
+
+        let longPress = UILongPressGestureRecognizer(
+            target: context.coordinator,
+            action: #selector(Coordinator.handleLongPress(_:))
+        )
+        longPress.minimumPressDuration = 0.35
+        longPress.allowableMovement = 10
+        longPress.numberOfTouchesRequired = 1
+
+        let pan = UIPanGestureRecognizer(
+            target: context.coordinator,
+            action: #selector(Coordinator.handlePan(_:))
+        )
+        pan.minimumNumberOfTouches = 1
+        pan.maximumNumberOfTouches = 1
+
+        view.addGestureRecognizer(doubleTap)
+        view.addGestureRecognizer(singleTap)
+        view.addGestureRecognizer(longPress)
+        view.addGestureRecognizer(pan)
+        return view
+    }
+
+    func updateUIView(_ uiView: UIView, context: Context) {
+        context.coordinator.parent = self
+    }
+
+    static func dismantleUIView(_ uiView: UIView, coordinator: Coordinator) {
+        coordinator.cancelActiveGestures()
+    }
+
+    @MainActor
+    final class Coordinator: NSObject {
+        var parent: PlayerGestureSurface
+        private var isLongPressActive = false
+        private var isPanActive = false
+        private var panStartLocation: CGPoint = .zero
+
+        init(parent: PlayerGestureSurface) {
+            self.parent = parent
+        }
+
+        func cancelActiveGestures() {
+            if isLongPressActive {
+                isLongPressActive = false
+                parent.onLongPressEnded()
+            }
+            if isPanActive {
+                isPanActive = false
+                parent.onDragEnded(false)
+            }
+        }
+
+        @objc func handleSingleTap(_ recognizer: UITapGestureRecognizer) {
+            guard recognizer.state == .ended else { return }
+            parent.onSingleTap()
+        }
+
+        @objc func handleDoubleTap(_ recognizer: UITapGestureRecognizer) {
+            guard recognizer.state == .ended, let view = recognizer.view else { return }
+            parent.onDoubleTap(recognizer.location(in: view).x, view.bounds.width)
+        }
+
+        @objc func handleLongPress(_ recognizer: UILongPressGestureRecognizer) {
+            switch recognizer.state {
+            case .began:
+                isLongPressActive = true
+                parent.onLongPressBegan()
+            case .ended, .cancelled, .failed:
+                guard isLongPressActive else { return }
+                isLongPressActive = false
+                parent.onLongPressEnded()
+            default:
+                break
+            }
+        }
+
+        @objc func handlePan(_ recognizer: UIPanGestureRecognizer) {
+            guard let view = recognizer.view else { return }
+            switch recognizer.state {
+            case .began:
+                let translation = recognizer.translation(in: view)
+                let location = recognizer.location(in: view)
+                isPanActive = true
+                panStartLocation = CGPoint(
+                    x: location.x - translation.x,
+                    y: location.y - translation.y
+                )
+                parent.onDragChanged(
+                    CGSize(width: translation.x, height: translation.y),
+                    panStartLocation,
+                    view.bounds.size
+                )
+            case .changed:
+                guard isPanActive else { return }
+                let translation = recognizer.translation(in: view)
+                parent.onDragChanged(
+                    CGSize(width: translation.x, height: translation.y),
+                    panStartLocation,
+                    view.bounds.size
+                )
+            case .ended, .cancelled, .failed:
+                guard isPanActive else { return }
+                isPanActive = false
+                parent.onDragEnded(recognizer.state == .ended)
+            default:
+                break
+            }
+        }
     }
 }

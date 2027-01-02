@@ -9,6 +9,7 @@ struct DanmakuOverlayView: View {
     let settings: DanmakuSettings
     let isEnabled: Bool
     let controller: PlayerController
+    var safeInsets: EdgeInsets = EdgeInsets()
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var clockBox = ClockBox()
@@ -20,66 +21,101 @@ struct DanmakuOverlayView: View {
     var body: some View {
         let active = isEnabled && !comments.isEmpty
         if active {
-            TimelineView(.animation(paused: !controller.isPlaying)) { timeline in
-                Canvas { context, size in
-                    let now = timeline.date.timeIntervalSinceReferenceDate
-                    let playhead: TimeInterval
-                    if let aim = controller.aimTime {
-                        clockBox.clock.start(sample: aim, now: now, rate: controller.effectiveRate)
-                        playhead = aim
-                    } else if controller.isPlaying && controller.hasRenderedFrame {
-                        playhead = clockBox.clock.read(
-                            sample: controller.currentTime,
-                            now: now,
-                            rate: controller.effectiveRate
-                        )
-                    } else {
-                        clockBox.clock.syncPaused(
-                            sample: controller.currentTime,
-                            now: now,
-                            rate: controller.effectiveRate
-                        )
-                        playhead = clockBox.clock.position
-                    }
+            // Read playhead outside Canvas so seeking while paused still triggers a redraw.
+            let sampleTime = controller.currentTime
+            let aimTime = controller.aimTime
+            let effectiveRate = controller.effectiveRate
+            let isPlaying = controller.isPlaying
+            let hasRenderedFrame = controller.hasRenderedFrame
+            let naturalSize = controller.naturalSize
 
-                    let clamped = settings.clamped()
-                    var effective = clamped
-                    if reduceMotion {
-                        // Honor Reduce Motion by keeping pinned comments steady and avoiding fast fly-bys.
-                        effective.scroll = false
-                    }
-                    let placed = DanmakuLayoutEngine.layout(
-                        comments: comments,
-                        at: playhead,
-                        settings: effective
-                    )
+            GeometryReader { proxy in
+                let videoRect = DanmakuLayoutEngine.fittedVideoRect(
+                    containerSize: proxy.size,
+                    naturalSize: naturalSize,
+                    safeTop: safeInsets.top,
+                    safeBottom: safeInsets.bottom,
+                    safeLeading: safeInsets.leading,
+                    safeTrailing: safeInsets.trailing
+                )
 
-                    let fontWeight: Font.Weight = clamped.bold ? .bold : .semibold
-                    let baseFont = LuviaFonts.body(size: clamped.size, weight: fontWeight)
-
-                    for item in placed {
-                        let color = resolveColor(item.color).opacity(clamped.opacity)
-                        let text = Text(item.text)
-                            .font(baseFont)
-                            .foregroundStyle(color)
-                        let resolved = context.resolve(text)
-                        let measured = resolved.measure(in: CGSize(width: size.width * 2, height: clamped.size * 2))
-                        let y = item.normalizedY * size.height
-
-                        let x: CGFloat
-                        switch item.kind {
-                        case .scroll:
-                            let travel = size.width + measured.width
-                            x = size.width - CGFloat(item.progress) * travel + measured.width * 0.5
-                        case .top, .bottom:
-                            x = size.width * 0.5
+                TimelineView(.animation(paused: !isPlaying)) { timeline in
+                    Canvas { context, size in
+                        let now = timeline.date.timeIntervalSinceReferenceDate
+                        let playhead: TimeInterval
+                        if let aim = aimTime {
+                            clockBox.clock.start(sample: aim, now: now, rate: effectiveRate)
+                            playhead = aim
+                        } else if isPlaying && hasRenderedFrame {
+                            playhead = clockBox.clock.read(
+                                sample: sampleTime,
+                                now: now,
+                                rate: effectiveRate
+                            )
+                        } else {
+                            clockBox.clock.syncPaused(
+                                sample: sampleTime,
+                                now: now,
+                                rate: effectiveRate
+                            )
+                            playhead = clockBox.clock.position
                         }
 
+                        let clamped = settings.clamped()
+                        var effective = clamped
+                        if reduceMotion {
+                            // Honor Reduce Motion by keeping pinned comments steady and avoiding fast fly-bys.
+                            effective.scroll = false
+                        }
+                        let placed = DanmakuLayoutEngine.layout(
+                            comments: comments,
+                            at: playhead,
+                            settings: effective,
+                            containerSize: size
+                        )
+                        guard !placed.isEmpty else { return }
+
+                        let fontWeight: Font.Weight = clamped.bold ? .bold : .semibold
+                        let baseFont = LuviaFonts.body(size: clamped.size, weight: fontWeight)
+                        let maxPinWidth = max(size.width - 24, 100)
+
+                        // Flatten all comments into a single shadow pass instead of blurring per comment.
                         var shadowCtx = context
-                        shadowCtx.addFilter(.shadow(color: LuviaPalette.pictureTextShadow, radius: 2, x: 0, y: 1))
-                        shadowCtx.draw(resolved, at: CGPoint(x: x, y: y), anchor: .center)
+                        shadowCtx.addFilter(.shadow(color: LuviaPalette.pictureTextShadow, radius: 1.5, x: 0, y: 1))
+                        shadowCtx.drawLayer { layer in
+                            for item in placed {
+                                let color = resolveColor(item.color).opacity(clamped.opacity)
+                                let text = Text(item.text)
+                                    .font(baseFont)
+                                    .foregroundStyle(color)
+                                let resolved = layer.resolve(text)
+                                let measured = resolved.measure(in: CGSize(width: size.width * 2, height: clamped.size * 2))
+                                let y = item.normalizedY * size.height
+
+                                switch item.kind {
+                                case .scroll:
+                                    let travel = size.width + measured.width
+                                    let x = size.width - CGFloat(item.progress) * travel + measured.width * 0.5
+                                    layer.draw(resolved, at: CGPoint(x: x, y: y), anchor: .center)
+                                case .top, .bottom:
+                                    let x = size.width * 0.5
+                                    if measured.width > maxPinWidth {
+                                        let scale = maxPinWidth / max(measured.width, 1)
+                                        var pinCtx = layer
+                                        pinCtx.translateBy(x: x, y: y)
+                                        pinCtx.scaleBy(x: scale, y: scale)
+                                        pinCtx.draw(resolved, at: .zero, anchor: .center)
+                                    } else {
+                                        layer.draw(resolved, at: CGPoint(x: x, y: y), anchor: .center)
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
+                .frame(width: videoRect.width, height: videoRect.height)
+                .clipped()
+                .position(x: videoRect.midX, y: videoRect.midY)
             }
             .allowsHitTesting(false)
             .accessibilityHidden(true)

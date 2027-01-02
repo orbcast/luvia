@@ -72,6 +72,7 @@ public actor ArtworkCache {
     public static let defaultDiskBytes: Int64 = 96 * 1024 * 1024
     public static let defaultMemoryBytes: Int64 = 32 * 1024 * 1024
     public static let defaultMaxBackdrops: Int = 3
+    public static let defaultFailureRetryCooldown: TimeInterval = 30.0
     private static let fileSuffix = ".img"
 
     private struct CacheKey: Hashable {
@@ -90,26 +91,33 @@ public actor ArtworkCache {
     private let maxDiskBytes: Int64
     private let maxMemoryBytes: Int64
     private let maxBackdrops: Int
+    private let failureRetryCooldown: TimeInterval
+    private let now: @Sendable () -> Date
 
     private var clock: UInt64 = 0
     private var memoryPosters: [CacheKey: MemoryRecord] = [:]
     private var memoryBackdrops: [CacheKey: MemoryRecord] = [:]
     private var posterMemoryBytes: Int64 = 0
-    private var failedKeys: Set<CacheKey> = []
-    private var inFlight: [CacheKey: Task<CachedArtwork, any Error>] = [:]
+    private var failedAt: [CacheKey: Date] = [:]
+    private var estimatedDiskBytes: Int64?
+    private var inFlight: [CacheKey: Task<(CachedArtwork, Int64?), any Error>] = [:]
 
     public init(
         directory: URL? = nil,
         transport: any ArtworkTransport = URLSessionArtworkTransport(),
         maxDiskBytes: Int64 = defaultDiskBytes,
         maxMemoryBytes: Int64 = defaultMemoryBytes,
-        maxBackdrops: Int = defaultMaxBackdrops
+        maxBackdrops: Int = defaultMaxBackdrops,
+        failureRetryCooldown: TimeInterval = defaultFailureRetryCooldown,
+        now: @escaping @Sendable () -> Date = { Date() }
     ) {
         self.directory = directory
         self.transport = transport
         self.maxDiskBytes = max(0, maxDiskBytes)
         self.maxMemoryBytes = max(0, maxMemoryBytes)
         self.maxBackdrops = max(1, maxBackdrops)
+        self.failureRetryCooldown = max(0, failureRetryCooldown)
+        self.now = now
         if let directory {
             try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         }
@@ -134,39 +142,59 @@ public actor ArtworkCache {
             if let hit = getMemory(key: key) {
                 return hit
             }
-            if failedKeys.contains(key) {
-                throw ArtworkCacheError.decodeFailed
+            if let lastFailed = failedAt[key] {
+                if now().timeIntervalSince(lastFailed) < failureRetryCooldown {
+                    throw ArtworkCacheError.decodeFailed
+                }
+                failedAt.removeValue(forKey: key)
             }
         } else {
-            failedKeys.remove(key)
+            failedAt.removeValue(forKey: key)
         }
 
         if let existing = inFlight[key] {
-            return try await existing.value
+            return try await existing.value.0
         }
 
-        let task = Task<CachedArtwork, any Error> { [transport, directory, maxDiskBytes] in
+        let currentEstimatedBytes = ensureEstimatedDiskBytes()
+        let task = Task<(CachedArtwork, Int64?), any Error> { [transport, directory, maxDiskBytes] in
             let data: Data
+            var newEstimatedTotal: Int64?
             if !forceRefresh, let cachedData = Self.readDisk(directory: directory, url: trimmed) {
                 data = cachedData
             } else {
                 let fetched = try await transport.fetch(url: url)
                 data = fetched
-                Self.writeDisk(directory: directory, url: trimmed, data: fetched, maxDiskBytes: maxDiskBytes)
+                let shouldPrune = currentEstimatedBytes + Int64(fetched.count) > maxDiskBytes
+                if let prunedTotal = Self.writeDisk(
+                    directory: directory,
+                    url: trimmed,
+                    data: fetched,
+                    maxDiskBytes: maxDiskBytes,
+                    shouldPrune: shouldPrune
+                ) {
+                    newEstimatedTotal = prunedTotal
+                } else {
+                    newEstimatedTotal = currentEstimatedBytes + Int64(fetched.count)
+                }
             }
-            return try Self.decode(data: data, role: role)
+            let decoded = try Self.decode(data: data, role: role)
+            return (decoded, newEstimatedTotal)
         }
 
         inFlight[key] = task
         do {
-            let decoded = try await task.value
+            let (decoded, newTotal) = try await task.value
             inFlight.removeValue(forKey: key)
             setMemory(decoded, for: key)
+            if let newTotal {
+                estimatedDiskBytes = newTotal
+            }
             return decoded
         } catch {
             inFlight.removeValue(forKey: key)
             if !Task.isCancelled {
-                failedKeys.insert(key)
+                failedAt[key] = now()
             }
             throw error
         }
@@ -184,10 +212,11 @@ public actor ArtworkCache {
     }
 
     public func clearFailures() {
-        failedKeys.removeAll()
+        failedAt.removeAll()
     }
 
     public func clearDisk() {
+        estimatedDiskBytes = 0
         guard let directory else { return }
         let fm = FileManager.default
         guard let entries = try? fm.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil) else {
@@ -303,8 +332,23 @@ public actor ArtworkCache {
         return data
     }
 
-    private static func writeDisk(directory: URL?, url: String, data: Data, maxDiskBytes: Int64) {
-        guard let directory, maxDiskBytes > 0, !data.isEmpty else { return }
+    private func ensureEstimatedDiskBytes() -> Int64 {
+        if let estimatedDiskBytes {
+            return estimatedDiskBytes
+        }
+        let measured = diskUsageBytes()
+        estimatedDiskBytes = measured
+        return measured
+    }
+
+    private static func writeDisk(
+        directory: URL?,
+        url: String,
+        data: Data,
+        maxDiskBytes: Int64,
+        shouldPrune: Bool
+    ) -> Int64? {
+        guard let directory, maxDiskBytes > 0, !data.isEmpty else { return nil }
         let fm = FileManager.default
         try? fm.createDirectory(at: directory, withIntermediateDirectories: true)
         let target = cacheFileURL(directory: directory, url: url)
@@ -316,19 +360,23 @@ public actor ArtworkCache {
             } else {
                 try fm.moveItem(at: temp, to: target)
             }
-            pruneDisk(directory: directory, maxBytes: maxDiskBytes)
+            if shouldPrune {
+                return pruneDisk(directory: directory, maxBytes: maxDiskBytes)
+            }
+            return nil
         } catch {
             try? fm.removeItem(at: temp)
+            return nil
         }
     }
 
-    private static func pruneDisk(directory: URL, maxBytes: Int64) {
+    private static func pruneDisk(directory: URL, maxBytes: Int64) -> Int64 {
         let fm = FileManager.default
         guard let entries = try? fm.contentsOfDirectory(
             at: directory,
             includingPropertiesForKeys: [.fileSizeKey, .contentModificationDateKey]
         ) else {
-            return
+            return 0
         }
         struct DiskFile {
             let url: URL
@@ -344,12 +392,13 @@ public actor ArtworkCache {
             files.append(DiskFile(url: url, size: size, modified: modified))
             total += size
         }
-        guard total > maxBytes else { return }
+        guard total > maxBytes else { return total }
         files.sort { $0.modified < $1.modified }
         for file in files {
             guard total > maxBytes else { break }
             try? fm.removeItem(at: file.url)
             total -= file.size
         }
+        return total
     }
 }

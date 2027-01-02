@@ -186,6 +186,7 @@ final class PlayerViewModel {
         let snapshotIndex = currentIndex
         let snapshotPos = controller.currentTime
         let snapshotDur = controller.duration
+        endBoost()
         controller.teardown()
 
         Task {
@@ -330,6 +331,27 @@ final class PlayerViewModel {
         let label = seconds > 0 ? "+\(Int(seconds))s" : "\(Int(seconds))s"
         showFeedback(label)
         scheduleControlsAutoHide()
+    }
+
+    func beginBoost() {
+        guard controller.isPlaying,
+              !isPaneOpen,
+              activePopover == .none,
+              errorMessage == nil,
+              !controller.isBoosting
+        else { return }
+        controller.isBoosting = true
+        feedbackTask?.cancel()
+        feedbackTask = nil
+        feedbackLabel = "2x"
+    }
+
+    func endBoost() {
+        guard controller.isBoosting || (feedbackLabel == "2x" && feedbackTask == nil) else { return }
+        controller.isBoosting = false
+        if feedbackLabel == "2x" && feedbackTask == nil {
+            feedbackLabel = nil
+        }
     }
 
     func showFeedback(_ text: String) {

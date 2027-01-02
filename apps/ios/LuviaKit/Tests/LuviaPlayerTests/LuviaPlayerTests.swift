@@ -75,6 +75,71 @@ struct LuviaPlayerTests {
         #expect(withBottom.last?.kind == .bottom)
     }
 
+    @Test("DanmakuLayoutEngine fits portrait video rects, caps lanes, scales speed and avoids overlap")
+    func portraitLayoutAndBinarySearch() {
+        // 16:9 video centered on portrait iPhone (393x852) stays strictly inside the video picture.
+        let portraitRect = DanmakuLayoutEngine.fittedVideoRect(
+            containerSize: CGSize(width: 393, height: 852),
+            naturalSize: CGSize(width: 1920, height: 1080),
+            safeTop: 59,
+            safeBottom: 34
+        )
+        #expect(abs(portraitRect.width - 393) < 0.5)
+        #expect(abs(portraitRect.height - 221.06) < 0.5)
+        #expect(portraitRect.minY > 59 && portraitRect.maxY < 852 - 34)
+
+        // Tall vertical video clamps cleanly inside safe-area bounds.
+        let tallRect = DanmakuLayoutEngine.fittedVideoRect(
+            containerSize: CGSize(width: 393, height: 852),
+            naturalSize: CGSize(width: 900, height: 2100),
+            safeTop: 59,
+            safeBottom: 34
+        )
+        #expect(tallRect.minY >= 59)
+        #expect(tallRect.maxY <= 852 - 34)
+
+        // Unknown naturalSize falls back to safe area.
+        let fallbackRect = DanmakuLayoutEngine.fittedVideoRect(
+            containerSize: CGSize(width: 393, height: 852),
+            naturalSize: .zero,
+            safeTop: 59,
+            safeBottom: 34
+        )
+        #expect(abs(fallbackRect.height - 759) < 0.5)
+
+        // Short portrait top band caps lanes instead of overlapping 8 rows in ~90pt.
+        let capped = DanmakuLayoutEngine.effectiveLaneCount(requested: 8, bandHeightPixels: 90, fontSize: 18)
+        #expect(capped <= 4 && capped >= 1)
+
+        // Portrait crossing speed scales faster than landscape while keeping .zero unchanged.
+        #expect(DanmakuLayoutEngine.effectiveCrossingSeconds(base: 12.0, containerWidth: 0) == 12.0)
+        #expect(DanmakuLayoutEngine.effectiveCrossingSeconds(base: 12.0, containerWidth: 393) < 8.0)
+
+        // Long comment in portrait pushes the next scroll comment onto a separate lane.
+        let crowded = [
+            DanmakuComment(atSeconds: 10.0, text: "这是一条非常长的竖屏测试弹幕内容哦", mode: 1),
+            DanmakuComment(atSeconds: 11.8, text: "紧接着的第二条", mode: 1),
+        ]
+        let placed = DanmakuLayoutEngine.layout(
+            comments: crowded,
+            at: 12.0,
+            settings: DanmakuSettings(area: .full, size: 18, speed: 8, lanes: 6),
+            containerSize: CGSize(width: 393, height: 221)
+        )
+        #expect(placed.count == 2)
+        #expect(placed[0].lane != placed[1].lane)
+
+        // Binary search finds active comments in a large sorted timeline.
+        let many = (0..<500).map { DanmakuComment(atSeconds: Double($0), text: "c\($0)", mode: 1) }
+        let slice = DanmakuLayoutEngine.layout(
+            comments: many,
+            at: 400.0,
+            settings: DanmakuSettings(area: .full, speed: 8, lanes: 8)
+        )
+        #expect(!slice.isEmpty)
+        #expect(slice.allSatisfy { $0.id <= 400 })
+    }
+
     @Test("StreamSniffer detects HLS, MP4, HTML and images from leading bytes")
     func streamSniffer() {
         #expect(StreamSniffer.sniff(data: Data("#EXTM3U\n#EXTINF:5,".utf8), contentType: "video/mp4") == .hls)
@@ -327,6 +392,14 @@ struct LuviaPlayerTests {
         #expect(controller.effectiveRate == 2.0)
         controller.isBoosting = false
         #expect(controller.effectiveRate == 1.25)
+
+        // Stopping or pausing clears any active boost so resuming stays at the chosen rate.
+        controller.isBoosting = true
+        controller.pause()
+        #expect(!controller.isBoosting)
+        controller.isBoosting = true
+        controller.stop()
+        #expect(!controller.isBoosting)
 
         controller.volume = -0.5
         #expect(controller.volume == 0.0)
