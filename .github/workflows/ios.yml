@@ -29,6 +29,10 @@ on:
         description: "Archive and upload unsigned Luvia-unsigned.ipa"
         type: boolean
         default: true
+      publish_release:
+        description: "Publish IPA and SideStore source.json to GitHub Release (ios-latest prerelease)"
+        type: boolean
+        default: true
       record_demo:
         description: "Boot an iOS Simulator, run LuviaUITests, and record dark/light demo videos"
         type: boolean
@@ -90,6 +94,8 @@ jobs:
   unsigned-ipa:
     name: Unsigned IPA archive
     runs-on: macos-26
+    permissions:
+      contents: write
     # Run independently of test-and-build so manual/tag packaging avoids queuing twice on macos-26.
     if: startsWith(github.ref, 'refs/tags/ios-v') || (github.event_name == 'workflow_dispatch' && inputs.package_ipa)
     steps:
@@ -123,6 +129,7 @@ jobs:
         working-directory: apps/ios
         run: xcodegen generate
       - name: Archive unsigned device build
+        id: archive
         working-directory: apps/ios
         env:
           LUVIA_SEED_SALT: ${{ vars.LUVIA_SEED_SALT }}
@@ -132,16 +139,23 @@ jobs:
           archive_path="${RUNNER_TEMP}/Luvia.xcarchive"
           payload_dir="${RUNNER_TEMP}/ipa/Payload"
           ipa_path="${RUNNER_TEMP}/Luvia-unsigned.ipa"
-          xcodebuild -project Luvia.xcodeproj \
-            -scheme Luvia \
-            -configuration Release \
-            -destination 'generic/platform=iOS' \
-            -archivePath "${archive_path}" \
-            LUVIA_SEED_SALT="${LUVIA_SEED_SALT}" \
-            CODE_SIGNING_ALLOWED=NO \
-            CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGN_IDENTITY="" \
-            archive
+          build_version="${GITHUB_RUN_NUMBER}"
+          xcode_args=(
+            -project Luvia.xcodeproj
+            -scheme Luvia
+            -configuration Release
+            -destination 'generic/platform=iOS'
+            -archivePath "${archive_path}"
+            CURRENT_PROJECT_VERSION="${build_version}"
+            LUVIA_SEED_SALT="${LUVIA_SEED_SALT}"
+            CODE_SIGNING_ALLOWED=NO
+            CODE_SIGNING_REQUIRED=NO
+            CODE_SIGN_IDENTITY=""
+          )
+          if [[ "${GITHUB_REF}" == refs/tags/ios-v* ]]; then
+            xcode_args+=(MARKETING_VERSION="${GITHUB_REF_NAME#ios-v}")
+          fi
+          xcodebuild "${xcode_args[@]}" archive
           app_path="${archive_path}/Products/Applications/Luvia.app"
           if [[ "${HAS_SEED}" == "true" ]]; then
             test -s "${app_path}/access.seed"
@@ -149,6 +163,13 @@ jobs:
             echo "Verified bundled access.seed and Info.plist LuviaSeedSalt length=${salt_len}"
             test "${salt_len}" -eq 64
           fi
+          app_version="$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "${app_path}/Info.plist")"
+          app_build="$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "${app_path}/Info.plist")"
+          test -n "${app_version}" && test "${app_version}" != "\$(MARKETING_VERSION)"
+          test -n "${app_build}" && test "${app_build}" != "\$(CURRENT_PROJECT_VERSION)"
+          echo "version=${app_version}" >> "${GITHUB_OUTPUT}"
+          echo "build_version=${app_build}" >> "${GITHUB_OUTPUT}"
+          echo "Archived Luvia ${app_version} (${app_build})"
           mkdir -p "${payload_dir}"
           cp -R "${app_path}" "${payload_dir}/"
           (cd "${RUNNER_TEMP}/ipa" && zip -qry "${ipa_path}" Payload)
@@ -161,6 +182,96 @@ jobs:
           name: Luvia-unsigned.ipa
           path: ${{ runner.temp }}/Luvia-unsigned.ipa
           if-no-files-found: error
+      - name: Publish GitHub Release and SideStore source.json
+        if: startsWith(github.ref, 'refs/tags/ios-v') || (github.event_name == 'workflow_dispatch' && inputs.publish_release)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          APP_VERSION: ${{ steps.archive.outputs.version }}
+          BUILD_VERSION: ${{ steps.archive.outputs.build_version }}
+        run: |
+          set -euo pipefail
+          ipa_path="${RUNNER_TEMP}/Luvia-unsigned.ipa"
+          source_path="${RUNNER_TEMP}/source.json"
+          short_sha="${GITHUB_SHA::7}"
+          if [[ "${GITHUB_REF}" == refs/tags/ios-v* ]]; then
+            download_tag="${GITHUB_REF_NAME}"
+            if gh release view "${download_tag}" >/dev/null 2>&1; then
+              gh release upload "${download_tag}" "${ipa_path}" --clobber
+            else
+              gh release create "${download_tag}" "${ipa_path}" \
+                --target "${GITHUB_SHA}" \
+                --prerelease \
+                --title "Luvia iOS ${APP_VERSION} (${BUILD_VERSION})" \
+                --notes "Unsigned iOS IPA built from ${short_sha}. SideStore/AltStore auto-refresh source: https://github.com/${REPO}/releases/download/ios-latest/source.json"
+            fi
+          else
+            download_tag="ios-latest"
+          fi
+          IPA_PATH="${ipa_path}" SOURCE_PATH="${source_path}" DOWNLOAD_TAG="${download_tag}" SHORT_SHA="${short_sha}" python3 -B - <<'PY'
+          import datetime, json, os
+
+          repo = os.environ["REPO"]
+          app_version = os.environ["APP_VERSION"]
+          build_version = os.environ["BUILD_VERSION"]
+          download_tag = os.environ["DOWNLOAD_TAG"]
+          short_sha = os.environ["SHORT_SHA"]
+          ipa_size = os.path.getsize(os.environ["IPA_PATH"])
+          release_date = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d")
+          icon_url = f"https://raw.githubusercontent.com/{repo}/main/apps/ios/Luvia/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon.png"
+          download_url = f"https://github.com/{repo}/releases/download/{download_tag}/Luvia-unsigned.ipa"
+
+          source = {
+              "$schema": "https://github.com/SideStore/sidestore-source-types/raw/main/schema.json",
+              "name": "Luvia iOS",
+              "identifier": "app.luvia.ios.source",
+              "subtitle": "Native SwiftUI video player for iOS and iPadOS",
+              "description": "Luvia iOS sideload source for SideStore and AltStore. Free Apple ID signatures still expire every 7 days; use SideStore for on-device Wi-Fi auto-refresh.",
+              "iconURL": icon_url,
+              "website": f"https://github.com/{repo}",
+              "tintColor": "1766b8",
+              "featuredApps": ["app.luvia.ios"],
+              "apps": [
+                  {
+                      "name": "Luvia",
+                      "bundleIdentifier": "app.luvia.ios",
+                      "developerName": repo.split("/")[0],
+                      "subtitle": "Minimal native video player",
+                      "localizedDescription": "Native Swift 6 + SwiftUI video player for iPhone and iPad (iOS 18+).",
+                      "iconURL": icon_url,
+                      "tintColor": "1766b8",
+                      "category": "entertainment",
+                      "versions": [
+                          {
+                              "version": app_version,
+                              "buildVersion": build_version,
+                              "date": release_date,
+                              "localizedDescription": f"Build {app_version} ({build_version}) from {short_sha}.",
+                              "downloadURL": download_url,
+                              "size": ipa_size,
+                              "minOSVersion": "18.0",
+                          }
+                      ],
+                  }
+              ],
+              "news": [],
+          }
+
+          with open(os.environ["SOURCE_PATH"], "w", encoding="utf-8", newline="\n") as handle:
+              json.dump(source, handle, indent=2, ensure_ascii=False)
+              handle.write("\n")
+          PY
+          notes="Rolling unsigned iOS build for SideStore/AltStore (${APP_VERSION}, build ${BUILD_VERSION}, commit ${short_sha}). Add source URL: https://github.com/${REPO}/releases/download/ios-latest/source.json"
+          if gh release view ios-latest >/dev/null 2>&1; then
+            gh release upload ios-latest "${ipa_path}" "${source_path}" --clobber
+            gh release edit ios-latest --prerelease --title "Luvia iOS Latest" --notes "${notes}"
+          else
+            gh release create ios-latest "${ipa_path}" "${source_path}" \
+              --target "${GITHUB_SHA}" \
+              --prerelease \
+              --title "Luvia iOS Latest" \
+              --notes "${notes}"
+          fi
 
   simulator-demo:
     name: Simulator UI smoke & video recording

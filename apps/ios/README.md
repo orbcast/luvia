@@ -54,8 +54,8 @@ xcodebuild -project Luvia.xcodeproj -scheme Luvia \
 - **Bundle ID**：工程默认标识为 `app.luvia.ios`；SideStore / AltStore / Sideloadly 重签时会自动追加团队后缀，无需提前在 Apple Developer 后台注册。桌面端 `apps/desktop/mygo.json` 保持不动。
 - **Entitlements 约束**：不声明 iCloud/CloudKit、Push Notifications、Associated Domains、App Groups 或自定义 `keychain-access-groups`。Keychain 仅使用默认访问组（`kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`）。保留 `UIBackgroundModes: audio`（后台音频与画中画）及 `UIFileSharingEnabled`（在「文件」App 管理 `Documents/rules/`）。
 - **规则优先级**：`LUVIA_RULES_DIR` 环境变量 → `Documents/rules/`（非空时）→ `Application Support/Luvia/rules/`（非空时）→ App Bundle 内置 `luvia-rules/`。
-- **未签名 `.ipa`**：在 GitHub Actions 手动触发 `.github/workflows/ios.yml`（或推送 `ios-v*` tag）时以 `CODE_SIGNING_ALLOWED=NO` 归档产出 `Luvia-unsigned.ipa` artifact。
-- **已知限制**：免费账号签名有效期为 7 天，单台设备同时最多安装 3 个自签应用；Linux 开发环境无 Swift / Xcode 工具链，实际编译、单测与覆盖率结果以 GitHub Actions `macos-26` 为准。
+- **未签名 `.ipa` 与 SideStore 源**：在 GitHub Actions 手动触发 `.github/workflows/ios.yml`（默认同时开启 `package_ipa` 与 `publish_release`）或推送 `ios-v*` tag 时，会以 `CODE_SIGNING_ALLOWED=NO` 归档产出 `Luvia-unsigned.ipa`，并更新预发布版 `ios-latest`（标记为 prerelease，不覆盖桌面端 `Latest`）及订阅源 `https://github.com/orbcast/luvia/releases/download/ios-latest/source.json`。在 SideStore / AltStore 添加该源即可一键安装与更新，并配合 SideStore 本地回环 VPN 与快捷指令定时刷新实现免连电脑自动续签。
+- **已知限制**：免费账号签名有效期为 7 天，单台设备同时最多安装 3 个自签应用；Linux/Windows 开发环境无 Swift / Xcode 工具链，实际编译、单测与覆盖率结果以 GitHub Actions `macos-26` 为准。
 
 ## 导航与字体约定
 
